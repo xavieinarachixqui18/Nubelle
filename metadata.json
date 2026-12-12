@@ -1,0 +1,6 @@
+{
+  "name": "Pixel Heart",
+  "description": "Pantalla principal de inicio estilo retro pixel pastel para juego móvil Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
