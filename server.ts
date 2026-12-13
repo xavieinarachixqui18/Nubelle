@@ -285,6 +285,76 @@ async function startServer() {
           },
           clientId
         );
+      } else if (type === 'duel:invite') {
+        const targetId = String(msg.targetId || '').slice(0, 80);
+        const targetEntry = currentRoom.players.get(targetId);
+        if (targetEntry && targetEntry.ws.readyState === WebSocket.OPEN) {
+          targetEntry.ws.send(
+            JSON.stringify({
+              type: 'duel:invite',
+              fromId: clientId,
+              fromName: entry.state.name,
+            })
+          );
+        }
+      } else if (type === 'duel:response') {
+        const targetId = String(msg.targetId || '').slice(0, 80);
+        const accepted = Boolean(msg.accepted);
+        const targetEntry = currentRoom.players.get(targetId);
+        if (accepted && targetEntry) {
+          currentRoom.broken = {};
+          currentRoom.doors = {};
+          const startPayload = {
+            type: 'duel:start',
+            challengerId: targetId,
+            challengerName: targetEntry.state.name,
+            opponentId: clientId,
+            opponentName: entry.state.name,
+            durationSec: 45,
+          };
+          if (targetEntry.ws.readyState === WebSocket.OPEN) {
+            targetEntry.ws.send(JSON.stringify(startPayload));
+          }
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify(startPayload));
+          }
+        } else if (targetEntry && targetEntry.ws.readyState === WebSocket.OPEN) {
+          targetEntry.ws.send(
+            JSON.stringify({
+              type: 'duel:declined',
+              fromId: clientId,
+              fromName: entry.state.name,
+            })
+          );
+        }
+      } else if (type === 'duel:point') {
+        broadcastRoom(
+          currentRoom,
+          { type: 'duel:point', fromId: clientId },
+          clientId
+        );
+      } else if (type === 'apple:throw') {
+        const x = typeof msg.x === 'number' && Number.isFinite(msg.x) ? msg.x : entry.state.x;
+        const y = typeof msg.y === 'number' && Number.isFinite(msg.y) ? msg.y : entry.state.y + 1.1;
+        const z = typeof msg.z === 'number' && Number.isFinite(msg.z) ? msg.z : entry.state.z;
+        const vx = typeof msg.vx === 'number' && Number.isFinite(msg.vx) ? msg.vx : 0;
+        const vy = typeof msg.vy === 'number' && Number.isFinite(msg.vy) ? msg.vy : 6;
+        const vz = typeof msg.vz === 'number' && Number.isFinite(msg.vz) ? msg.vz : 0;
+        broadcastRoom(
+          currentRoom,
+          {
+            type: 'apple:throw',
+            fromId: clientId,
+            fromName: entry.state.name,
+            x,
+            y,
+            z,
+            vx,
+            vy,
+            vz,
+          },
+          clientId
+        );
       } else if (type === 'chat:send') {
         const text = String(msg.text || '')
           .replace(/[<>]/g, '')

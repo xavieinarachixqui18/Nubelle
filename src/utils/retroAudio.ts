@@ -435,6 +435,74 @@ class RetroAudioEngine {
     this.playTone(277.18, 0.2, 'sawtooth', v * 0.7, 0.12);
   }
 
+  playDuelStart(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const v = 0.08 * volume;
+    this.playTone(440, 0.07, 'square', v * 0.7, 0);
+    this.playTone(587.33, 0.07, 'square', v * 0.7, 0.07);
+    this.playTone(880, 0.09, 'triangle', v, 0.14);
+    this.playTone(1046.5, 0.2, 'triangle', v * 1.1, 0.22);
+  }
+
+  playAppleEat(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const v = 0.075 * volume;
+    this.playTone(240, 0.045, 'sawtooth', v * 0.65, 0);
+    this.playTone(190, 0.045, 'sawtooth', v * 0.65, 0.085);
+    this.playTone(659.25, 0.07, 'sine', v, 0.17);
+    this.playTone(880, 0.08, 'sine', v, 0.23);
+    this.playTone(1174.66, 0.14, 'triangle', v * 1.1, 0.29);
+  }
+
+  playAppleBounce(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(210, now);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.07);
+    osc.frequency.exponentialRampToValueAtTime(270, now + 0.15);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.1 * volume, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.17);
+  }
+
+  playAppleSplat(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const duration = 0.22;
+    const bufferSize = Math.floor(ctx.sampleRate * duration);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 1.3);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(980, now);
+    filter.frequency.exponentialRampToValueAtTime(320, now + duration);
+    filter.Q.value = 1.1;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.18 * volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+    this.playTone(155, 0.11, 'triangle', 0.09 * volume, 0);
+  }
+
   private playSleighShake(volume: number) {
     const ctx = this.ensureContext();
     if (!ctx) return;

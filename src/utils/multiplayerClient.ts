@@ -98,6 +98,26 @@ export interface OnlineClientCallbacks {
     z: number;
   }) => void;
   onChatMsg?: (msg: { id: string; name: string; text: string }) => void;
+  onDuelInvite?: (payload: { fromId: string; fromName: string }) => void;
+  onDuelStart?: (payload: {
+    challengerId: string;
+    challengerName: string;
+    opponentId: string;
+    opponentName: string;
+    durationSec: number;
+  }) => void;
+  onDuelDeclined?: (payload: { fromId: string; fromName: string }) => void;
+  onDuelPoint?: (payload: { fromId: string }) => void;
+  onAppleThrow?: (payload: {
+    fromId: string;
+    fromName: string;
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+  }) => void;
 }
 
 export class OnlineRoomClient {
@@ -218,6 +238,37 @@ export class OnlineRoomClient {
             name: String(msg.name || 'Jugador'),
             text: String(msg.text),
           });
+        } else if (type === 'duel:invite' && msg.fromId) {
+          this.callbacks.onDuelInvite?.({
+            fromId: String(msg.fromId),
+            fromName: String(msg.fromName || 'Jugador'),
+          });
+        } else if (type === 'duel:start') {
+          this.callbacks.onDuelStart?.({
+            challengerId: String(msg.challengerId || ''),
+            challengerName: String(msg.challengerName || 'Jugador'),
+            opponentId: String(msg.opponentId || ''),
+            opponentName: String(msg.opponentName || 'Jugador'),
+            durationSec: Number(msg.durationSec || 45),
+          });
+        } else if (type === 'duel:declined' && msg.fromId) {
+          this.callbacks.onDuelDeclined?.({
+            fromId: String(msg.fromId),
+            fromName: String(msg.fromName || 'Jugador'),
+          });
+        } else if (type === 'duel:point' && msg.fromId) {
+          this.callbacks.onDuelPoint?.({ fromId: String(msg.fromId) });
+        } else if (type === 'apple:throw' && msg.fromId) {
+          this.callbacks.onAppleThrow?.({
+            fromId: String(msg.fromId),
+            fromName: String(msg.fromName || 'Jugador'),
+            x: Number(msg.x || 0),
+            y: Number(msg.y || 1.2),
+            z: Number(msg.z || 0),
+            vx: Number(msg.vx || 0),
+            vy: Number(msg.vy || 5),
+            vz: Number(msg.vz || 0),
+          });
         }
       };
 
@@ -270,6 +321,29 @@ export class OnlineRoomClient {
 
   public sendChat(text: string) {
     this.send({ type: 'chat:send', text });
+  }
+
+  public sendDuelInvite(targetId: string) {
+    this.send({ type: 'duel:invite', targetId });
+  }
+
+  public sendDuelResponse(targetId: string, accepted: boolean) {
+    this.send({ type: 'duel:response', targetId, accepted });
+  }
+
+  public sendDuelPoint() {
+    this.send({ type: 'duel:point' });
+  }
+
+  public sendAppleThrow(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number
+  ) {
+    this.send({ type: 'apple:throw', x, y, z, vx, vy, vz });
   }
 
   public close() {

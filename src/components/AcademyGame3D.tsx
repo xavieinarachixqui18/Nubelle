@@ -69,7 +69,7 @@ const SHOP_CATALOG: ShopCatalogItem[] = [
     id: 'highJump',
     name: 'Brinco Alto',
     desc: 'Salta 4 veces más alto durante 30 segundos.',
-    price: 20,
+    price: 10,
     emoji: '🦘',
     durationSec: 30,
   },
@@ -77,7 +77,7 @@ const SHOP_CATALOG: ShopCatalogItem[] = [
     id: 'superSpeed',
     name: 'Carrera Turbo',
     desc: 'Aumenta tu velocidad 3x durante 15 segundos.',
-    price: 15,
+    price: 5,
     emoji: '💨',
     durationSec: 15,
   },
@@ -85,7 +85,7 @@ const SHOP_CATALOG: ShopCatalogItem[] = [
     id: 'tinyMode',
     name: 'Enanismo 10x',
     desc: 'Encoge tu cuerpo 10x por 20s (¡todo se ve enorme!).',
-    price: 20,
+    price: 10,
     emoji: '🔍',
     durationSec: 20,
   },
@@ -562,6 +562,59 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   }>({ active: false, collected: 0, total: 20, distMeters: 0 });
   const questStartQueueRef = useRef<PowerUpQuestKind | null>(null);
 
+  // Multiplayer Window Duel & Giant Apple Prize State
+  const [giantApples, setGiantApples] = useState<{ p1: number; p2: number }>({
+    p1: 0,
+    p2: 0,
+  });
+  const [nearbyDuelTarget, setNearbyDuelTarget] = useState<{
+    id: string;
+    name: string;
+    isLocal: boolean;
+  } | null>(null);
+  const [talkModalTarget, setTalkModalTarget] = useState<{
+    id: string;
+    name: string;
+    isLocal: boolean;
+  } | null>(null);
+  const [incomingDuelInvite, setIncomingDuelInvite] = useState<{
+    fromId: string;
+    fromName: string;
+  } | null>(null);
+  const [duelHud, setDuelHud] = useState<{
+    active: boolean;
+    timeLeft: number;
+    p1Score: number;
+    p2Score: number;
+    opponentName: string;
+  }>({
+    active: false,
+    timeLeft: 0,
+    p1Score: 0,
+    p2Score: 0,
+    opponentName: '',
+  });
+  const duelRef = useRef<{
+    active: boolean;
+    timeLeft: number;
+    p1Score: number;
+    p2Score: number;
+    opponentId: string;
+    opponentName: string;
+    isLocal: boolean;
+  }>({
+    active: false,
+    timeLeft: 0,
+    p1Score: 0,
+    p2Score: 0,
+    opponentId: '',
+    opponentName: '',
+    isLocal: false,
+  });
+  const localDuelStartQueueRef = useRef<{ opponentName: string } | null>(null);
+  const appleThrowQueueRef = useRef<Array<{ isP1: boolean }>>([]);
+  const appleEatBurstQueueRef = useRef<Array<{ isP1: boolean }>>([]);
+
   // Online room live HUD state
   const [onlineStatus, setOnlineStatus] = useState<OnlineStatus>('disconnected');
   const [activeRoomCode, setActiveRoomCode] = useState(sessionConfig.roomCode || 'SOL1');
@@ -698,8 +751,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     scene.add(world.group);
 
     // Pre-allocated pooled shatter shard particles (zero per-frame allocations)
+    type ShardKind = BreakableMaterialKind | 'appleRed' | 'appleCream';
     const shardGeo = new THREE.BoxGeometry(0.24, 0.16, 0.09);
-    const shardMats: Record<BreakableMaterialKind, THREE.MeshStandardMaterial> = {
+    const shardMats: Record<ShardKind, THREE.MeshStandardMaterial> = {
       door: new THREE.MeshStandardMaterial({ color: 0xffb8d9, roughness: 0.48 }),
       window: new THREE.MeshStandardMaterial({
         color: 0xc2f0ff,
@@ -709,6 +763,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }),
       wood: new THREE.MeshStandardMaterial({ color: 0xd9a26c, roughness: 0.6 }),
       plant: new THREE.MeshStandardMaterial({ color: 0x77d67b, roughness: 0.65 }),
+      appleRed: new THREE.MeshStandardMaterial({ color: 0xe6293c, roughness: 0.35 }),
+      appleCream: new THREE.MeshStandardMaterial({ color: 0xfff3c4, roughness: 0.45 }),
     };
     interface ShardParticle {
       mesh: THREE.Mesh;
@@ -721,7 +777,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       life: number;
     }
     const shardPool: ShardParticle[] = [];
-    for (let i = 0; i < 42; i++) {
+    for (let i = 0; i < 56; i++) {
       const m = new THREE.Mesh(shardGeo, shardMats.wood);
       m.visible = false;
       scene.add(m);
@@ -740,7 +796,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       x: number,
       y: number,
       z: number,
-      kind: BreakableMaterialKind,
+      kind: ShardKind,
       count: number
     ) => {
       let spawned = 0;
@@ -767,6 +823,96 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         p.ry = (Math.random() - 0.5) * 14;
         spawned++;
       }
+    };
+
+    // Pre-allocated pool of 3D Giant Bouncing Apples (prize from Window Duel)
+    const appleBodyGeo = new THREE.SphereGeometry(0.5, 16, 12);
+    const appleStemGeo = new THREE.CylinderGeometry(0.05, 0.06, 0.24, 6);
+    const appleLeafGeo = new THREE.BoxGeometry(0.24, 0.05, 0.14);
+    const appleBodyMat = new THREE.MeshStandardMaterial({
+      color: 0xe82138,
+      roughness: 0.25,
+      metalness: 0.06,
+    });
+    const appleStemMat = new THREE.MeshStandardMaterial({
+      color: 0x6b4123,
+      roughness: 0.7,
+    });
+    const appleLeafMat = new THREE.MeshStandardMaterial({
+      color: 0x45c458,
+      roughness: 0.5,
+    });
+
+    interface GiantAppleRuntime {
+      group: THREE.Group;
+      active: boolean;
+      x: number;
+      y: number;
+      z: number;
+      vx: number;
+      vy: number;
+      vz: number;
+      bouncesLeft: number;
+      life: number;
+      age: number;
+      ownerIsP1: boolean;
+      isRemote: boolean;
+    }
+    const applePool: GiantAppleRuntime[] = [];
+    for (let i = 0; i < 4; i++) {
+      const grp = new THREE.Group();
+      const body = new THREE.Mesh(appleBodyGeo, appleBodyMat);
+      body.scale.set(1.08, 0.96, 1.08);
+      const stem = new THREE.Mesh(appleStemGeo, appleStemMat);
+      stem.position.set(0, 0.52, 0);
+      const leaf = new THREE.Mesh(appleLeafGeo, appleLeafMat);
+      leaf.position.set(0.14, 0.56, 0);
+      leaf.rotation.z = 0.38;
+      grp.add(body, stem, leaf);
+      grp.visible = false;
+      scene.add(grp);
+      applePool.push({
+        group: grp,
+        active: false,
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        bouncesLeft: 3,
+        life: 0,
+        age: 0,
+        ownerIsP1: true,
+        isRemote: false,
+      });
+    }
+    const spawnGiantAppleProjectile = (
+      x: number,
+      y: number,
+      z: number,
+      vx: number,
+      vy: number,
+      vz: number,
+      ownerIsP1: boolean,
+      isRemote: boolean
+    ) => {
+      const slot = applePool.find((a) => !a.active) ?? applePool[0];
+      slot.active = true;
+      slot.x = x;
+      slot.y = y;
+      slot.z = z;
+      slot.vx = vx;
+      slot.vy = vy;
+      slot.vz = vz;
+      slot.bouncesLeft = 3;
+      slot.life = 6.0;
+      slot.age = 0;
+      slot.ownerIsP1 = ownerIsP1;
+      slot.isRemote = isRemote;
+      slot.group.position.set(x, y, z);
+      slot.group.rotation.set(0, 0, 0);
+      slot.group.visible = true;
     };
 
     // Spawn Player 1 (Nubelle or Roblox Black Dog)
@@ -1117,6 +1263,87 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           onChatMsg: (msg) => {
             setChatMessages((prev) => [...prev.slice(-18), msg]);
             showToast(`${msg.name}: ${msg.text}`);
+          },
+          onDuelInvite: (payload) => {
+            setIncomingDuelInvite({
+              fromId: payload.fromId,
+              fromName: payload.fromName,
+            });
+            retroAudio.playDuelStart(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
+          },
+          onDuelDeclined: (payload) => {
+            showToast(`${payload.fromName} rechazó el duelo de ventanas`);
+          },
+          onDuelStart: (payload) => {
+            const isChallenger = payload.challengerId === onlineClient?.selfId;
+            const opponentId = isChallenger
+              ? payload.opponentId
+              : payload.challengerId;
+            const opponentName = isChallenger
+              ? payload.opponentName
+              : payload.challengerName;
+            brokenCollidersSet.clear();
+            openDoorsSet.clear();
+            world.repairAllBreakables();
+            setBrokenCount(0);
+            duelRef.current = {
+              active: true,
+              timeLeft: payload.durationSec || 45,
+              p1Score: 0,
+              p2Score: 0,
+              opponentId,
+              opponentName,
+              isLocal: false,
+            };
+            setDuelHud({
+              active: true,
+              timeLeft: Math.ceil(payload.durationSec || 45),
+              p1Score: 0,
+              p2Score: 0,
+              opponentName,
+            });
+            setTalkModalTarget(null);
+            setIncomingDuelInvite(null);
+            retroAudio.playDuelStart(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 28);
+            showToast(
+              `⚔️ ¡Duelo de ventanas vs ${opponentName}! Rompe sin que te vean los Prefectos`
+            );
+          },
+          onDuelPoint: (payload) => {
+            if (
+              duelRef.current.active &&
+              payload.fromId === duelRef.current.opponentId
+            ) {
+              duelRef.current.p2Score += 1;
+              setDuelHud((prev) => ({
+                ...prev,
+                p2Score: duelRef.current.p2Score,
+              }));
+            }
+          },
+          onAppleThrow: (payload) => {
+            spawnGiantAppleProjectile(
+              payload.x,
+              payload.y,
+              payload.z,
+              payload.vx,
+              payload.vy,
+              payload.vz,
+              false,
+              true
+            );
+            retroAudio.playPunch(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
           },
           onPlayerHit: (payload) => {
             const { sfxEnabled: sfx, hapticsEnabled: hap, volume: vol } =
@@ -1594,7 +1821,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const sendToDetention = (
       actor: PlayerRuntime,
       actorRig: NubelleRig,
-      isP1: boolean
+      isP1: boolean,
+      reason: 'punch' | 'window' = 'punch'
     ) => {
       const { sfxEnabled: sfx, hapticsEnabled: hap, volume: vol } =
         settingsRef.current;
@@ -1629,15 +1857,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
       retroAudio.playWhistle(sfx, vol);
       triggerAndroidHaptic(hap, 45);
-      showToast('¡Un Prefecto te vio golpear! A Detención (perderás tus monedas al salir)');
+      showToast(
+        reason === 'window'
+          ? '¡Un Prefecto te vio romper una ventana! A Detención (perderás tus monedas al salir)'
+          : '¡Un Prefecto te vio golpear! A Detención (perderás tus monedas al salir)'
+      );
     };
 
     const checkPrefectWitness = (
       offender: PlayerRuntime,
       offenderRig: NubelleRig,
-      isP1: boolean
-    ) => {
-      if (detentionRef.current.active) return;
+      isP1: boolean,
+      reason: 'punch' | 'window' = 'punch'
+    ): boolean => {
+      if (detentionRef.current.active) return true;
       const prefects = world.getPrefects();
       for (let i = 0; i < prefects.length; i++) {
         const p = prefects[i];
@@ -1650,11 +1883,41 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const dot = dist > 0.1 ? (dx * fwdX + dz * fwdZ) / dist : 1;
         if (dist <= 11 || dot > 0.05) {
           if (hasLineOfSight(p.x, p.z, offender.x, offender.z)) {
-            sendToDetention(offender, offenderRig, isP1);
-            return;
+            sendToDetention(offender, offenderRig, isP1, reason);
+            return true;
           }
         }
       }
+      return false;
+    };
+
+    const destroyBreakableObject = (
+      b: BreakableObject,
+      notifyOnline: boolean
+    ) => {
+      if (b.broken) return;
+      b.hp = 0;
+      b.broken = true;
+      for (let m = 0; m < b.meshes.length; m++) {
+        b.meshes[m].visible = false;
+      }
+      if (b.colliderIndices) {
+        for (let c = 0; c < b.colliderIndices.length; c++) {
+          brokenCollidersSet.add(b.colliderIndices[c]);
+        }
+      }
+      if (b.linkedInteractiveId) {
+        const linked = world.interactives.find(
+          (it) => it.id === b.linkedInteractiveId
+        );
+        if (linked) {
+          linked.broken = true;
+        }
+      }
+      if (notifyOnline) {
+        onlineClient?.sendBreak(b.id, true);
+      }
+      setBrokenCount((prev) => prev + 1);
     };
 
     const performPunchFor = (actor: PlayerRuntime, isP1: boolean) => {
@@ -1726,7 +1989,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }
 
       if (hitAnotherPlayer) {
-        checkPrefectWitness(actor, actorRig, isP1);
+        checkPrefectWitness(actor, actorRig, isP1, 'punch');
       }
 
       const fwdX = Math.sin(actor.yaw);
@@ -1761,51 +2024,61 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           bestBreakable.kind,
           destroyed ? 14 : 6
         );
-        onlineClient?.sendBreak(bestBreakable.id, destroyed);
+
+        let caughtBreakingWindow = false;
+        if (bestBreakable.kind === 'window') {
+          caughtBreakingWindow = checkPrefectWitness(
+            actor,
+            actorRig,
+            isP1,
+            'window'
+          );
+        }
 
         if (destroyed) {
-          bestBreakable.broken = true;
-          for (let m = 0; m < bestBreakable.meshes.length; m++) {
-            bestBreakable.meshes[m].visible = false;
-          }
-          if (bestBreakable.colliderIndices) {
-            for (let c = 0; c < bestBreakable.colliderIndices.length; c++) {
-              brokenCollidersSet.add(bestBreakable.colliderIndices[c]);
-            }
-          }
-          if (bestBreakable.linkedInteractiveId) {
-            const linked = world.interactives.find(
-              (it) => it.id === bestBreakable!.linkedInteractiveId
-            );
-            if (linked) {
-              linked.broken = true;
-            }
-          }
+          destroyBreakableObject(bestBreakable, true);
           if (bestBreakable.kind === 'window') {
             retroAudio.playGlassBreak(sfx, vol);
+            if (duelRef.current.active && !caughtBreakingWindow) {
+              if (isP1) {
+                duelRef.current.p1Score += 1;
+                onlineClient?.sendDuelPoint();
+              } else if (isLocalSplit) {
+                duelRef.current.p2Score += 1;
+              }
+              setDuelHud((prev) => ({
+                ...prev,
+                p1Score: duelRef.current.p1Score,
+                p2Score: duelRef.current.p2Score,
+              }));
+            }
           } else {
             retroAudio.playWoodBreak(sfx, vol);
           }
           triggerAndroidHaptic(hap, 28);
-          setBrokenCount((prev) => prev + 1);
 
-          const msg =
-            bestBreakable.kind === 'window'
-              ? '¡Ventana rota!'
-              : bestBreakable.kind === 'door'
-                ? '¡Puerta rota!'
-                : bestBreakable.kind === 'plant'
-                  ? '¡Maceta rota!'
-                  : '¡Mesa rota!';
-          showToast(msg);
+          if (!caughtBreakingWindow) {
+            const msg =
+              bestBreakable.kind === 'window'
+                ? '¡Ventana rota!'
+                : bestBreakable.kind === 'door'
+                  ? '¡Puerta rota!'
+                  : bestBreakable.kind === 'plant'
+                    ? '¡Maceta rota!'
+                    : '¡Mesa rota!';
+            showToast(msg);
+          }
         } else {
+          onlineClient?.sendBreak(bestBreakable.id, false);
           if (bestBreakable.kind === 'window') {
             retroAudio.playGlassBreak(sfx, vol);
           } else {
             retroAudio.playHitWood(sfx, vol);
           }
           triggerAndroidHaptic(hap, 18);
-          showToast(`¡Golpe a ${bestBreakable.label}! (1 más para romper)`);
+          if (!caughtBreakingWindow) {
+            showToast(`¡Golpe a ${bestBreakable.label}! (1 más para romper)`);
+          }
         }
       }
     };
@@ -2261,6 +2534,142 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
+      // Start Local Split-Screen Window Duel cleanly
+      if (localDuelStartQueueRef.current) {
+        const info = localDuelStartQueueRef.current;
+        localDuelStartQueueRef.current = null;
+        brokenCollidersSet.clear();
+        openDoorsSet.clear();
+        world.repairAllBreakables();
+        setBrokenCount(0);
+        duelRef.current = {
+          active: true,
+          timeLeft: 45,
+          p1Score: 0,
+          p2Score: 0,
+          opponentId: 'local-p2',
+          opponentName: info.opponentName,
+          isLocal: true,
+        };
+        setDuelHud({
+          active: true,
+          timeLeft: 45,
+          p1Score: 0,
+          p2Score: 0,
+          opponentName: info.opponentName,
+        });
+        retroAudio.playDuelStart(
+          settingsRef.current.sfxEnabled,
+          settingsRef.current.volume
+        );
+        triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 28);
+        showToast(
+          `⚔️ ¡Duelo 45s vs ${info.opponentName}! Rompe ventanas sin que te vean`
+        );
+      }
+
+      // Eat Giant Apple burst particles
+      while (appleEatBurstQueueRef.current.length > 0) {
+        const req = appleEatBurstQueueRef.current.shift()!;
+        const eater = req.isP1 || !isLocalSplit ? player : player2;
+        spawnShards(eater.x, eater.y + 1.2, eater.z, 'appleRed', 8);
+        spawnShards(eater.x, eater.y + 1.3, eater.z, 'appleCream', 6);
+      }
+
+      // Throw Giant Apple Projectile
+      while (appleThrowQueueRef.current.length > 0) {
+        const req = appleThrowQueueRef.current.shift()!;
+        const thrower = req.isP1 || !isLocalSplit ? player : player2;
+        const fwdX = Math.sin(thrower.yaw);
+        const fwdZ = Math.cos(thrower.yaw);
+        const sx = thrower.x + fwdX * 0.95;
+        const sy = thrower.y + 1.25;
+        const sz = thrower.z + fwdZ * 0.95;
+        const vx = fwdX * 18.0;
+        const vy = 6.2;
+        const vz = fwdZ * 18.0;
+        spawnGiantAppleProjectile(sx, sy, sz, vx, vy, vz, req.isP1, false);
+        retroAudio.playPunch(
+          settingsRef.current.sfxEnabled,
+          settingsRef.current.volume
+        );
+        if (isOnline && req.isP1) {
+          onlineClient?.sendAppleThrow(sx, sy, sz, vx, vy, vz);
+        }
+      }
+
+      // Tick Active Window-Breaking Duel Timer
+      if (duelRef.current.active) {
+        const prevSec = Math.ceil(duelRef.current.timeLeft);
+        duelRef.current.timeLeft = Math.max(
+          0,
+          duelRef.current.timeLeft - delta
+        );
+        const nextSec = Math.ceil(duelRef.current.timeLeft);
+        if (nextSec !== prevSec) {
+          setDuelHud((prev) => ({ ...prev, timeLeft: nextSec }));
+        }
+        if (duelRef.current.timeLeft <= 0) {
+          const { p1Score, p2Score, opponentName, isLocal } = duelRef.current;
+          duelRef.current.active = false;
+          setDuelHud({
+            active: false,
+            timeLeft: 0,
+            p1Score,
+            p2Score,
+            opponentName,
+          });
+          if (p1Score > p2Score) {
+            setGiantApples((prev) => ({ ...prev, p1: prev.p1 + 1 }));
+            retroAudio.playSuccess(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 34);
+            showToast(
+              `🏆 ¡Ganaste el duelo (${p1Score}-${p2Score})! Premio: 🍎 Manzana Gigante`
+            );
+          } else if (p2Score > p1Score) {
+            if (isLocal) {
+              setGiantApples((prev) => ({ ...prev, p2: prev.p2 + 1 }));
+              retroAudio.playSuccess(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast(
+                `🏆 ¡${opponentName} ganó (${p2Score}-${p1Score})! Premio: 🍎 Manzana Gigante`
+              );
+            } else {
+              retroAudio.playFail(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast(
+                `🏆 ${opponentName} ganó el duelo (${p2Score}-${p1Score})`
+              );
+            }
+          } else if (p1Score > 0) {
+            setGiantApples((prev) => ({
+              p1: prev.p1 + 1,
+              p2: isLocal ? prev.p2 + 1 : prev.p2,
+            }));
+            retroAudio.playSuccess(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast(
+              `🤝 ¡Empate ${p1Score}-${p2Score}! ¡Todos ganan 🍎 Manzana Gigante!`
+            );
+          } else {
+            retroAudio.playBack(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast('⏱ Duelo terminado (0-0). ¡Rompan ventanas sin que los vean!');
+          }
+        }
+      }
+
       // Activate Power-Up 20-Coin Quest Route when bought
       if (questStartQueueRef.current) {
         const qk = questStartQueueRef.current;
@@ -2614,6 +3023,237 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         p.mesh.scale.setScalar(Math.max(0.05, Math.min(1, p.life * 1.4)));
       }
 
+      // Step Bouncing & Shattering Giant Apple Projectiles
+      const shatterApple = (ap: GiantAppleRuntime) => {
+        ap.active = false;
+        ap.group.visible = false;
+        spawnShards(ap.x, Math.max(0.45, ap.y), ap.z, 'appleRed', 10);
+        spawnShards(ap.x, Math.max(0.45, ap.y), ap.z, 'appleCream', 8);
+        retroAudio.playAppleSplat(
+          settingsRef.current.sfxEnabled,
+          settingsRef.current.volume
+        );
+        triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
+      };
+
+      for (let i = 0; i < applePool.length; i++) {
+        const ap = applePool[i];
+        if (!ap.active) continue;
+        ap.life -= delta;
+        ap.age += delta;
+        if (ap.life <= 0) {
+          shatterApple(ap);
+          continue;
+        }
+        ap.vy -= 19.5 * delta;
+        const nextX = ap.x + ap.vx * delta;
+        const nextY = ap.y + ap.vy * delta;
+        const nextZ = ap.z + ap.vz * delta;
+
+        ap.group.rotation.x += delta * 7.2;
+        ap.group.rotation.z += delta * 4.5;
+
+        // 1. Check collision against breakables (windows, doors, tables, plants)
+        let hitBreakable: BreakableObject | null = null;
+        for (let bi = 0; bi < world.breakables.length; bi++) {
+          const b = world.breakables[bi];
+          if (b.broken) continue;
+          const dist = Math.hypot(b.worldPos.x - nextX, b.worldPos.z - nextZ);
+          if (
+            dist <= b.radius + 0.45 &&
+            Math.abs(b.worldPos.y - nextY) <= 2.9
+          ) {
+            hitBreakable = b;
+            break;
+          }
+        }
+        if (hitBreakable) {
+          spawnShards(
+            hitBreakable.worldPos.x,
+            Math.max(0.9, hitBreakable.worldPos.y),
+            hitBreakable.worldPos.z,
+            hitBreakable.kind,
+            12
+          );
+          if (!ap.isRemote) {
+            const ownerActor = ap.ownerIsP1 || !isLocalSplit ? player : player2;
+            const ownerRig = ap.ownerIsP1 || !isLocalSplit ? nubelle : p2Rig ?? nubelle;
+            let caught = false;
+            if (hitBreakable.kind === 'window') {
+              caught = checkPrefectWitness(
+                ownerActor,
+                ownerRig,
+                ap.ownerIsP1,
+                'window'
+              );
+            }
+            destroyBreakableObject(hitBreakable, true);
+            if (hitBreakable.kind === 'window') {
+              retroAudio.playGlassBreak(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              if (duelRef.current.active && !caught) {
+                if (ap.ownerIsP1) {
+                  duelRef.current.p1Score += 1;
+                  onlineClient?.sendDuelPoint();
+                } else if (isLocalSplit) {
+                  duelRef.current.p2Score += 1;
+                }
+                setDuelHud((prev) => ({
+                  ...prev,
+                  p1Score: duelRef.current.p1Score,
+                  p2Score: duelRef.current.p2Score,
+                }));
+              }
+            } else {
+              retroAudio.playWoodBreak(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+            }
+            if (!caught) {
+              showToast(`¡Manzanazo rompió ${hitBreakable.label}!`);
+            }
+          }
+          ap.x = nextX;
+          ap.y = nextY;
+          ap.z = nextZ;
+          shatterApple(ap);
+          continue;
+        }
+
+        // 2. Check collision against players (after brief 0.16s throw grace)
+        let hitPlayer = false;
+        if (ap.age > 0.16) {
+          if (isLocalSplit && p2Rig) {
+            const target = ap.ownerIsP1 ? player2 : player;
+            const targetRig = ap.ownerIsP1 ? p2Rig : nubelle;
+            if (
+              Math.hypot(target.x - nextX, target.z - nextZ) < 1.15 &&
+              Math.abs(target.y + 0.9 - nextY) < 1.35
+            ) {
+              hitPlayer = true;
+              if (target.sittingOn) {
+                exitSeatCleanly(target, targetRig, !ap.ownerIsP1);
+              }
+              const spd = Math.max(1, Math.hypot(ap.vx, ap.vz));
+              target.knockVx = (ap.vx / spd) * 11.0;
+              target.knockVz = (ap.vz / spd) * 11.0;
+              target.vy = 4.5;
+              target.hurtTimer = 0.65;
+              target.grounded = false;
+              retroAudio.playHitPlayer(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast('🍎 ¡Manzanazo directo!');
+            }
+          } else if (isOnline && !ap.isRemote) {
+            remotePlayers.forEach((rp) => {
+              if (hitPlayer) return;
+              if (
+                Math.hypot(rp.renderX - nextX, rp.renderZ - nextZ) < 1.15 &&
+                Math.abs(rp.renderY + 0.9 - nextY) < 1.35
+              ) {
+                hitPlayer = true;
+                const spd = Math.max(1, Math.hypot(ap.vx, ap.vz));
+                onlineClient?.sendHitPlayer(
+                  rp.state.id,
+                  (ap.vx / spd) * 11.0,
+                  (ap.vz / spd) * 11.0
+                );
+                retroAudio.playHitPlayer(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+                showToast(`🍎 ¡Le diste a ${rp.state.name}!`);
+              }
+            });
+          } else if (isOnline && ap.isRemote) {
+            if (
+              Math.hypot(player.x - nextX, player.z - nextZ) < 1.15 &&
+              Math.abs(player.y + 0.9 - nextY) < 1.35
+            ) {
+              hitPlayer = true;
+              if (player.sittingOn) {
+                exitSeatCleanly(player, nubelle, true);
+              }
+              const spd = Math.max(1, Math.hypot(ap.vx, ap.vz));
+              player.knockVx = (ap.vx / spd) * 11.0;
+              player.knockVz = (ap.vz / spd) * 11.0;
+              player.vy = 4.5;
+              player.hurtTimer = 0.65;
+              player.grounded = false;
+              retroAudio.playHitPlayer(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast('🍎 ¡Te pegó una Manzana Gigante!');
+            }
+          }
+        }
+        if (hitPlayer) {
+          ap.x = nextX;
+          ap.y = nextY;
+          ap.z = nextZ;
+          shatterApple(ap);
+          continue;
+        }
+
+        // 3. Wall collision bounce or shatter
+        const hitWall = collidesAt(nextX, nextZ, 0.45);
+        if (hitWall) {
+          if (ap.bouncesLeft > 0) {
+            const hitX = collidesAt(nextX, ap.z, 0.45);
+            const hitZ = collidesAt(ap.x, nextZ, 0.45);
+            if (hitX) ap.vx = -ap.vx * 0.78;
+            if (hitZ) ap.vz = -ap.vz * 0.78;
+            if (!hitX && !hitZ) {
+              ap.vx = -ap.vx * 0.78;
+              ap.vz = -ap.vz * 0.78;
+            }
+            ap.bouncesLeft -= 1;
+            ap.y = Math.max(0.48, nextY);
+            retroAudio.playAppleBounce(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            ap.group.position.set(ap.x, ap.y, ap.z);
+            continue;
+          } else {
+            shatterApple(ap);
+            continue;
+          }
+        }
+
+        ap.x = nextX;
+        ap.z = nextZ;
+
+        // 4. Ground bounce or shatter
+        const floorH = groundHeightAt(ap.x, ap.z);
+        if (nextY <= floorH + 0.48) {
+          if (ap.bouncesLeft > 0 && Math.abs(ap.vy) > 2.2) {
+            ap.y = floorH + 0.48;
+            ap.vy = Math.abs(ap.vy) * 0.72;
+            ap.vx *= 0.88;
+            ap.vz *= 0.88;
+            ap.bouncesLeft -= 1;
+            retroAudio.playAppleBounce(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+          } else {
+            ap.y = floorH + 0.48;
+            shatterApple(ap);
+            continue;
+          }
+        } else {
+          ap.y = nextY;
+        }
+        ap.group.position.set(ap.x, ap.y, ap.z);
+      }
+
       // Auto-collect Rainbow Heart Coins (P1 or P2 in local mode!)
       for (let i = 0; i < world.coins.length; i++) {
         const coin = world.coins[i];
@@ -2677,13 +3317,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }));
           const updatedInfo = world.getPowerUpQuestInfo();
           if (updatedInfo.remainingCoins === 0) {
+            const completedKind = qInfoNow.kind;
             world.clearPowerUpQuest();
             setQuestHud({ active: false, collected: 20, total: 20, distMeters: 0 });
+            if (completedKind) {
+              powerUpsRef.current[completedKind] += 30;
+              setPowerUpHud({
+                highJump: Math.ceil(powerUpsRef.current.highJump),
+                superSpeed: Math.ceil(powerUpsRef.current.superSpeed),
+                tinyMode: Math.ceil(powerUpsRef.current.tinyMode),
+              });
+            }
             retroAudio.playSuccess(
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
-            showToast('¡Completaste la ruta y recogiste las 20 monedas!');
+            showToast('¡20/20 monedas! +30s extra en tu power-up 🌟');
           } else {
             showToast(
               `+${collectedNow} moneda(s) bonus (${updatedInfo.totalCoins - updatedInfo.remainingCoins}/20)`
@@ -2821,6 +3470,44 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         } else {
           setQuestHud((prev) => (prev.active ? { ...prev, active: false } : prev));
         }
+
+        // Detect nearby multiplayer player to talk & challenge to a Window Duel
+        if (!duelRef.current.active) {
+          if (isLocalSplit) {
+            const d2 = Math.hypot(player2.x - player.x, player2.z - player.z);
+            setNearbyDuelTarget((prev) => {
+              if (d2 <= 3.6) {
+                if (prev?.id === 'local-p2') return prev;
+                return { id: 'local-p2', name: sessionConfig.p2Name, isLocal: true };
+              }
+              return prev ? null : prev;
+            });
+          } else if (isOnline) {
+            let nearRp: RemotePlayerRuntime | null = null;
+            let bestDist = 3.6;
+            remotePlayers.forEach((rp) => {
+              const d = Math.hypot(rp.renderX - player.x, rp.renderZ - player.z);
+              if (d <= bestDist) {
+                bestDist = d;
+                nearRp = rp;
+              }
+            });
+            setNearbyDuelTarget((prev) => {
+              if (nearRp) {
+                const chosen = nearRp as RemotePlayerRuntime;
+                if (prev?.id === chosen.state.id) return prev;
+                return {
+                  id: chosen.state.id,
+                  name: chosen.state.name,
+                  isLocal: false,
+                };
+              }
+              return prev ? null : prev;
+            });
+          }
+        } else {
+          setNearbyDuelTarget((prev) => (prev ? null : prev));
+        }
       }
 
       // Render Single or Split-Screen Dual Viewports
@@ -2883,6 +3570,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       remotePlayers.clear();
       shardGeo.dispose();
       Object.values(shardMats).forEach((m) => m.dispose());
+      appleBodyGeo.dispose();
+      appleStemGeo.dispose();
+      appleLeafGeo.dispose();
+      appleBodyMat.dispose();
+      appleStemMat.dispose();
+      appleLeafMat.dispose();
       world.dispose();
       nubelle.dispose();
       envTarget.dispose();
@@ -3061,6 +3754,42 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     if (!text) return;
     onlineClientRef.current?.sendChat(text);
     setChatInput('');
+  };
+
+  const handleEatGiantApple = (isP1: boolean) => {
+    const key = isP1 ? 'p1' : 'p2';
+    if (giantApples[key] <= 0) return;
+    setGiantApples((prev) => ({ ...prev, [key]: Math.max(0, prev[key] - 1) }));
+    appleEatBurstQueueRef.current.push({ isP1 });
+    retroAudio.playAppleEat(sfxEnabled, volume);
+    triggerAndroidHaptic(hapticsEnabled, 26);
+    if (isP1) {
+      setEconomy((prev) => ({ ...prev, coins: prev.coins + 15 }));
+      showToast('🍎 ¡Ñam! Manzana Gigante deliciosa (+15 monedas corazón)');
+    } else {
+      showToast(`🍎 ¡${sessionConfig.p2Name} se comió la Manzana Gigante!`);
+    }
+  };
+
+  const handleThrowGiantApple = (isP1: boolean) => {
+    const key = isP1 ? 'p1' : 'p2';
+    if (giantApples[key] <= 0) return;
+    setGiantApples((prev) => ({ ...prev, [key]: Math.max(0, prev[key] - 1) }));
+    appleThrowQueueRef.current.push({ isP1 });
+    triggerAndroidHaptic(hapticsEnabled, 20);
+  };
+
+  const handleChallengeWindowDuel = () => {
+    if (!talkModalTarget) return;
+    retroAudio.playClick(sfxEnabled, volume);
+    if (talkModalTarget.isLocal) {
+      localDuelStartQueueRef.current = { opponentName: talkModalTarget.name };
+      setTalkModalTarget(null);
+    } else {
+      onlineClientRef.current?.sendDuelInvite(talkModalTarget.id);
+      setTalkModalTarget(null);
+      showToast(`Reto de ventanas enviado a ${talkModalTarget.name}...`);
+    }
   };
 
   const isLocalSplit = sessionConfig.mode === 'local';
@@ -3338,6 +4067,55 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
+      {/* Active Window-Breaking Duel Scoreboard */}
+      {duelHud.active && (
+        <div className="pointer-events-none absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 bg-[#fff5d6]/95 border-2 border-[#d48b1c] shadow-[3px_3px_0_rgba(180,110,10,0.35)] max-w-[92%]">
+          <p className="font-pixel text-[11px] text-[#663d04] text-center whitespace-nowrap">
+            ⚔️ {sessionConfig.p1Name}: {duelHud.p1Score} vs {duelHud.p2Score} :{duelHud.opponentName} · ⏱ {duelHud.timeLeft}s
+          </p>
+        </div>
+      )}
+
+      {/* Incoming Online Duel Invite */}
+      {incomingDuelInvite && !duelHud.active && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-[330px] bg-[#fff9fc] border-2 border-[#d94884] shadow-[4px_4px_0_rgba(217,108,152,0.45)] p-3 space-y-2">
+          <p className="font-pixel text-xs text-[#a83b6d] text-center">
+            ⚔️ ¡{incomingDuelInvite.fromName} te reta a un Duelo de Ventanas (45s)!
+          </p>
+          <p className="font-body text-[11px] text-[#6d456b] text-center">
+            Rompe más ventanas sin que te vean los Prefectos. Premio: 🍎 Manzana Gigante
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendDuelResponse(
+                  incomingDuelInvite.fromId,
+                  true
+                );
+                setIncomingDuelInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+            >
+              Aceptar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendDuelResponse(
+                  incomingDuelInvite.fromId,
+                  false
+                );
+                setIncomingDuelInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#ffe8f2] hover:bg-[#ffd6e8] border-2 border-[#e68cb0] font-pixel text-xs text-[#b84479]"
+            >
+              Rechazar
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Interaction Feedback Toast */}
       {toastMsg && (
         <div className="pointer-events-none absolute top-24 left-1/2 -translate-x-1/2 z-20 px-4 py-2 bg-[#fff9fc]/95 border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] max-w-[88%]">
@@ -3367,8 +4145,40 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             />
           </div>
 
-          {/* Right Action Buttons: Interact + Golpear + Jump */}
-          <div className="pointer-events-auto flex flex-col items-end gap-2.5">
+          {/* Right Action Buttons: Talk/Duel + Giant Apple + Interact + Golpear + Jump */}
+          <div className="pointer-events-auto flex flex-col items-end gap-2">
+            {giantApples.p1 > 0 && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleEatGiantApple(true)}
+                  className="min-h-[40px] px-2.5 bg-[#ffe0e5] hover:bg-[#ffccd4] border-2 border-[#d6364d] shadow-[2px_2px_0_rgba(180,30,50,0.3)] font-pixel text-[11px] text-[#7a1120] active:scale-95 transition-transform"
+                >
+                  🍎 Comer ({giantApples.p1})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleThrowGiantApple(true)}
+                  className="min-h-[40px] px-2.5 bg-[#fff0c7] hover:bg-[#ffe399] border-2 border-[#d48b1c] shadow-[2px_2px_0_rgba(180,110,10,0.3)] font-pixel text-[11px] text-[#694204] active:scale-95 transition-transform"
+                >
+                  ☄️ Lanzar
+                </button>
+              </div>
+            )}
+
+            {nearbyDuelTarget && !duelHud.active && (
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playClick(sfxEnabled, volume);
+                  setTalkModalTarget(nearbyDuelTarget);
+                }}
+                className="min-h-[42px] px-3 bg-[#dff2ff] hover:bg-[#cce8ff] border-2 border-[#3d8fd1] shadow-[3px_3px_0_rgba(40,100,160,0.3)] font-pixel text-xs text-[#174875] active:scale-95 transition-transform whitespace-nowrap"
+              >
+                💬 Hablar con {nearbyDuelTarget.name}
+              </button>
+            )}
+
             {(nearbyInteractive || isSitting) && (
               <button
                 type="button"
@@ -3436,6 +4246,36 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             </div>
 
             <div className="pointer-events-auto flex flex-col gap-1">
+              {giantApples.p1 > 0 && (
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleEatGiantApple(true)}
+                    className="min-h-[30px] px-1.5 bg-[#ffe0e5] border border-[#d6364d] font-pixel text-[9px] text-[#7a1120]"
+                  >
+                    🍎 Comer ({giantApples.p1})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleThrowGiantApple(true)}
+                    className="min-h-[30px] px-1.5 bg-[#fff0c7] border border-[#d48b1c] font-pixel text-[9px] text-[#694204]"
+                  >
+                    ☄️ Lanzar
+                  </button>
+                </div>
+              )}
+              {nearbyDuelTarget && !duelHud.active && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.playClick(sfxEnabled, volume);
+                    setTalkModalTarget(nearbyDuelTarget);
+                  }}
+                  className="min-h-[32px] px-2 bg-[#dff2ff] border-2 border-[#3d8fd1] font-pixel text-[9px] text-[#174875] whitespace-nowrap"
+                >
+                  💬 Hablar / Duelo
+                </button>
+              )}
               {(nearbyInteractive || isSitting) && (
                 <button
                   type="button"
@@ -3479,6 +4319,24 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           {/* J2 Side */}
           <div className="flex items-end justify-end gap-1.5 w-[48%]">
             <div className="pointer-events-auto flex flex-col items-end gap-1">
+              {giantApples.p2 > 0 && (
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleEatGiantApple(false)}
+                    className="min-h-[30px] px-1.5 bg-[#ffe0e5] border border-[#d6364d] font-pixel text-[9px] text-[#7a1120]"
+                  >
+                    🍎 Comer ({giantApples.p2})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleThrowGiantApple(false)}
+                    className="min-h-[30px] px-1.5 bg-[#fff0c7] border border-[#d48b1c] font-pixel text-[9px] text-[#694204]"
+                  >
+                    ☄️ Lanzar
+                  </button>
+                </div>
+              )}
               {(nearbyInteractiveP2 || isSittingP2) && (
                 <button
                   type="button"
@@ -3893,6 +4751,61 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           showToast('¡Aprobaste la clase! +10 monedas corazón');
         }}
       />
+
+      {/* Talk & Window-Breaking Duel Modal */}
+      {talkModalTarget && (
+        <div
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Hablar con jugador"
+        >
+          <div className="w-full max-w-[340px] bg-[#fff9fc] border-[3px] border-[#3d8fd1] shadow-[6px_6px_0_rgba(30,90,150,0.4)] p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="font-pixel text-sm text-[#174875]">
+                💬 {talkModalTarget.name}
+              </span>
+              <button
+                type="button"
+                onClick={() => setTalkModalTarget(null)}
+                className="min-h-[32px] min-w-[32px] bg-[#eef6ff] border border-[#8bc5f5] text-[#174875] flex items-center justify-center"
+                aria-label="Cerrar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="font-body text-xs text-[#2e4866] leading-relaxed">
+              &ldquo;¡Hola {sessionConfig.p1Name}! ¿Listo para explorar la escuela o hacer un reto divertido?&rdquo;
+            </p>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playHeart(sfxEnabled, volume);
+                  if (!talkModalTarget.isLocal) {
+                    onlineClientRef.current?.sendChat('¡Hola! 👋');
+                  }
+                  showToast(`Saludaste a ${talkModalTarget.name} 💖`);
+                  setTalkModalTarget(null);
+                }}
+                className="w-full min-h-[40px] px-3 bg-[#ffe8f2] hover:bg-[#ffd6e8] border-2 border-[#e68cb0] font-pixel text-xs text-[#a83b6d]"
+              >
+                👋 Saludar amigablemente
+              </button>
+              <button
+                type="button"
+                onClick={handleChallengeWindowDuel}
+                className="w-full min-h-[48px] px-3 py-2 bg-[#ffe678] hover:bg-[#ffdf52] border-2 border-[#d48b1c] font-pixel text-xs text-[#5e3a04] leading-snug"
+              >
+                ⚔️ Duelo: Romper Ventanas (45s)
+                <span className="block font-body text-[10px] font-semibold text-[#7a4f0a] mt-0.5">
+                  ¡Sin que te vean los Prefectos! Premio: 🍎 Manzana Gigante
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Multiplayer Mode & Character Switcher Modal */}
       <MultiplayerModal
