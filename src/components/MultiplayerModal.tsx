@@ -487,6 +487,22 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                 </button>
               </div>
 
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    tapFeedback();
+                    const code = roomCode.trim().toUpperCase() || 'SOL1';
+                    const link = `${window.location.origin}${window.location.pathname}?sala=${code}`;
+                    navigator.clipboard.writeText(link).catch(() => {});
+                    alert(`¡Link de sala copiado!\n${link}\nCompártelo con otro jugador.`);
+                  }}
+                  className="w-full min-h-[36px] bg-[#e3f2ff] hover:bg-[#cce5ff] border-2 border-[#6cb0e8] font-pixel text-[11px] text-[#1c5182] flex items-center justify-center gap-1.5 active:scale-95 transition-transform"
+                >
+                  <span>🔗 Copiar Link de Sala ({roomCode || 'SOL1'})</span>
+                </button>
+              </div>
+
               <div>
                 <button
                   type="button"

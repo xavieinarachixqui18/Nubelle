@@ -79,9 +79,20 @@ export default function App() {
   const [hasInteracted, setHasInteracted] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [mpOpen, setMpOpen] = useState(false);
-  const [sessionConfig, setSessionConfig] = useState<GameSessionConfig>(
-    DEFAULT_GAME_SESSION
-  );
+  const [sessionConfig, setSessionConfig] = useState<GameSessionConfig>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const sala = params.get('sala') || params.get('room');
+      if (sala) {
+        return {
+          ...DEFAULT_GAME_SESSION,
+          mode: 'online',
+          roomCode: sala.toUpperCase(),
+        };
+      }
+    } catch {}
+    return DEFAULT_GAME_SESSION;
+  });
 
   // Silently check GitHub Releases for a newer APK version on launch
   useEffect(() => {

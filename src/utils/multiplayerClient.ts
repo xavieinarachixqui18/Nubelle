@@ -54,15 +54,8 @@ export const FALLBACK_REMOTE_WS_URL =
 
 export function getDefaultWsUrl(): string {
   if (typeof window === 'undefined') return FALLBACK_REMOTE_WS_URL;
-  const { protocol, hostname, host } = window.location;
-  // Capacitor Android WebView runs under capacitor:// or http://localhost (no port 3000)
-  if (
-    protocol === 'capacitor:' ||
-    protocol === 'file:' ||
-    (hostname === 'localhost' && !host.includes(':3000'))
-  ) {
-    return FALLBACK_REMOTE_WS_URL;
-  }
+  const { protocol, host } = window.location;
+  if (!host) return FALLBACK_REMOTE_WS_URL;
   const wsProto = protocol === 'https:' ? 'wss:' : 'ws:';
   return `${wsProto}//${host}/ws`;
 }
