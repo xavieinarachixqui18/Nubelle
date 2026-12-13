@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -22,19 +25,38 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Restaurar o conservar firma Release (Keystore)
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/pixel-heart-release.jks
+          key: pixel-heart-release-keystore-v1
+
       - name: Instalar dependencias y compilar web
+        env:
+          VITE_APP_VERSION: 1.0.${{ github.run_number }}
         run: |
           npm install --legacy-peer-deps
           npm run build
 
-      - name: Generar proyecto Android y sincronizar
+      - name: Generar proyecto Android y configurar versión Release
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
           fi
           npx cap sync android
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/build.gradle";
+            let g = fs.readFileSync(p, "utf8");
+            g = g.replace(/versionCode\s+\d+/, "versionCode ${{ github.run_number }}");
+            g = g.replace(/versionName\s+"[^"]*"/, "versionName \"1.0.${{ github.run_number }}\"");
+            g = g.replace(/minifyEnabled\s+true/g, "minifyEnabled false");
+            fs.writeFileSync(p, g);
+          '
 
-      - name: Aceptar licencias Android SDK y compilar APK Debug
+      - name: Compilar y firmar APK Release (Pixel-Heart.apk)
+        env:
+          KS_PASS: ${{ secrets.KEYSTORE_PASS || 'pixelheart-release-2026' }}
         run: |
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           export ANDROID_HOME="$SDK_DIR"
@@ -47,12 +69,45 @@ jobs:
             yes | "$SDKMAN" --licenses > /dev/null 2>&1 || true
           fi
           echo "sdk.dir=$SDK_DIR" > android/local.properties
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
 
-      - name: Subir APK descargable
+          (cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon)
+
+          mkdir -p "$HOME/.android"
+          KEYSTORE_PATH="$HOME/.android/pixel-heart-release.jks"
+          if [ ! -f "$KEYSTORE_PATH" ]; then
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -alias pixelheart \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$KS_PASS" \
+              -dname "CN=Pixel Heart, OU=Academia Arcoiris, O=Pixel Heart, L=Ciudad, S=Estado, C=MX"
+          fi
+
+          UNSIGNED_APK=$(find android/app/build/outputs/apk/release -name '*.apk' | head -n 1)
+          BUILD_TOOLS=$(ls -d "$SDK_DIR/build-tools"/* | sort -V | tail -n 1)
+          "$BUILD_TOOLS/zipalign" -p -f 4 "$UNSIGNED_APK" app-aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$KEYSTORE_PATH" \
+            --ks-key-alias pixelheart \
+            --ks-pass "pass:$KS_PASS" \
+            --key-pass "pass:$KS_PASS" \
+            --out Pixel-Heart.apk \
+            app-aligned.apk
+          "$BUILD_TOOLS/apksigner" verify Pixel-Heart.apk
+
+      - name: Subir APK descargable (Actions)
         uses: actions/upload-artifact@v4
         with:
-          name: pixel-heart-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: Pixel-Heart
+          path: Pixel-Heart.apk
+
+      - name: Publicar Pixel-Heart.apk en Releases (liga permanente)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Pixel Heart v1.0.${{ github.run_number }}
+          body: |
+            Versión Release firmada de Pixel Heart (v1.0.${{ github.run_number }}).
+            Liga permanente de descarga: https://github.com/xavieinarachixqui18/Nubelle/releases/latest/download/Pixel-Heart.apk
+          make_latest: true
+          files: Pixel-Heart.apk

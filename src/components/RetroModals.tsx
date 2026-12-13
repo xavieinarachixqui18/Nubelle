@@ -1,6 +1,7 @@
-import React from 'react';
-import { Volume2, VolumeX, Smartphone, Sparkles, Globe, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { Volume2, VolumeX, Smartphone, Sparkles, Globe, X, Download, RefreshCw } from 'lucide-react';
 import { MiniPixelHeart } from './PixelArtwork';
+import { APP_VERSION, PERMANENT_APK_URL, UpdateCheckResult } from '../config/appVersion';
 
 export interface GameSettings {
   music: boolean;
@@ -14,6 +15,8 @@ interface SettingsModalProps {
   isOpen: boolean;
   settings: GameSettings;
   onUpdate: (next: Partial<GameSettings>) => void;
+  onCheckUpdate: () => Promise<UpdateCheckResult | null>;
+  onOpenUpdateModal: (info: UpdateCheckResult) => void;
   onClose: () => void;
 }
 
@@ -21,9 +24,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   settings,
   onUpdate,
+  onCheckUpdate,
+  onOpenUpdateModal,
   onClose,
 }) => {
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [checkMsg, setCheckMsg] = useState<string | null>(null);
+
   if (!isOpen) return null;
+
+  const handleManualUpdateCheck = async () => {
+    setCheckingUpdate(true);
+    setCheckMsg(null);
+    const result = await onCheckUpdate();
+    setCheckingUpdate(false);
+    if (!result) {
+      setCheckMsg('Sin conexión o sin versiones aún');
+    } else if (result.hasUpdate) {
+      onClose();
+      onOpenUpdateModal(result);
+    } else {
+      setCheckMsg(`¡Ya tienes la última! (v${APP_VERSION})`);
+    }
+  };
 
   return (
     <div
@@ -187,8 +210,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
+          {/* App Version & Manual Update Check */}
+          <div className="pt-1 border-t border-[#f3c6d8] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-pixel text-xs text-[#b8849a]">
+                Versión v{APP_VERSION}
+              </span>
+              <button
+                type="button"
+                disabled={checkingUpdate}
+                onClick={handleManualUpdateCheck}
+                className="min-h-[38px] px-3 bg-[#fdf2f7] hover:bg-white border-2 border-[#e68cb0] text-[#c85e8c] font-pixel text-xs flex items-center gap-1.5 active:scale-95 transition-transform disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                <span>{checkingUpdate ? 'Buscando...' : 'Buscar actualización'}</span>
+              </button>
+            </div>
+            {checkMsg && (
+              <p className="font-body text-xs text-center text-[#d96c98]">{checkMsg}</p>
+            )}
+          </div>
+
           {/* Confirm OK button */}
-          <div className="pt-2 flex justify-center">
+          <div className="pt-1 flex justify-center">
             <button
               type="button"
               onClick={onClose}
@@ -266,6 +310,85 @@ export const ExitConfirmModal: React.FC<ExitModalProps> = ({
               className="min-h-[44px] flex-1 bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-[#df78a3] text-white font-pixel text-base tracking-wide active:scale-95 transition-transform"
             >
               {isEs ? 'SÍ' : 'YES'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface UpdateAvailableModalProps {
+  updateInfo: UpdateCheckResult | null;
+  onDismiss: () => void;
+}
+
+export const UpdateAvailableModal: React.FC<UpdateAvailableModalProps> = ({
+  updateInfo,
+  onDismiss,
+}) => {
+  if (!updateInfo || !updateInfo.hasUpdate) return null;
+
+  return (
+    <div
+      className="absolute inset-0 z-50 flex items-center justify-center bg-[#ff9ec9]/45 p-5"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="update-modal-title"
+    >
+      <div className="w-full max-w-[320px] bg-[#fff9fc] border-[3px] border-[#e68cb0] shadow-[6px_6px_0px_rgba(227,131,173,0.45)]">
+        <div className="flex items-center justify-between bg-[#f6b3ce] px-2.5 py-1.5 border-b-2 border-[#e68cb0]">
+          <div className="flex items-center gap-1.5">
+            <MiniPixelHeart color="#7ec8ff" size={14} />
+            <MiniPixelHeart color="#d4b3ff" size={14} />
+            <MiniPixelHeart color="#fff5b8" size={14} />
+            <span
+              id="update-modal-title"
+              className="font-pixel text-white text-sm tracking-wide ml-1 drop-shadow-[1px_1px_0_rgba(214,108,153,0.6)]"
+            >
+              actualización
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label="Cerrar aviso de actualización"
+            className="min-w-[30px] min-h-[30px] flex items-center justify-center bg-[#fdebf2] border border-[#e68cb0] text-[#d96c98] hover:bg-white active:scale-95 transition-transform"
+          >
+            <X className="w-4 h-4 stroke-[2.5]" />
+          </button>
+        </div>
+
+        <div className="px-5 py-5 text-center space-y-4">
+          <div className="space-y-1.5">
+            <p className="font-pixel text-xl text-[#e27ca6] tracking-wide">
+              ¡Nueva versión lista!
+            </p>
+            <p className="font-body text-xs text-[#8f526d]">
+              Tienes la <strong className="font-semibold">v{APP_VERSION}</strong> y ya está disponible la{' '}
+              <strong className="font-semibold text-[#d96c98]">v{updateInfo.latestVersion}</strong>.
+            </p>
+          </div>
+
+          <div className="space-y-2.5">
+            <a
+              href={updateInfo.downloadUrl || PERMANENT_APK_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              download="Pixel-Heart.apk"
+              onClick={onDismiss}
+              className="min-h-[46px] w-full px-4 bg-[#8fd9a8] hover:bg-[#7dcf98] border-2 border-[#4ea86d] text-[#174c2a] font-pixel text-sm tracking-wide shadow-[3px_3px_0px_rgba(78,168,109,0.3)] flex items-center justify-center gap-2 active:scale-95 transition-transform"
+            >
+              <Download className="w-4 h-4 stroke-[2.5]" />
+              <span>Descargar APK</span>
+            </a>
+
+            <button
+              type="button"
+              onClick={onDismiss}
+              className="min-h-[42px] w-full bg-[#fdebf2] hover:bg-white border-2 border-[#e68cb0] text-[#d96c98] font-pixel text-xs tracking-wide active:scale-95 transition-transform"
+            >
+              Más tarde
             </button>
           </div>
         </div>

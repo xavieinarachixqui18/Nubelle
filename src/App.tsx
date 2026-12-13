@@ -12,9 +12,11 @@ import {
   ExitConfirmModal,
   GameSettings,
   SettingsModal,
+  UpdateAvailableModal,
 } from './components/RetroModals';
 import { Nubelle3DViewer } from './components/Nubelle3DViewer';
 import { AcademyGame3D } from './components/AcademyGame3D';
+import { checkForAppUpdate, UpdateCheckResult } from './config/appVersion';
 import { retroAudio, triggerAndroidHaptic } from './utils/retroAudio';
 
 type ScreenPhase = 'HOME' | 'MOSAIC_TRANSITION' | 'ACADEMY_3D' | 'NUBELLE_3D' | 'SLEEP';
@@ -70,6 +72,20 @@ export default function App() {
   const [showMysterySticker, setShowMysterySticker] = useState(false);
   const [showHeartSparks, setShowHeartSparks] = useState(false);
   const [hasInteracted, setHasInteracted] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+
+  // Silently check GitHub Releases for a newer APK version on launch
+  useEffect(() => {
+    let active = true;
+    checkForAppUpdate().then((res) => {
+      if (active && res?.hasUpdate) {
+        setUpdateInfo(res);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Persist settings
   useEffect(() => {
@@ -448,14 +464,24 @@ export default function App() {
               </button>
             </div>
 
-            {/* Settings & Exit Modals */}
+            {/* Settings, Update & Exit Modals */}
             <SettingsModal
               isOpen={settingsOpen}
               settings={settings}
               onUpdate={handleUpdateSettings}
+              onCheckUpdate={checkForAppUpdate}
+              onOpenUpdateModal={(info) => setUpdateInfo(info)}
               onClose={() => {
                 retroAudio.playClick(settings.sfx, settings.volume);
                 setSettingsOpen(false);
+              }}
+            />
+
+            <UpdateAvailableModal
+              updateInfo={updateInfo}
+              onDismiss={() => {
+                retroAudio.playBack(settings.sfx, settings.volume);
+                setUpdateInfo(null);
               }}
             />
 
