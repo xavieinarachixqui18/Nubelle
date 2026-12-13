@@ -10,7 +10,16 @@ export interface AABB {
   id?: string;
 }
 
-export type BuildingKind = 'classroom' | 'main_hall' | 'library' | 'restroom' | 'booth' | 'house';
+export type BuildingKind =
+  | 'classroom'
+  | 'main_hall'
+  | 'library'
+  | 'restroom'
+  | 'booth'
+  | 'house'
+  | 'detention';
+
+export type ClassSubject = 'math' | 'drawing' | 'english';
 
 export type DoorSide = 'north' | 'south' | 'east' | 'west';
 
@@ -18,6 +27,7 @@ export interface RoomSpec {
   id: string;
   name: string;
   kind: BuildingKind;
+  subject?: ClassSubject;
   // Center X, Z in enlarged campus space (campus spans X: -50..+50, Z: -39..+39)
   cx: number;
   cz: number;
@@ -31,6 +41,8 @@ export interface RoomSpec {
   signText?: string;
   hasSecondDoor?: { side: DoorSide; offset?: number };
 }
+
+export const DETENTION_ROOM_ID = 'detencion';
 
 export const CAMPUS_BOUNDS = {
   minX: -100,
@@ -68,11 +80,12 @@ export const SCHOOL_BUILDINGS: RoomSpec[] = [
     roofColor: 0xffa6cb,
     doorSide: 'south',
   },
-  // 2. North Wing along Av. del Sol (Left & Right large classrooms)
+  // 2. North Wing along Av. del Sol (Drawing & Math)
   {
     id: 'salon-norte-a',
-    name: 'Salón de Arte',
+    name: 'Salón de Dibujo',
     kind: 'classroom',
+    subject: 'drawing',
     cx: -14.0,
     cz: -51.8,
     width: 40.6,
@@ -82,12 +95,13 @@ export const SCHOOL_BUILDINGS: RoomSpec[] = [
     roofColor: 0xffe08a,
     doorSide: 'south',
     doorOffset: -5.6,
-    signText: 'SALÓN DE ARTE',
+    signText: 'SALÓN DE DIBUJO',
   },
   {
     id: 'salon-norte-b',
-    name: 'Salón de Música',
+    name: 'Salón de Matemáticas',
     kind: 'classroom',
+    subject: 'math',
     cx: 29.4,
     cz: -51.8,
     width: 40.6,
@@ -97,13 +111,14 @@ export const SCHOOL_BUILDINGS: RoomSpec[] = [
     roofColor: 0x9be3ad,
     doorSide: 'south',
     doorOffset: 5.6,
-    signText: 'SALÓN DE MÚSICA',
+    signText: 'MATEMÁTICAS',
   },
-  // 3. Upper-Left Horizontal Wing
+  // 3. Upper-Left Horizontal Wing (English)
   {
     id: 'salon-oeste-a',
-    name: 'Salón 1-A',
+    name: 'Salón de Inglés 1-A',
     kind: 'classroom',
+    subject: 'english',
     cx: -47.6,
     cz: -18.2,
     width: 67.2,
@@ -113,13 +128,14 @@ export const SCHOOL_BUILDINGS: RoomSpec[] = [
     roofColor: 0x9ad1ff,
     doorSide: 'south',
     doorOffset: 11.2,
-    signText: 'SALÓN 1-A',
+    signText: 'INGLÉS 1-A',
   },
-  // 4. Lower-Left Horizontal Wing
+  // 4. Lower-Left Horizontal Wing (Drawing)
   {
     id: 'salon-oeste-b',
-    name: 'Salón 2-B',
+    name: 'Salón de Dibujo 2-B',
     kind: 'classroom',
+    subject: 'drawing',
     cx: -47.6,
     cz: 23.8,
     width: 67.2,
@@ -129,13 +145,14 @@ export const SCHOOL_BUILDINGS: RoomSpec[] = [
     roofColor: 0xc9a8ff,
     doorSide: 'north',
     doorOffset: -8.4,
-    signText: 'SALÓN 2-B',
+    signText: 'DIBUJO 2-B',
   },
-  // 5. Center Vertical Wing ("ACADEMIA ARCOÍRIS" Main Building)
+  // 5. Center Vertical Wing ("ACADEMIA ARCOÍRIS" Main Building - English)
   {
     id: 'academia-central',
-    name: 'Academia Arcoíris',
+    name: 'Academia Arcoíris (Inglés)',
     kind: 'main_hall',
+    subject: 'english',
     cx: 9.8,
     cz: 4.2,
     width: 32.8,
@@ -148,11 +165,12 @@ export const SCHOOL_BUILDINGS: RoomSpec[] = [
     signText: 'ACADEMIA ARCOÍRIS',
     hasSecondDoor: { side: 'east', offset: 0 },
   },
-  // 6. East Vertical Wing (Large Classroom + Science/Study Hall)
+  // 6. East Vertical Wing (Math)
   {
     id: 'salon-este',
-    name: 'Salón de Ciencias',
+    name: 'Salón de Matemáticas 2',
     kind: 'classroom',
+    subject: 'math',
     cx: 60.2,
     cz: 4.2,
     width: 37.8,
@@ -162,7 +180,7 @@ export const SCHOOL_BUILDINGS: RoomSpec[] = [
     roofColor: 0xffc68a,
     doorSide: 'west',
     doorOffset: 0,
-    signText: 'SALÓN DE CIENCIAS',
+    signText: 'MATEMÁTICAS 2',
   },
   // 7. South-Left Wing ("BIBLIOTECA ARCOÍRIS")
   {
@@ -195,6 +213,22 @@ export const SCHOOL_BUILDINGS: RoomSpec[] = [
     doorSide: 'north',
     doorOffset: 0,
     signText: 'BAÑOS',
+  },
+  // 9. North-East Detention Room ("DETENCIÓN")
+  {
+    id: DETENTION_ROOM_ID,
+    name: 'Salón de Detención',
+    kind: 'detention',
+    cx: 66.0,
+    cz: -51.8,
+    width: 20.0,
+    depth: 20.0,
+    height: 10.6,
+    wallColor: 0xe3e7f2,
+    roofColor: 0x626b8c,
+    doorSide: 'south',
+    doorOffset: 0,
+    signText: 'DETENCIÓN',
   },
 ];
 

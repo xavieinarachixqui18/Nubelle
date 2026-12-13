@@ -35,7 +35,12 @@ import {
   InteractiveObject,
   SchoolWorld,
 } from '../three/buildSchoolWorld';
-import { PARK_ZONE, SCHOOL_BUILDINGS } from '../three/schoolMapData';
+import {
+  ClassSubject,
+  DETENTION_ROOM_ID,
+  PARK_ZONE,
+  SCHOOL_BUILDINGS,
+} from '../three/schoolMapData';
 import {
   GameSessionConfig,
   getDefaultWsUrl,
@@ -44,9 +49,11 @@ import {
   RemotePlayerState,
 } from '../utils/multiplayerClient';
 import { retroAudio, triggerAndroidHaptic } from '../utils/retroAudio';
+import { ClassroomMinigamesModal } from './ClassroomMinigames';
 import { MultiplayerModal } from './MultiplayerModal';
 
-type ShopItemId = NubelleAccessoryId | 'speedBoost';
+type PowerUpId = 'highJump' | 'superSpeed' | 'tinyMode';
+type ShopItemId = NubelleAccessoryId | 'speedBoost' | PowerUpId;
 
 interface ShopCatalogItem {
   id: ShopItemId;
@@ -54,9 +61,34 @@ interface ShopCatalogItem {
   desc: string;
   price: number;
   emoji: string;
+  durationSec?: number;
 }
 
 const SHOP_CATALOG: ShopCatalogItem[] = [
+  {
+    id: 'highJump',
+    name: 'Brinco Alto',
+    desc: 'Salta 4 veces más alto durante 30 segundos.',
+    price: 20,
+    emoji: '🦘',
+    durationSec: 30,
+  },
+  {
+    id: 'superSpeed',
+    name: 'Carrera Turbo',
+    desc: 'Aumenta tu velocidad 3x durante 15 segundos.',
+    price: 15,
+    emoji: '💨',
+    durationSec: 15,
+  },
+  {
+    id: 'tinyMode',
+    name: 'Enanismo 10x',
+    desc: 'Encoge tu cuerpo 10x por 20s (¡todo se ve enorme!).',
+    price: 20,
+    emoji: '🔍',
+    durationSec: 20,
+  },
   {
     id: 'heartGlasses',
     name: 'Lentes Corazón',
@@ -453,6 +485,46 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const [economy, setEconomy] = useState<EconomyState>(() => loadEconomyState());
   const [totalMapCoins, setTotalMapCoins] = useState(34);
 
+  // Timed Power-Ups HUD
+  const [powerUpHud, setPowerUpHud] = useState<{
+    highJump: number;
+    superSpeed: number;
+    tinyMode: number;
+  }>({ highJump: 0, superSpeed: 0, tinyMode: 0 });
+  const powerUpsRef = useRef<{
+    highJump: number;
+    superSpeed: number;
+    tinyMode: number;
+  }>({ highJump: 0, superSpeed: 0, tinyMode: 0 });
+
+  // Classroom Minigame Lock State
+  const [lockedClassRoom, setLockedClassRoom] = useState<{
+    roomId: string;
+    roomName: string;
+    subject: ClassSubject;
+  } | null>(null);
+  const [classModalOpen, setClassModalOpen] = useState(false);
+  const lockedClassRef = useRef<{
+    roomId: string;
+    roomName: string;
+    subject: ClassSubject;
+  } | null>(null);
+  const justPassedRoomRef = useRef<string | null>(null);
+  const standUpP1QueuedRef = useRef(false);
+
+  // Prefect Detention State
+  const [detentionHud, setDetentionHud] = useState<{
+    active: boolean;
+    secondsLeft: number;
+    canExit: boolean;
+  }>({ active: false, secondsLeft: 0, canExit: false });
+  const detentionRef = useRef<{
+    active: boolean;
+    lockedTimer: number;
+    pendingFine: boolean;
+    actorIsP1: boolean;
+  }>({ active: false, lockedTimer: 0, pendingFine: false, actorIsP1: true });
+
   // Online room live HUD state
   const [onlineStatus, setOnlineStatus] = useState<OnlineStatus>('disconnected');
   const [activeRoomCode, setActiveRoomCode] = useState(sessionConfig.roomCode || 'SOL1');
@@ -798,9 +870,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       yaw: number;
       grounded: boolean;
       punchTimer: number;
+      hurtTimer: number;
+      knockVx: number;
+      knockVz: number;
       stepSoundAccum: number;
       isMoving: boolean;
       sittingOn: InteractiveObject | null;
+      preSitPos: { x: number; z: number } | null;
       seesawBoostPhase: number;
       slideAnim: {
         stage: 'climb' | 'launch' | 'slide' | 'land';
@@ -821,9 +897,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       yaw: Math.PI / 2,
       grounded: true,
       punchTimer: 0,
+      hurtTimer: 0,
+      knockVx: 0,
+      knockVz: 0,
       stepSoundAccum: 0.22,
       isMoving: false,
       sittingOn: null,
+      preSitPos: null,
       seesawBoostPhase: 0,
       slideAnim: null,
     };
@@ -836,9 +916,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       yaw: Math.PI / 2,
       grounded: true,
       punchTimer: 0,
+      hurtTimer: 0,
+      knockVx: 0,
+      knockVz: 0,
       stepSoundAccum: 0.22,
       isMoving: false,
       sittingOn: null,
+      preSitPos: null,
       seesawBoostPhase: 0,
       slideAnim: null,
     };
@@ -847,6 +931,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       yaw: -Math.PI * 0.52,
       pitch: 0.38,
       distance: 7.8,
+      effectiveDist: 7.8,
       dragging: false,
       lastX: 0,
       lastY: 0,
@@ -859,6 +944,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       yaw: -Math.PI * 0.52,
       pitch: 0.38,
       distance: 7.8,
+      effectiveDist: 7.8,
       dragging: false,
       lastX: 0,
       lastY: 0,
@@ -995,10 +1081,131 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             setChatMessages((prev) => [...prev.slice(-18), msg]);
             showToast(`${msg.name}: ${msg.text}`);
           },
+          onPlayerHit: (payload) => {
+            const { sfxEnabled: sfx, hapticsEnabled: hap, volume: vol } =
+              settingsRef.current;
+            if (player.sittingOn) {
+              exitSeatCleanly(player, nubelle, true);
+            }
+            player.knockVx = payload.knockX;
+            player.knockVz = payload.knockZ;
+            player.hurtTimer = 0.55;
+            player.vy = 3.2;
+            player.grounded = false;
+            retroAudio.playHitPlayer(sfx, vol);
+            triggerAndroidHaptic(hap, 26);
+            spawnShards(player.x, player.y + 0.9, player.z, 'door', 6);
+            showToast(`¡${payload.fromName} te golpeó!`);
+          },
         }
       );
       onlineClientRef.current = onlineClient;
     }
+
+    // Collision check helper (circle vs AABB) + Walkable bridge elevation lookup
+    const collidesAt = (nx: number, nz: number, r = 0.42): boolean => {
+      if (nx < -185 || nx > 185 || nz < -165 || nz > 165) return true;
+      for (let i = 0; i < world.colliders.length; i++) {
+        if (openDoorsSet.has(i) || brokenCollidersSet.has(i)) continue;
+        const c = world.colliders[i];
+        if (
+          nx + r > c.minX &&
+          nx - r < c.maxX &&
+          nz + r > c.minZ &&
+          nz - r < c.maxZ
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const overlapScoreAt = (nx: number, nz: number, r: number): number => {
+      let score = 0;
+      for (let i = 0; i < world.colliders.length; i++) {
+        if (openDoorsSet.has(i) || brokenCollidersSet.has(i)) continue;
+        const c = world.colliders[i];
+        const ox = Math.min(nx + r, c.maxX) - Math.max(nx - r, c.minX);
+        const oz = Math.min(nz + r, c.maxZ) - Math.max(nz - r, c.minZ);
+        if (ox > 0 && oz > 0) {
+          score += ox * oz;
+        }
+      }
+      return score;
+    };
+
+    const groundHeightAt = (gx: number, gz: number): number => {
+      let maxH = 0;
+      for (let i = 0; i < world.elevatedSurfaces.length; i++) {
+        const s = world.elevatedSurfaces[i];
+        if (gx >= s.minX && gx <= s.maxX && gz >= s.minZ && gz <= s.maxZ) {
+          const h = s.getHeight(gx, gz);
+          if (h > maxH) maxH = h;
+        }
+      }
+      return maxH;
+    };
+
+    const findFreeSpotAround = (
+      cx: number,
+      cz: number,
+      yaw: number,
+      r: number
+    ): { x: number; z: number } => {
+      if (!collidesAt(cx, cz, r)) return { x: cx, z: cz };
+      // Try behind & in front of facing direction first
+      const bx = -Math.sin(yaw);
+      const bz = -Math.cos(yaw);
+      const primaryOffsets = [
+        [bx * 1.25, bz * 1.25],
+        [bx * 1.85, bz * 1.85],
+        [-bx * 1.25, -bz * 1.25],
+        [-bx * 1.85, -bz * 1.85],
+      ];
+      for (const [ox, oz] of primaryOffsets) {
+        if (!collidesAt(cx + ox, cz + oz, r)) {
+          return { x: cx + ox, z: cz + oz };
+        }
+      }
+      const radii = [1.2, 1.75, 2.35, 3.0];
+      for (const rad of radii) {
+        for (let i = 0; i < 12; i++) {
+          const ang = (i / 12) * Math.PI * 2;
+          const tx = cx + Math.cos(ang) * rad;
+          const tz = cz + Math.sin(ang) * rad;
+          if (!collidesAt(tx, tz, r)) return { x: tx, z: tz };
+        }
+      }
+      return { x: cx, z: cz };
+    };
+
+    const exitSeatCleanly = (
+      actor: PlayerRuntime,
+      actorRig: NubelleRig,
+      isP1: boolean
+    ) => {
+      const r = isP1 && powerUpsRef.current.tinyMode > 0 ? 0.08 : 0.42;
+      const setSittingFlag = isP1 ? setIsSitting : setIsSittingP2;
+      const setSeesawFlag = isP1 ? setRidingSeesaw : setRidingSeesawP2;
+
+      actor.sittingOn = null;
+      actorRig.bodyGroup.rotation.z = 0;
+      setSittingFlag(false);
+      setSeesawFlag(false);
+
+      if (actor.preSitPos && !collidesAt(actor.preSitPos.x, actor.preSitPos.z, r)) {
+        actor.x = actor.preSitPos.x;
+        actor.z = actor.preSitPos.z;
+      } else {
+        const free = findFreeSpotAround(actor.x, actor.z, actor.yaw, r);
+        actor.x = free.x;
+        actor.z = free.z;
+      }
+      actor.preSitPos = null;
+      actor.y = groundHeightAt(actor.x, actor.z);
+      actor.vy = 0;
+      actor.grounded = true;
+    };
 
     const triggerInteractionFor = (
       item: InteractiveObject,
@@ -1035,11 +1242,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           triggerAndroidHaptic(hap, 10);
           showToast(`${item.occupiedBy} está estudiando en esta banca`);
         } else if (actor.sittingOn?.id === item.id) {
-          actor.sittingOn = null;
-          actor.y = 0;
-          setSittingFlag(false);
+          exitSeatCleanly(actor, actorRig, isP1);
           retroAudio.playBack(sfx, vol);
         } else if (item.seatPos) {
+          if (!actor.sittingOn) {
+            actor.preSitPos = { x: actor.x, z: actor.z };
+          }
           actor.sittingOn = item;
           actor.x = item.seatPos.x;
           actor.z = item.seatPos.z;
@@ -1048,7 +1256,28 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           setSittingFlag(true);
           retroAudio.playSit(sfx, vol);
           triggerAndroidHaptic(hap, 14);
-          showToast(`Sentado en ${item.label.toLowerCase()} (muévete para levantarte)`);
+
+          const classRoomSpec = item.roomId
+            ? SCHOOL_BUILDINGS.find((b) => b.id === item.roomId && b.subject)
+            : undefined;
+          if (
+            isP1 &&
+            classRoomSpec &&
+            classRoomSpec.subject &&
+            justPassedRoomRef.current !== classRoomSpec.id
+          ) {
+            const challenge = {
+              roomId: classRoomSpec.id,
+              roomName: classRoomSpec.name,
+              subject: classRoomSpec.subject,
+            };
+            lockedClassRef.current = challenge;
+            setLockedClassRoom(challenge);
+            setClassModalOpen(true);
+            showToast(`¡Iniciando clase en ${classRoomSpec.name}!`);
+          } else {
+            showToast(`Sentado en ${item.label.toLowerCase()} (muévete para levantarte)`);
+          }
         }
       } else if (item.kind === 'desk') {
         retroAudio.playClick(sfx, vol);
@@ -1094,13 +1323,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         item.npcLineIndex = (lineIdx + 1) % item.npcLines.length;
       } else if (item.kind === 'seesaw') {
         if (actor.sittingOn?.id === item.id) {
-          actor.sittingOn = null;
-          actor.y = 0;
-          actorRig.bodyGroup.rotation.z = 0;
-          setSittingFlag(false);
-          setSeesawFlag(false);
+          exitSeatCleanly(actor, actorRig, isP1);
           retroAudio.playBack(sfx, vol);
         } else if (item.seatPos) {
+          if (!actor.sittingOn) {
+            actor.preSitPos = { x: actor.x, z: actor.z };
+          }
           actor.sittingOn = item;
           actor.x = item.seatPos.x;
           actor.z = item.seatPos.z;
@@ -1114,6 +1342,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       } else if (item.kind === 'slide' && item.slideStartPos && item.slideEndPos) {
         actor.sittingOn = null;
+        actor.preSitPos = null;
         setSittingFlag(false);
         setSeesawFlag(false);
         const climb = item.slideClimbPos ?? item.slideStartPos;
@@ -1299,44 +1528,165 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     };
     window.addEventListener('resize', onResize);
 
-    // Collision check helper (circle vs AABB) + Walkable bridge elevation lookup
-    const collidesAt = (nx: number, nz: number): boolean => {
-      const r = 0.42;
-      if (nx < -185 || nx > 185 || nz < -165 || nz > 165) return true;
-      for (let i = 0; i < world.colliders.length; i++) {
-        if (openDoorsSet.has(i) || brokenCollidersSet.has(i)) continue;
-        const c = world.colliders[i];
-        if (
-          nx + r > c.minX &&
-          nx - r < c.maxX &&
-          nz + r > c.minZ &&
-          nz - r < c.maxZ
-        ) {
-          return true;
+    const hasLineOfSight = (
+      x1: number,
+      z1: number,
+      x2: number,
+      z2: number
+    ): boolean => {
+      const steps = 6;
+      for (let s = 1; s < steps; s++) {
+        const u = s / steps;
+        const sx = x1 + (x2 - x1) * u;
+        const sz = z1 + (z2 - z1) * u;
+        for (let i = 0; i < world.colliders.length; i++) {
+          if (openDoorsSet.has(i) || brokenCollidersSet.has(i)) continue;
+          const c = world.colliders[i];
+          if (sx > c.minX && sx < c.maxX && sz > c.minZ && sz < c.maxZ) {
+            return false;
+          }
         }
       }
-      return false;
+      return true;
     };
 
-    const groundHeightAt = (gx: number, gz: number): number => {
-      let maxH = 0;
-      for (let i = 0; i < world.elevatedSurfaces.length; i++) {
-        const s = world.elevatedSurfaces[i];
-        if (gx >= s.minX && gx <= s.maxX && gz >= s.minZ && gz <= s.maxZ) {
-          const h = s.getHeight(gx, gz);
-          if (h > maxH) maxH = h;
+    const sendToDetention = (
+      actor: PlayerRuntime,
+      actorRig: NubelleRig,
+      isP1: boolean
+    ) => {
+      const { sfxEnabled: sfx, hapticsEnabled: hap, volume: vol } =
+        settingsRef.current;
+      const detRoom = world.buildings.find((b) => b.spec.id === DETENTION_ROOM_ID);
+      if (!detRoom) return;
+
+      if (actor.sittingOn) {
+        exitSeatCleanly(actor, actorRig, isP1);
+      }
+      actor.slideAnim = null;
+      actor.knockVx = 0;
+      actor.knockVz = 0;
+      actor.x = detRoom.spec.cx;
+      actor.z = detRoom.spec.cz;
+      actor.y = 0;
+      actor.vy = 0;
+      actor.grounded = true;
+
+      if (isP1) {
+        lockedClassRef.current = null;
+        setLockedClassRoom(null);
+        setClassModalOpen(false);
+      }
+
+      detentionRef.current = {
+        active: true,
+        lockedTimer: 12,
+        pendingFine: true,
+        actorIsP1: isP1,
+      };
+      setDetentionHud({ active: true, secondsLeft: 12, canExit: false });
+
+      retroAudio.playWhistle(sfx, vol);
+      triggerAndroidHaptic(hap, 45);
+      showToast('¡Un Prefecto te vio golpear! A Detención (perderás tus monedas al salir)');
+    };
+
+    const checkPrefectWitness = (
+      offender: PlayerRuntime,
+      offenderRig: NubelleRig,
+      isP1: boolean
+    ) => {
+      if (detentionRef.current.active) return;
+      const prefects = world.getPrefects();
+      for (let i = 0; i < prefects.length; i++) {
+        const p = prefects[i];
+        const dx = offender.x - p.x;
+        const dz = offender.z - p.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 26) continue;
+        const fwdX = Math.sin(p.yaw);
+        const fwdZ = Math.cos(p.yaw);
+        const dot = dist > 0.1 ? (dx * fwdX + dz * fwdZ) / dist : 1;
+        if (dist <= 11 || dot > 0.05) {
+          if (hasLineOfSight(p.x, p.z, offender.x, offender.z)) {
+            sendToDetention(offender, offenderRig, isP1);
+            return;
+          }
         }
       }
-      return maxH;
     };
 
-    const performPunchFor = (actor: PlayerRuntime) => {
+    const performPunchFor = (actor: PlayerRuntime, isP1: boolean) => {
       if (actor.slideAnim || actor.punchTimer > 0.05) return;
       actor.punchTimer = 0.28;
       const { sfxEnabled: sfx, hapticsEnabled: hap, volume: vol } =
         settingsRef.current;
       retroAudio.playPunch(sfx, vol);
       triggerAndroidHaptic(hap, 14);
+
+      const actorRig = isP1 ? nubelle : p2Rig ?? nubelle;
+      let hitAnotherPlayer = false;
+
+      // 1. Check PvP hit in Local Split-Screen
+      if (isLocalSplit && p2Rig) {
+        const target = isP1 ? player2 : player;
+        const targetRig = isP1 ? p2Rig : nubelle;
+        const dx = target.x - actor.x;
+        const dz = target.z - actor.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist <= 2.45) {
+          hitAnotherPlayer = true;
+          if (target.sittingOn) {
+            exitSeatCleanly(target, targetRig, !isP1);
+          }
+          const nx = dist > 0.05 ? dx / dist : Math.sin(actor.yaw);
+          const nz = dist > 0.05 ? dz / dist : Math.cos(actor.yaw);
+          target.knockVx = nx * 9.5;
+          target.knockVz = nz * 9.5;
+          target.hurtTimer = 0.55;
+          target.vy = 3.2;
+          target.grounded = false;
+          retroAudio.playHitPlayer(sfx, vol);
+          triggerAndroidHaptic(hap, 28);
+          spawnShards(target.x, target.y + 0.9, target.z, 'door', 6);
+          showToast(
+            isP1
+              ? `¡Golpeaste a ${sessionConfig.p2Name}!`
+              : `¡${sessionConfig.p2Name} te golpeó!`
+          );
+        }
+      }
+
+      // 2. Check PvP hit in Online Multiplayer
+      if (isOnline && isP1) {
+        let nearestRemote: RemotePlayerRuntime | null = null;
+        let nearestDist = 2.45;
+        remotePlayers.forEach((rp) => {
+          const dist = Math.hypot(rp.renderX - actor.x, rp.renderZ - actor.z);
+          if (dist < nearestDist) {
+            nearestDist = dist;
+            nearestRemote = rp;
+          }
+        });
+        if (nearestRemote) {
+          const rp = nearestRemote as RemotePlayerRuntime;
+          hitAnotherPlayer = true;
+          const dx = rp.renderX - actor.x;
+          const dz = rp.renderZ - actor.z;
+          const dist = Math.max(0.05, Math.hypot(dx, dz));
+          const kx = (dx / dist) * 9.5;
+          const kz = (dz / dist) * 9.5;
+          onlineClient?.sendHitPlayer(rp.state.id, kx, kz);
+          retroAudio.playHitPlayer(sfx, vol);
+          triggerAndroidHaptic(hap, 28);
+          spawnShards(rp.renderX, rp.renderY + 0.9, rp.renderZ, 'door', 6);
+          showToast(`¡Golpeaste a ${rp.state.name}!`);
+        }
+      }
+
+      if (hitAnotherPlayer) {
+        checkPrefectWitness(actor, actorRig, isP1);
+      }
 
       const fwdX = Math.sin(actor.yaw);
       const fwdZ = Math.cos(actor.yaw);
@@ -1430,19 +1780,33 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       t: number,
       delta: number
     ) => {
-      const setSittingFlag = isP1 ? setIsSitting : setIsSittingP2;
-      const setSeesawFlag = isP1 ? setRidingSeesaw : setRidingSeesawP2;
+      const isTiny = isP1 && powerUpsRef.current.tinyMode > 0;
+      const colR = isTiny ? 0.08 : 0.42;
+      const targetScale = isTiny ? 0.084 : 0.84;
+      const curScale = actorRig.root.scale.x;
+      const nextScale = THREE.MathUtils.damp(curScale, targetScale, 10, delta);
+      actorRig.root.scale.setScalar(nextScale);
+
+      // Apply knockback velocity if hit by another player
+      if (actor.hurtTimer > 0) {
+        actor.hurtTimer = Math.max(0, actor.hurtTimer - delta);
+      }
+      if (Math.abs(actor.knockVx) > 0.05 || Math.abs(actor.knockVz) > 0.05) {
+        const kx = actor.knockVx * delta;
+        const kz = actor.knockVz * delta;
+        if (!collidesAt(actor.x + kx, actor.z, colR)) actor.x += kx;
+        if (!collidesAt(actor.x, actor.z + kz, colR)) actor.z += kz;
+        const decay = Math.exp(-7 * delta);
+        actor.knockVx *= decay;
+        actor.knockVz *= decay;
+      }
 
       const mag = Math.hypot(moveX, moveZ);
       let isMoving = false;
       if (!actor.slideAnim && mag > 0.12) {
         isMoving = true;
         if (actor.sittingOn) {
-          actor.sittingOn = null;
-          actor.y = 0;
-          actorRig.bodyGroup.rotation.z = 0;
-          setSittingFlag(false);
-          setSeesawFlag(false);
+          exitSeatCleanly(actor, actorRig, isP1);
         }
         const normX = moveX / Math.max(1, mag);
         const normZ = moveZ / Math.max(1, mag);
@@ -1455,16 +1819,31 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const worldMoveX = rightX * normX - forwardX * normZ;
         const worldMoveZ = rightZ * normX - forwardZ * normZ;
 
-        const baseSpeed =
-          isP1 && economyRef.current.equipped.speedBoost ? 14.5 : 10.5;
+        let baseSpeed = 10.5;
+        if (isP1 && powerUpsRef.current.superSpeed > 0) {
+          baseSpeed = 31.5; // 3x speed boost
+        } else if (isP1 && economyRef.current.equipped.speedBoost) {
+          baseSpeed = 14.5;
+        }
         const speed = baseSpeed * Math.min(1, mag);
         const stepX = worldMoveX * speed * delta;
         const stepZ = worldMoveZ * speed * delta;
 
-        if (!collidesAt(actor.x + stepX, actor.z)) {
+        const currentlyStuck = collidesAt(actor.x, actor.z, colR);
+        const curOverlap = currentlyStuck ? overlapScoreAt(actor.x, actor.z, colR) : 0;
+
+        if (
+          !collidesAt(actor.x + stepX, actor.z, colR) ||
+          (currentlyStuck &&
+            overlapScoreAt(actor.x + stepX, actor.z, colR) <= curOverlap)
+        ) {
           actor.x += stepX;
         }
-        if (!collidesAt(actor.x, actor.z + stepZ)) {
+        if (
+          !collidesAt(actor.x, actor.z + stepZ, colR) ||
+          (currentlyStuck &&
+            overlapScoreAt(actor.x, actor.z + stepZ, colR) <= curOverlap)
+        ) {
           actor.z += stepZ;
         }
 
@@ -1558,7 +1937,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             );
             triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 14);
           } else if (actor.grounded && !actor.sittingOn) {
-            actor.vy = 7.4;
+            const hasHighJump = isP1 && powerUpsRef.current.highJump > 0;
+            actor.vy = hasHighJump ? 14.8 : 7.4; // 4x jump height (v^2 -> 4x H)
             actor.grounded = false;
             retroAudio.playJump(
               settingsRef.current.sfxEnabled,
@@ -1588,6 +1968,48 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             actor.y = floorY;
             actor.grounded = true;
           }
+        }
+      }
+
+      // Clamp player inside locked classroom until test is passed
+      if (isP1 && lockedClassRef.current) {
+        const lockedBld = world.buildings.find(
+          (b) => b.spec.id === lockedClassRef.current!.roomId
+        );
+        if (lockedBld) {
+          actor.x = THREE.MathUtils.clamp(
+            actor.x,
+            lockedBld.interiorBounds.minX + 0.65,
+            lockedBld.interiorBounds.maxX - 0.65
+          );
+          actor.z = THREE.MathUtils.clamp(
+            actor.z,
+            lockedBld.interiorBounds.minZ + 0.65,
+            lockedBld.interiorBounds.maxZ - 0.65
+          );
+        }
+      }
+
+      // Clamp detained player inside Detention room while timer > 0
+      if (
+        detentionRef.current.active &&
+        detentionRef.current.lockedTimer > 0 &&
+        detentionRef.current.actorIsP1 === isP1
+      ) {
+        const detBld = world.buildings.find(
+          (b) => b.spec.id === DETENTION_ROOM_ID
+        );
+        if (detBld) {
+          actor.x = THREE.MathUtils.clamp(
+            actor.x,
+            detBld.interiorBounds.minX + 0.7,
+            detBld.interiorBounds.maxX - 0.7
+          );
+          actor.z = THREE.MathUtils.clamp(
+            actor.z,
+            detBld.interiorBounds.minZ + 0.7,
+            detBld.interiorBounds.maxZ - 0.7
+          );
         }
       }
 
@@ -1644,16 +2066,31 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       cam: THREE.PerspectiveCamera,
       actor: PlayerRuntime,
       cs: typeof camState,
+      isP1: boolean,
       delta: number
     ) => {
+      const isTiny = isP1 && powerUpsRef.current.tinyMode > 0;
+      const targetDist = isTiny ? Math.min(cs.distance, 1.35) : cs.distance;
+      cs.effectiveDist = THREE.MathUtils.damp(
+        cs.effectiveDist,
+        targetDist,
+        9,
+        delta
+      );
+      const targetNear = isTiny ? 0.04 : 0.15;
+      if (Math.abs(cam.near - targetNear) > 0.005) {
+        cam.near = targetNear;
+        cam.updateProjectionMatrix();
+      }
+
       const lookX = actor.x;
-      const lookY = actor.y + 1.32;
+      const lookY = actor.y + (isTiny ? 0.16 : 1.32);
       const lookZ = actor.z;
       const desiredCamX =
-        lookX + Math.sin(cs.yaw) * Math.cos(cs.pitch) * cs.distance;
-      const desiredCamY = lookY + Math.sin(cs.pitch) * cs.distance;
+        lookX + Math.sin(cs.yaw) * Math.cos(cs.pitch) * cs.effectiveDist;
+      const desiredCamY = lookY + Math.sin(cs.pitch) * cs.effectiveDist;
       const desiredCamZ =
-        lookZ + Math.cos(cs.yaw) * Math.cos(cs.pitch) * cs.distance;
+        lookZ + Math.cos(cs.yaw) * Math.cos(cs.pitch) * cs.effectiveDist;
 
       if (cam.position.lengthSq() < 0.01) {
         cam.position.set(desiredCamX, desiredCamY, desiredCamZ);
@@ -1775,6 +2212,92 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       const delta = Math.min(clock.getDelta(), 0.05);
       const t = clock.getElapsedTime();
 
+      // Stand up cleanly when classroom minigame passes
+      if (standUpP1QueuedRef.current) {
+        standUpP1QueuedRef.current = false;
+        if (player.sittingOn) {
+          exitSeatCleanly(player, nubelle, true);
+        }
+      }
+
+      // Tick Timed Power-Ups
+      const pu = powerUpsRef.current;
+      const wasTiny = pu.tinyMode > 0;
+      if (pu.highJump > 0) pu.highJump = Math.max(0, pu.highJump - delta);
+      if (pu.superSpeed > 0) pu.superSpeed = Math.max(0, pu.superSpeed - delta);
+      if (pu.tinyMode > 0) pu.tinyMode = Math.max(0, pu.tinyMode - delta);
+      if (wasTiny && pu.tinyMode <= 0) {
+        // Ensure returning to full 1x size doesn't trap player inside furniture/walls
+        if (collidesAt(player.x, player.z, 0.42)) {
+          const safe = findFreeSpotAround(player.x, player.z, player.yaw, 0.42);
+          player.x = safe.x;
+          player.z = safe.z;
+        }
+        showToast('Tu tamaño volvió a la normalidad');
+      }
+
+      // Tick Detention Countdown & Exit Fine
+      if (detentionRef.current.active) {
+        const detActor =
+          detentionRef.current.actorIsP1 || !p2Rig ? player : player2;
+        const detBld = world.buildings.find(
+          (b) => b.spec.id === DETENTION_ROOM_ID
+        );
+        if (detentionRef.current.lockedTimer > 0) {
+          const prevSec = Math.ceil(detentionRef.current.lockedTimer);
+          detentionRef.current.lockedTimer = Math.max(
+            0,
+            detentionRef.current.lockedTimer - delta
+          );
+          const nextSec = Math.ceil(detentionRef.current.lockedTimer);
+          if (nextSec !== prevSec) {
+            setDetentionHud({
+              active: true,
+              secondsLeft: nextSec,
+              canExit: nextSec === 0,
+            });
+          }
+          if (detentionRef.current.lockedTimer === 0) {
+            setDetentionHud({ active: true, secondsLeft: 0, canExit: true });
+            showToast('¡Tiempo cumplido! Al salir de detención perderás tus monedas');
+          }
+        } else if (detBld) {
+          const insideDet =
+            detActor.x >= detBld.interiorBounds.minX &&
+            detActor.x <= detBld.interiorBounds.maxX &&
+            detActor.z >= detBld.interiorBounds.minZ &&
+            detActor.z <= detBld.interiorBounds.maxZ;
+          if (!insideDet && detentionRef.current.pendingFine) {
+            detentionRef.current.pendingFine = false;
+            detentionRef.current.active = false;
+            setDetentionHud({ active: false, secondsLeft: 0, canExit: false });
+            setEconomy((prev) => ({ ...prev, coins: 0 }));
+            retroAudio.playFail(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 32);
+            showToast('¡Saliste de Detención y perdiste todas tus monedas!');
+          }
+        }
+      }
+
+      // Clear justPassedRoomRef once player walks outside that classroom
+      if (justPassedRoomRef.current) {
+        const passedBld = world.buildings.find(
+          (b) => b.spec.id === justPassedRoomRef.current
+        );
+        if (
+          passedBld &&
+          (player.x < passedBld.interiorBounds.minX ||
+            player.x > passedBld.interiorBounds.maxX ||
+            player.z < passedBld.interiorBounds.minZ ||
+            player.z > passedBld.interiorBounds.maxZ)
+        ) {
+          justPassedRoomRef.current = null;
+        }
+      }
+
       if (respawnCoinsRef.current) {
         respawnCoinsRef.current = false;
         for (let i = 0; i < world.coins.length; i++) {
@@ -1794,6 +2317,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
       if (teleportQueueRef.current) {
         player.sittingOn = null;
+        player.preSitPos = null;
         player.slideAnim = null;
         nubelle.bodyGroup.rotation.set(0, 0, 0);
         setIsSitting(false);
@@ -1804,6 +2328,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         player.vy = 0;
         if (isLocalSplit) {
           player2.sittingOn = null;
+          player2.preSitPos = null;
           player2.slideAnim = null;
           p2Rig?.bodyGroup.rotation.set(0, 0, 0);
           setIsSittingP2(false);
@@ -1831,7 +2356,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       jumpQueuedRef.current = false;
       if (punchQueuedRef.current) {
         punchQueuedRef.current = false;
-        performPunchFor(player);
+        performPunchFor(player, true);
       }
 
       stepPlayerRuntime(
@@ -1860,7 +2385,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         jump2QueuedRef.current = false;
         if (punch2QueuedRef.current) {
           punch2QueuedRef.current = false;
-          performPunchFor(player2);
+          performPunchFor(player2, false);
         }
 
         stepPlayerRuntime(
@@ -2068,9 +2593,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         activeZone = PARK_ZONE.name;
       }
 
-      updateCameraFollow(camera, player, camState, delta);
+      updateCameraFollow(camera, player, camState, true, delta);
       if (isLocalSplit && camera2) {
-        updateCameraFollow(camera2, player2, cam2State, delta);
+        updateCameraFollow(camera2, player2, cam2State, false, delta);
       }
 
       const camX = camera.position.x;
@@ -2168,6 +2693,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }
         }
         setPlayerMapPos({ x: player.x, z: player.z });
+        setPowerUpHud({
+          highJump: Math.ceil(powerUpsRef.current.highJump),
+          superSpeed: Math.ceil(powerUpsRef.current.superSpeed),
+          tinyMode: Math.ceil(powerUpsRef.current.tinyMode),
+        });
       }
 
       // Render Single or Split-Screen Dual Viewports
@@ -2324,6 +2854,29 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
   // Shop Trade Actions
   const handleBuyItem = (item: ShopCatalogItem) => {
+    if (item.durationSec && (item.id === 'highJump' || item.id === 'superSpeed' || item.id === 'tinyMode')) {
+      if (economy.coins < item.price) {
+        retroAudio.playBack(sfxEnabled, volume);
+        showToast(`Te faltan ${item.price - economy.coins} monedas corazón`);
+        return;
+      }
+      retroAudio.playPowerup(sfxEnabled, volume);
+      triggerAndroidHaptic(hapticsEnabled, 22);
+      setEconomy((prev) => ({
+        ...prev,
+        coins: prev.coins - item.price,
+      }));
+      powerUpsRef.current[item.id] = item.durationSec;
+      setPowerUpHud({
+        highJump: Math.ceil(powerUpsRef.current.highJump),
+        superSpeed: Math.ceil(powerUpsRef.current.superSpeed),
+        tinyMode: Math.ceil(powerUpsRef.current.tinyMode),
+      });
+      setShopOpen(false);
+      showToast(`¡${item.name} activado por ${item.durationSec}s!`);
+      return;
+    }
+
     if (economy.owned.includes(item.id)) return;
     if (economy.coins < item.price) {
       retroAudio.playBack(sfxEnabled, volume);
@@ -2592,6 +3145,50 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
+      {/* Active Power-Up Countdown Badges + Detention / Locked Class Status */}
+      {(powerUpHud.highJump > 0 ||
+        powerUpHud.superSpeed > 0 ||
+        powerUpHud.tinyMode > 0 ||
+        detentionHud.active ||
+        (lockedClassRoom && !classModalOpen)) && (
+        <div className="pointer-events-none absolute top-16 right-3 z-20 flex flex-col items-end gap-1.5">
+          {powerUpHud.highJump > 0 && (
+            <div className="px-2.5 py-1 bg-[#e8fff0]/95 border-2 border-[#38a162] font-pixel text-[11px] text-[#114a28] shadow-sm">
+              🦘 Brinco 4x: {powerUpHud.highJump}s
+            </div>
+          )}
+          {powerUpHud.superSpeed > 0 && (
+            <div className="px-2.5 py-1 bg-[#eef6ff]/95 border-2 border-[#3d8fd1] font-pixel text-[11px] text-[#174875] shadow-sm">
+              💨 Carrera 3x: {powerUpHud.superSpeed}s
+            </div>
+          )}
+          {powerUpHud.tinyMode > 0 && (
+            <div className="px-2.5 py-1 bg-[#fff4e6]/95 border-2 border-[#d98a26] font-pixel text-[11px] text-[#6e4106] shadow-sm">
+              🔍 Enano 10x: {powerUpHud.tinyMode}s
+            </div>
+          )}
+          {detentionHud.active && (
+            <div className="px-2.5 py-1 bg-[#ffe8ee]/95 border-2 border-[#d64560] font-pixel text-[11px] text-[#7a1628] shadow-sm">
+              {detentionHud.secondsLeft > 0
+                ? `🚨 Detención: ${detentionHud.secondsLeft}s`
+                : '🚨 Sal del salón (-monedas)'}
+            </div>
+          )}
+          {lockedClassRoom && !classModalOpen && (
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.playClick(sfxEnabled, volume);
+                setClassModalOpen(true);
+              }}
+              className="pointer-events-auto px-3 py-1.5 bg-[#ffe678] hover:bg-[#ffdf52] border-2 border-[#d49e1c] shadow-sm font-pixel text-[11px] text-[#5e4104] active:scale-95 transition-transform"
+            >
+              📝 Completar Clase
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Interaction Feedback Toast */}
       {toastMsg && (
         <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-20 px-4 py-2 bg-[#fff9fc]/95 border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] max-w-[88%]">
@@ -2839,6 +3436,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     key={b.id}
                     type="button"
                     onClick={() => {
+                      if (lockedClassRoom) {
+                        showToast('Aprueba la clase primero para salir del salón');
+                        return;
+                      }
+                      if (detentionHud.active && detentionHud.secondsLeft > 0) {
+                        showToast('No puedes teletransportarte en detención');
+                        return;
+                      }
                       const doorOffset = b.doorOffset ?? 0;
                       const tx =
                         b.doorSide === 'east'
@@ -2862,7 +3467,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                       width: `${wPct}%`,
                       height: `${hPct}%`,
                     }}
-                    className="absolute bg-[#223d6b] hover:bg-[#355a96] border border-[#6ea2e8] text-[9px] text-white font-body leading-tight flex items-center justify-center p-0.5 text-center transition-colors"
+                    className={`absolute border text-[9px] text-white font-body leading-tight flex items-center justify-center p-0.5 text-center transition-colors ${
+                      b.kind === 'detention'
+                        ? 'bg-[#6b263c] hover:bg-[#87324d] border-[#f08aa6]'
+                        : 'bg-[#223d6b] hover:bg-[#355a96] border-[#6ea2e8]'
+                    }`}
                   >
                     {b.name}
                   </button>
@@ -2872,6 +3481,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  if (lockedClassRoom) {
+                    showToast('Aprueba la clase primero para salir del salón');
+                    return;
+                  }
+                  if (detentionHud.active && detentionHud.secondsLeft > 0) {
+                    showToast('No puedes teletransportarte en detención');
+                    return;
+                  }
                   teleportQueueRef.current = { x: -74.0, z: 68.5 };
                   setMapOpen(false);
                   showToast('¡Llegaste al Parquesito Arcoíris!');
@@ -2890,6 +3507,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  if (lockedClassRoom) {
+                    showToast('Aprueba la clase primero para salir del salón');
+                    return;
+                  }
+                  if (detentionHud.active && detentionHud.secondsLeft > 0) {
+                    showToast('No puedes teletransportarte en detención');
+                    return;
+                  }
                   teleportQueueRef.current = {
                     x: SHOP_POSITION.x,
                     z: SHOP_POSITION.z + 3.6,
@@ -2988,8 +3613,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
             <div className="flex-1 overflow-y-auto p-3 space-y-2">
               {SHOP_CATALOG.map((item) => {
-                const isOwned = economy.owned.includes(item.id);
-                const isEquipped = Boolean(economy.equipped[item.id]);
+                const isPowerUp = Boolean(item.durationSec);
+                const isOwned = !isPowerUp && economy.owned.includes(item.id);
+                const isEquipped = !isPowerUp && Boolean(economy.equipped[item.id]);
                 const canAfford = economy.coins >= item.price;
 
                 return (
@@ -3010,7 +3636,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {!isOwned ? (
+                      {isPowerUp ? (
+                        <button
+                          type="button"
+                          onClick={() => handleBuyItem(item)}
+                          disabled={!canAfford}
+                          className={`min-h-[36px] px-2.5 border-2 font-pixel text-[11px] active:scale-95 transition-transform ${
+                            canAfford
+                              ? 'bg-[#b5f2ff] hover:bg-[#97e8fa] border-[#2e8eb8] text-[#0c4461]'
+                              : 'bg-[#f1edf4] border-[#d2c8db] text-[#9b8ea8] cursor-not-allowed'
+                          }`}
+                        >
+                          Activar ♡{item.price}
+                        </button>
+                      ) : !isOwned ? (
                         <button
                           type="button"
                           onClick={() => handleBuyItem(item)}
@@ -3071,6 +3710,27 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           </div>
         </div>
       )}
+
+      {/* Classroom Minigames Modal (Math, Drawing, English) */}
+      <ClassroomMinigamesModal
+        isOpen={classModalOpen && Boolean(lockedClassRoom)}
+        subject={lockedClassRoom?.subject ?? null}
+        roomName={lockedClassRoom?.roomName ?? 'Salón'}
+        sfxEnabled={sfxEnabled}
+        hapticsEnabled={hapticsEnabled}
+        volume={volume}
+        onMinimize={() => setClassModalOpen(false)}
+        onPass={() => {
+          if (lockedClassRoom) {
+            justPassedRoomRef.current = lockedClassRoom.roomId;
+          }
+          lockedClassRef.current = null;
+          setLockedClassRoom(null);
+          setClassModalOpen(false);
+          standUpP1QueuedRef.current = true;
+          showToast('¡Aprobaste la clase! Ya puedes salir del salón');
+        }}
+      />
 
       {/* Multiplayer Mode & Character Switcher Modal */}
       <MultiplayerModal

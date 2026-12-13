@@ -376,6 +376,65 @@ class RetroAudioEngine {
     this.playTone(1480, 0.08, 'triangle', 0.05 * volume, 0.08);
   }
 
+  playHitPlayer(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const v = 0.1 * volume;
+    this.playTone(240, 0.07, 'square', v, 0);
+    this.playTone(145, 0.11, 'triangle', v, 0.03);
+  }
+
+  playWhistle(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(2750, now);
+    osc.frequency.linearRampToValueAtTime(2950, now + 0.15);
+    lfo.frequency.value = 34;
+    lfoGain.gain.value = 140;
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.11 * volume, now + 0.02);
+    gain.gain.setValueAtTime(0.11 * volume, now + 0.34);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.48);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + 0.5);
+    lfo.stop(now + 0.5);
+  }
+
+  playPowerup(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const v = 0.07 * volume;
+    this.playTone(523.25, 0.07, 'triangle', v, 0);
+    this.playTone(659.25, 0.07, 'triangle', v, 0.06);
+    this.playTone(783.99, 0.07, 'triangle', v, 0.12);
+    this.playTone(1046.5, 0.16, 'sine', v * 1.15, 0.18);
+  }
+
+  playSuccess(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const v = 0.075 * volume;
+    this.playTone(659.25, 0.08, 'triangle', v, 0);
+    this.playTone(783.99, 0.08, 'triangle', v, 0.08);
+    this.playTone(1046.5, 0.22, 'sine', v * 1.1, 0.16);
+  }
+
+  playFail(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const v = 0.07 * volume;
+    this.playTone(349.23, 0.11, 'sawtooth', v * 0.7, 0);
+    this.playTone(277.18, 0.2, 'sawtooth', v * 0.7, 0.12);
+  }
+
   private playSleighShake(volume: number) {
     const ctx = this.ensureContext();
     if (!ctx) return;

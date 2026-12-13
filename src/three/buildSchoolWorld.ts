@@ -5,7 +5,7 @@ import {
 } from './buildCollectiblesAndShop';
 import { buildParkZone } from './buildParkZone';
 import { buildRainbowCloudCity } from './buildRainbowCity';
-import { buildSchoolNPCs } from './buildSchoolNPCs';
+import { buildSchoolNPCs, PrefectSnapshot } from './buildSchoolNPCs';
 import {
   AABB,
   CAMPUS_BOUNDS,
@@ -52,6 +52,7 @@ export interface InteractiveObject {
   kind: InteractiveKind;
   label: string;
   actionLabel: string;
+  roomId?: string;
   mesh: THREE.Object3D;
   worldPos: THREE.Vector3;
   radius: number;
@@ -131,6 +132,7 @@ export interface SchoolWorld {
   clickableMeshes: THREE.Object3D[];
   coins: RainbowCoin[];
   repairAllBreakables: () => void;
+  getPrefects: () => PrefectSnapshot[];
   updateNPCs: (dt: number, elapsed: number) => void;
   updateDynamicProps: (
     dt: number,
@@ -1356,7 +1358,8 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     prefix: string,
     dx: number,
     dz: number,
-    facingYaw: number
+    facingYaw: number,
+    roomId?: string
   ) => {
     // Desk (Mesa)
     const deskG = new THREE.Group();
@@ -1490,6 +1493,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
         kind: 'bench',
         label: 'Banca',
         actionLabel: 'Sentarse',
+        roomId,
         mesh: benchG,
         worldPos: new THREE.Vector3(bx, 0.75, bz),
         radius: 2.2,
@@ -1571,7 +1575,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
 
       const tDeskZ =
         room.doorSide === 'south' ? boardWallZ + 4.0 : boardWallZ - 4.0;
-      buildDeskAndBench(`${room.id}-teacher`, room.cx + 9.2, tDeskZ, boardYaw);
+      buildDeskAndBench(`${room.id}-teacher`, room.cx + 9.2, tDeskZ, boardYaw, room.id);
 
       const cols = room.width >= 50 ? [-14.5, -4.5, 5.5] : [-8.5, 1.5];
       const rows =
@@ -1584,14 +1588,15 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
             `${room.id}-s-${ci}-${ri}`,
             room.cx + ox,
             rz,
-            room.doorSide === 'south' ? Math.PI : 0
+            room.doorSide === 'south' ? Math.PI : 0,
+            room.id
           );
         });
       });
     } else {
       const boardWallZ = room.cz - room.depth / 2 + 0.42;
       buildChalkboard(`${room.id}-board`, room.name, room.cx, boardWallZ, 0);
-      buildDeskAndBench(`${room.id}-teacher`, room.cx + 7.5, boardWallZ + 4.2, 0);
+      buildDeskAndBench(`${room.id}-teacher`, room.cx + 7.5, boardWallZ + 4.2, 0, room.id);
 
       const cols = [-6.8, 6.8];
       const rows = [-11.5, -3.5, 4.5, 12.5];
@@ -1601,7 +1606,8 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
             `${room.id}-s-${ci}-${ri}`,
             room.cx + ox,
             room.cz + oz,
-            Math.PI
+            Math.PI,
+            room.id
           );
         });
       });
@@ -1998,7 +2004,17 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     } else if (room.kind === 'restroom') {
       populateRestroom(room);
     } else if (room.kind === 'booth') {
-      buildDeskAndBench(`${room.id}-booth`, room.cx, room.cz - 0.8, 0);
+      buildDeskAndBench(`${room.id}-booth`, room.cx, room.cz - 0.8, 0, room.id);
+    } else if (room.kind === 'detention') {
+      buildChalkboard(
+        `${room.id}-board`,
+        'DETENCIÓN: NO PELEAR',
+        room.cx,
+        room.cz - room.depth / 2 + 0.42,
+        0
+      );
+      buildDeskAndBench(`${room.id}-desk-1`, room.cx - 3.6, room.cz + 1.2, Math.PI, room.id);
+      buildDeskAndBench(`${room.id}-desk-2`, room.cx + 3.6, room.cz + 1.2, Math.PI, room.id);
     }
 
     buildings.push({
@@ -2123,6 +2139,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     clickableMeshes,
     coins: collectiblesAndShop.coins,
     repairAllBreakables,
+    getPrefects: npcSystem.getPrefects,
     updateNPCs: npcSystem.update,
     updateDynamicProps: (
       dt: number,

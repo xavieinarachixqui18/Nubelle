@@ -85,6 +85,18 @@ export interface OnlineClientCallbacks {
   onWorldChalkboard?: (id: string, chalkIndex: number) => void;
   onWorldBreak?: (id: string, destroyed: boolean) => void;
   onWorldRepair?: () => void;
+  onPlayerHit?: (payload: {
+    fromId: string;
+    fromName: string;
+    knockX: number;
+    knockZ: number;
+  }) => void;
+  onPlayerPunched?: (payload: {
+    fromId: string;
+    targetId: string;
+    x: number;
+    z: number;
+  }) => void;
   onChatMsg?: (msg: { id: string; name: string; text: string }) => void;
 }
 
@@ -186,6 +198,20 @@ export class OnlineRoomClient {
           this.callbacks.onWorldBreak?.(String(msg.id), Boolean(msg.destroyed));
         } else if (type === 'world:repair') {
           this.callbacks.onWorldRepair?.();
+        } else if (type === 'player:hit' && msg.fromId) {
+          this.callbacks.onPlayerHit?.({
+            fromId: String(msg.fromId),
+            fromName: String(msg.fromName || 'Jugador'),
+            knockX: Number(msg.knockX || 0),
+            knockZ: Number(msg.knockZ || 0),
+          });
+        } else if (type === 'player:punched' && msg.targetId) {
+          this.callbacks.onPlayerPunched?.({
+            fromId: String(msg.fromId || ''),
+            targetId: String(msg.targetId),
+            x: Number(msg.x || 0),
+            z: Number(msg.z || 0),
+          });
         } else if (type === 'chat:msg' && msg.text) {
           this.callbacks.onChatMsg?.({
             id: String(msg.id || ''),
@@ -236,6 +262,10 @@ export class OnlineRoomClient {
 
   public sendRepair() {
     this.send({ type: 'world:repair' });
+  }
+
+  public sendHitPlayer(targetId: string, knockX: number, knockZ: number) {
+    this.send({ type: 'player:hit', targetId, knockX, knockZ });
   }
 
   public sendChat(text: string) {

@@ -258,6 +258,33 @@ async function startServer() {
         currentRoom.broken = {};
         currentRoom.doors = {};
         broadcastRoom(currentRoom, { type: 'world:repair', by: clientId }, clientId);
+      } else if (type === 'player:hit') {
+        const targetId = String(msg.targetId || '').slice(0, 80);
+        const knockX = typeof msg.knockX === 'number' && Number.isFinite(msg.knockX) ? msg.knockX : 0;
+        const knockZ = typeof msg.knockZ === 'number' && Number.isFinite(msg.knockZ) ? msg.knockZ : 0;
+        const targetEntry = currentRoom.players.get(targetId);
+        if (targetEntry && targetEntry.ws.readyState === WebSocket.OPEN) {
+          targetEntry.ws.send(
+            JSON.stringify({
+              type: 'player:hit',
+              fromId: clientId,
+              fromName: entry.state.name,
+              knockX,
+              knockZ,
+            })
+          );
+        }
+        broadcastRoom(
+          currentRoom,
+          {
+            type: 'player:punched',
+            fromId: clientId,
+            targetId,
+            x: entry.state.x,
+            z: entry.state.z,
+          },
+          clientId
+        );
       } else if (type === 'chat:send') {
         const text = String(msg.text || '')
           .replace(/[<>]/g, '')
