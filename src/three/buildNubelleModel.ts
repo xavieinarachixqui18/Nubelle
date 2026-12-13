@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { createNubelleTextures, NubelleTextureSet } from './nubelleTextures';
 
+export type NubelleAccessoryId =
+  | 'starWand'
+  | 'heartGlasses'
+  | 'cloudBackpack'
+  | 'rainbowWings'
+  | 'starCrown';
+
 export interface NubelleRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
@@ -15,6 +22,8 @@ export interface NubelleRig {
   cloudAccessory: THREE.Group;
   starEmissiveMat: THREE.MeshStandardMaterial;
   cloudMat: THREE.MeshStandardMaterial;
+  accessories: Record<NubelleAccessoryId, THREE.Group>;
+  setAccessories: (equipped: Partial<Record<NubelleAccessoryId, boolean>>) => void;
   dispose: () => void;
 }
 
@@ -878,6 +887,177 @@ export function buildNubelleModel(maxAnisotropy = 4): NubelleRig {
   cloudAccessory.add(yellowRib, blueRib);
   haloGroup.add(cloudAccessory);
 
+  // =========================================================================
+  // 7. EQUIPABLE SHOP ACCESSORIES (Hidden by default until bought & equipped)
+  // =========================================================================
+  const goldTrimMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffe066,
+      emissive: 0xffc83d,
+      emissiveIntensity: 0.14,
+      roughness: 0.25,
+      metalness: 0.35,
+    })
+  );
+  const lensPinkMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xff7eb6,
+      transparent: true,
+      opacity: 0.65,
+      roughness: 0.1,
+      metalness: 0.05,
+    })
+  );
+
+  // 7a. Rainbow Star Wand (attached to floating hand)
+  const starWand = new THREE.Group();
+  starWand.position.set(-0.02, 0.04, 0.14);
+  starWand.rotation.set(0.45, 0, -0.35);
+  starWand.visible = false;
+  const wandStick = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.032, 0.028, 0.72, 10)),
+    ribbonPinkMat
+  );
+  wandStick.position.y = 0.3;
+  addBlackOutline(wandStick, 1.15, 1.03, 1.15);
+  const wandStar = new THREE.Mesh(
+    trackGeo(createStarGeometry(0.19, 0.09, 0.06, 0.015)),
+    goldTrimMat
+  );
+  wandStar.position.y = 0.68;
+  addBlackOutline(wandStar, 1.1, 1.1, 1.2);
+  const wandGem = new THREE.Mesh(
+    trackGeo(new THREE.OctahedronGeometry(0.065, 0)),
+    rainbowBandMat
+  );
+  wandGem.position.set(0, 0.68, 0.04);
+  starWand.add(wandStick, wandStar, wandGem);
+  floatingHandGroup.add(starWand);
+
+  // 7b. Pastel Heart Sunglasses (attached to front of head)
+  const heartGlasses = new THREE.Group();
+  heartGlasses.position.set(0, 0.0, 0.545);
+  heartGlasses.visible = false;
+  const buildHeartShape = (s: number) => {
+    const hs = new THREE.Shape();
+    hs.moveTo(0, -0.14 * s);
+    hs.bezierCurveTo(0.18 * s, -0.02 * s, 0.22 * s, 0.16 * s, 0.09 * s, 0.18 * s);
+    hs.bezierCurveTo(0.02 * s, 0.19 * s, 0, 0.12 * s, 0, 0.09 * s);
+    hs.bezierCurveTo(0, 0.12 * s, -0.02 * s, 0.19 * s, -0.09 * s, 0.18 * s);
+    hs.bezierCurveTo(-0.22 * s, 0.16 * s, -0.18 * s, -0.02 * s, 0, -0.14 * s);
+    return hs;
+  };
+  const heartLensGeo = trackGeo(
+    new THREE.ExtrudeGeometry(buildHeartShape(1.15), {
+      depth: 0.03,
+      bevelEnabled: true,
+      bevelThickness: 0.012,
+      bevelSize: 0.012,
+      bevelSegments: 2,
+    })
+  );
+  heartLensGeo.center();
+  [-0.25, 0.25].forEach((gx) => {
+    const lens = new THREE.Mesh(heartLensGeo, lensPinkMat);
+    lens.position.set(gx, 0, 0);
+    addBlackOutline(lens, 1.14, 1.14, 1.1);
+    heartGlasses.add(lens);
+  });
+  const glassesBridge = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.16, 0.035, 0.035)),
+    goldTrimMat
+  );
+  glassesBridge.position.set(0, 0.05, 0.01);
+  addBlackOutline(glassesBridge, 1.12);
+  heartGlasses.add(glassesBridge);
+  headGroup.add(heartGlasses);
+
+  // 7c. Cloud Backpack (attached to lower back of body)
+  const cloudBackpack = new THREE.Group();
+  cloudBackpack.position.set(0, 1.12, -0.34);
+  cloudBackpack.visible = false;
+  const packBody = createCloudCluster(cloudMat, 0.92, trackGeo, blackOutlineMat);
+  packBody.scale.set(1.15, 1.05, 0.72);
+  const packRainbow = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.18, 0.04, 8, 18, Math.PI)),
+    rainbowBandMat
+  );
+  packRainbow.position.set(0, 0.02, -0.16);
+  addBlackOutline(packRainbow, 1.1);
+  cloudBackpack.add(packBody, packRainbow);
+  bodyGroup.add(cloudBackpack);
+
+  // 7d. Rainbow Angel Wings (attached to upper back of body)
+  const rainbowWings = new THREE.Group();
+  rainbowWings.position.set(0, 1.32, -0.26);
+  rainbowWings.visible = false;
+  const wingPalette = [0xffa6c9, 0xffe488, 0xa8f0c6, 0x9ad8ff];
+  [-1, 1].forEach((side) => {
+    const wingSide = new THREE.Group();
+    wingSide.position.set(side * 0.22, 0, 0);
+    wingSide.rotation.y = side * -0.32;
+    wingPalette.forEach((col, wi) => {
+      const featherMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: col,
+          emissive: col,
+          emissiveIntensity: 0.08,
+          roughness: 0.38,
+        })
+      );
+      const feather = new THREE.Mesh(
+        trackGeo(createBeveledBlock(0.56 - wi * 0.08, 0.16, 0.07, 0.06, 0.018)),
+        featherMat
+      );
+      feather.position.set(side * (0.28 - wi * 0.03), 0.18 - wi * 0.13, 0);
+      feather.rotation.z = side * (0.34 - wi * 0.16);
+      addBlackOutline(feather, 1.08, 1.14, 1.2);
+      wingSide.add(feather);
+    });
+    rainbowWings.add(wingSide);
+  });
+  bodyGroup.add(rainbowWings);
+
+  // 7e. Golden Star Tiara / Crown (attached to crown front of head)
+  const starCrown = new THREE.Group();
+  starCrown.position.set(0, 0.62, 0.24);
+  starCrown.rotation.x = -0.15;
+  starCrown.visible = false;
+  const crownBase = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.24, 0.042, 8, 22, Math.PI)),
+    goldTrimMat
+  );
+  crownBase.rotation.z = Math.PI;
+  crownBase.rotation.x = Math.PI / 2;
+  addBlackOutline(crownBase, 1.1);
+  const crownStar = new THREE.Mesh(
+    trackGeo(createStarGeometry(0.16, 0.075, 0.05, 0.015)),
+    goldTrimMat
+  );
+  crownStar.position.set(0, 0.14, 0.18);
+  addBlackOutline(crownStar, 1.12, 1.12, 1.2);
+  const crownGem = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(0.055, 10, 10)),
+    rainbowBandMat
+  );
+  crownGem.position.set(0, 0.14, 0.22);
+  starCrown.add(crownBase, crownStar, crownGem);
+  headGroup.add(starCrown);
+
+  const accessories: Record<NubelleAccessoryId, THREE.Group> = {
+    starWand,
+    heartGlasses,
+    cloudBackpack,
+    rainbowWings,
+    starCrown,
+  };
+
+  const setAccessories = (equipped: Partial<Record<NubelleAccessoryId, boolean>>) => {
+    (Object.keys(accessories) as NubelleAccessoryId[]).forEach((key) => {
+      accessories[key].visible = Boolean(equipped[key]);
+    });
+  };
+
   return {
     root,
     bodyGroup,
@@ -892,6 +1072,8 @@ export function buildNubelleModel(maxAnisotropy = 4): NubelleRig {
     cloudAccessory,
     starEmissiveMat,
     cloudMat,
+    accessories,
+    setAccessories,
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());

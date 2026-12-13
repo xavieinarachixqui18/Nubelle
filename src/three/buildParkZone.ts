@@ -18,7 +18,12 @@ export interface ParkBuildDeps {
 }
 
 export interface ParkRuntime {
-  update: (dt: number, elapsed: number) => void;
+  update: (
+    dt: number,
+    elapsed: number,
+    activeSeesawId?: string | null,
+    seesawBoostPhase?: number
+  ) => void;
 }
 
 function createBrickPathTexture(maxAniso: number): THREE.CanvasTexture {
@@ -485,7 +490,7 @@ export function buildParkZone(deps: ParkBuildDeps): ParkRuntime {
   // =========================================================================
   // 4. ROW OF 3 SEESAWS ON RUBBER TIRE CUSHIONS (SUBIBAJAS CON LLANTAS)
   // =========================================================================
-  const seesawBeams: { pivot: THREE.Group; phase: number }[] = [];
+  const seesawBeams: { id: string; pivot: THREE.Group; phase: number; activeAngle: number }[] = [];
   const tireGeo = trackGeo(new THREE.TorusGeometry(0.38, 0.14, 10, 18));
   const fulcrumGeo = trackGeo(new THREE.CylinderGeometry(0.07, 0.18, 0.62, 8));
   const seesawPlankGeo = trackGeo(new THREE.BoxGeometry(3.8, 0.12, 0.48));
@@ -534,9 +539,42 @@ export function buildParkZone(deps: ParkBuildDeps): ParkRuntime {
       beamPivot.add(padMesh, handle);
     });
 
+    // Cute pastel plush buddy sitting on the opposite seat (-1.48) on seesaws 0 and 2!
+    if (idx !== 1) {
+      const plushG = new THREE.Group();
+      plushG.position.set(-1.48, 0.14, 0);
+      plushG.rotation.y = Math.PI / 2;
+      const plushMat = idx === 0 ? pinkMat : cyanMat;
+      const pBody = new THREE.Mesh(
+        trackGeo(new THREE.SphereGeometry(0.2, 12, 12)),
+        plushMat
+      );
+      pBody.scale.set(1, 1.15, 0.9);
+      pBody.position.y = 0.18;
+      addDarkEdges(pBody);
+      const pHead = new THREE.Mesh(
+        trackGeo(new THREE.SphereGeometry(0.18, 12, 12)),
+        plushMat
+      );
+      pHead.position.y = 0.44;
+      addDarkEdges(pHead);
+      [-0.1, 0.1].forEach((ex) => {
+        const ear = new THREE.Mesh(
+          trackGeo(new THREE.ConeGeometry(0.06, 0.16, 8)),
+          plushMat
+        );
+        ear.position.set(ex, 0.62, 0);
+        ear.rotation.z = -ex * 1.4;
+        addDarkEdges(ear);
+        plushG.add(ear);
+      });
+      beamPivot.add(plushG);
+    }
+
     sg.add(beamPivot);
     pGroup.add(sg);
-    seesawBeams.push({ pivot: beamPivot, phase: idx * 1.4 });
+    const seesawId = `park-seesaw-${idx}`;
+    seesawBeams.push({ id: seesawId, pivot: beamPivot, phase: idx * 1.4, activeAngle: 0 });
 
     colliders.push({
       minX: sx - 0.45,
@@ -547,16 +585,19 @@ export function buildParkZone(deps: ParkBuildDeps): ParkRuntime {
 
     registerInteractive(
       {
-        id: `park-seesaw-${idx}`,
+        id: seesawId,
         kind: 'seesaw',
         label: `Subibaja ${idx + 1}`,
         actionLabel: 'Subirse al Subibaja',
         mesh: sg,
         worldPos: new THREE.Vector3(sx + 1.48, 0.6, sz),
-        radius: 2.5,
-        seatPos: new THREE.Vector3(sx + 1.48, 0.65, sz),
+        radius: 2.7,
+        seatPos: new THREE.Vector3(sx + 1.48, 0.66, sz),
         seatYaw: -Math.PI / 2,
         pivot: beamPivot,
+        fulcrumX: sx,
+        fulcrumY: 0.66,
+        seatOffset: 1.48,
       },
       sg
     );
@@ -654,10 +695,13 @@ export function buildParkZone(deps: ParkBuildDeps): ParkRuntime {
       label: 'Resbaladilla Arcoíris',
       actionLabel: 'Tirarse de Resbaladilla',
       mesh: castleG,
-      worldPos: new THREE.Vector3(castleX, 1.1, castleZ + 4.2),
-      radius: 2.9,
-      slideStartPos: new THREE.Vector3(castleX, 2.15, castleZ + 1.25),
-      slideEndPos: new THREE.Vector3(castleX, 0.0, castleZ + 4.45),
+      worldPos: new THREE.Vector3(castleX - 0.8, 1.0, castleZ + 2.3),
+      radius: 4.7,
+      slideClimbPos: new THREE.Vector3(castleX - 3.3, 0, castleZ),
+      slideTopPos: new THREE.Vector3(castleX, 2.86, castleZ),
+      slideStartPos: new THREE.Vector3(castleX, 2.24, castleZ + 1.25),
+      slideEndPos: new THREE.Vector3(castleX, 0.36, castleZ + 4.35),
+      slideLandPos: new THREE.Vector3(castleX, 0, castleZ + 5.15),
       seatYaw: 0,
     },
     castleG
@@ -799,11 +843,26 @@ export function buildParkZone(deps: ParkBuildDeps): ParkRuntime {
     pGroup.add(flag);
   }
 
-  // Gentle dynamic update for seesaws rocking smoothly
-  const update = (_dt: number, elapsed: number) => {
+  // Dynamic update: gentle sway when idle, snappy tire-rebound bounce when Nubelle is riding!
+  const update = (
+    dt: number,
+    elapsed: number,
+    activeSeesawId?: string | null,
+    seesawBoostPhase = 0
+  ) => {
     for (let i = 0; i < seesawBeams.length; i++) {
       const sb = seesawBeams[i];
-      sb.pivot.rotation.z = Math.sin(elapsed * 2.2 + sb.phase) * 0.17;
+      if (activeSeesawId && sb.id === activeSeesawId) {
+        const wave = Math.sin(elapsed * 2.75 + sb.phase + seesawBoostPhase);
+        const shaped = Math.sign(wave) * Math.pow(Math.abs(wave), 0.72);
+        const target = shaped * 0.285;
+        sb.activeAngle = THREE.MathUtils.damp(sb.activeAngle, target, 10, dt);
+        sb.pivot.rotation.z = sb.activeAngle;
+      } else {
+        const target = Math.sin(elapsed * 1.9 + sb.phase) * 0.11;
+        sb.activeAngle = THREE.MathUtils.damp(sb.activeAngle, target, 6, dt);
+        sb.pivot.rotation.z = sb.activeAngle;
+      }
     }
   };
 

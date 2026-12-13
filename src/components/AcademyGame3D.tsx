@@ -1,8 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { ArrowLeft, Map as MapIcon, User, X } from 'lucide-react';
-import { buildNubelleModel, NubelleRig } from '../three/buildNubelleModel';
+import {
+  ArrowLeft,
+  Check,
+  Map as MapIcon,
+  ShoppingBag,
+  Sparkles,
+  User,
+  X,
+} from 'lucide-react';
+import {
+  buildNubelleModel,
+  NubelleAccessoryId,
+  NubelleRig,
+} from '../three/buildNubelleModel';
+import { SHOP_POSITION } from '../three/buildCollectiblesAndShop';
 import {
   buildSchoolWorld,
   drawChalkboardSlide,
@@ -12,6 +25,98 @@ import {
 } from '../three/buildSchoolWorld';
 import { PARK_ZONE, SCHOOL_BUILDINGS } from '../three/schoolMapData';
 import { retroAudio, triggerAndroidHaptic } from '../utils/retroAudio';
+
+type ShopItemId = NubelleAccessoryId | 'speedBoost';
+
+interface ShopCatalogItem {
+  id: ShopItemId;
+  name: string;
+  desc: string;
+  price: number;
+  emoji: string;
+}
+
+const SHOP_CATALOG: ShopCatalogItem[] = [
+  {
+    id: 'heartGlasses',
+    name: 'Lentes Corazón',
+    desc: 'Gafas pastel con cristales de corazón rosa.',
+    price: 3,
+    emoji: '🩷',
+  },
+  {
+    id: 'speedBoost',
+    name: 'Poción Brisa Veloz',
+    desc: 'Corre más rápido por toda la escuela y ciudad.',
+    price: 4,
+    emoji: '⚡',
+  },
+  {
+    id: 'starWand',
+    name: 'Varita Estrella',
+    desc: 'Varita mágica flotante en la mano de Nubelle.',
+    price: 5,
+    emoji: '🪄',
+  },
+  {
+    id: 'cloudBackpack',
+    name: 'Mochila Nube',
+    desc: 'Mochila esponjosa con arcoíris en la espalda.',
+    price: 6,
+    emoji: '☁️',
+  },
+  {
+    id: 'starCrown',
+    name: 'Corona Estrella',
+    desc: 'Tiara dorada brillante con gema arcoíris.',
+    price: 7,
+    emoji: '👑',
+  },
+  {
+    id: 'rainbowWings',
+    name: 'Alas Arcoíris',
+    desc: 'Hermosas alas de colores pastel en la espalda.',
+    price: 9,
+    emoji: '🌈',
+  },
+];
+
+interface EconomyState {
+  coins: number;
+  collectedIds: string[];
+  owned: ShopItemId[];
+  equipped: Partial<Record<ShopItemId, boolean>>;
+}
+
+const ECONOMY_STORAGE_KEY = 'pixel-heart-economy-v1';
+
+function loadEconomyState(): EconomyState {
+  if (typeof window === 'undefined') {
+    return { coins: 0, collectedIds: [], owned: [], equipped: {} };
+  }
+  try {
+    const raw = window.localStorage.getItem(ECONOMY_STORAGE_KEY);
+    if (!raw) return { coins: 0, collectedIds: [], owned: [], equipped: {} };
+    const parsed = JSON.parse(raw) as Partial<EconomyState>;
+    return {
+      coins: typeof parsed.coins === 'number' ? Math.max(0, parsed.coins) : 0,
+      collectedIds: Array.isArray(parsed.collectedIds) ? parsed.collectedIds : [],
+      owned: Array.isArray(parsed.owned) ? (parsed.owned as ShopItemId[]) : [],
+      equipped: parsed.equipped && typeof parsed.equipped === 'object' ? parsed.equipped : {},
+    };
+  } catch {
+    return { coins: 0, collectedIds: [], owned: [], equipped: {} };
+  }
+}
+
+function saveEconomyState(state: EconomyState) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(ECONOMY_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 interface AcademyGame3DProps {
   onBackHome: () => void;
@@ -52,8 +157,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
+  const [shopOpen, setShopOpen] = useState(false);
   const [playerMapPos, setPlayerMapPos] = useState({ x: -9.5, z: 2.1 });
   const [isSitting, setIsSitting] = useState(false);
+  const [ridingSeesaw, setRidingSeesaw] = useState(false);
+  const [economy, setEconomy] = useState<EconomyState>(() => loadEconomyState());
+  const [totalMapCoins, setTotalMapCoins] = useState(34);
 
   // Mutable refs accessed cleanly inside Three.js animation loop
   const keysRef = useRef<Record<string, boolean>>({});
@@ -61,6 +170,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const jumpQueuedRef = useRef(false);
   const interactRequestedRef = useRef<string | null>(null);
   const teleportQueueRef = useRef<{ x: number; z: number } | null>(null);
+  const respawnCoinsRef = useRef(false);
+  const nubelleRigRef = useRef<NubelleRig | null>(null);
+  const economyRef = useRef<EconomyState>(economy);
+  economyRef.current = economy;
   const settingsRef = useRef({ sfxEnabled, hapticsEnabled, volume });
   settingsRef.current = { sfxEnabled, hapticsEnabled, volume };
 
@@ -69,6 +182,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const joyOriginRef = useRef<{ x: number; y: number; pointerId: number } | null>(
     null
   );
+
+  // Sync equipped 3D accessories on Nubelle whenever economy state changes
+  useEffect(() => {
+    saveEconomyState(economy);
+    if (nubelleRigRef.current) {
+      nubelleRigRef.current.setAccessories({
+        starWand: Boolean(economy.equipped.starWand),
+        heartGlasses: Boolean(economy.equipped.heartGlasses),
+        cloudBackpack: Boolean(economy.equipped.cloudBackpack),
+        rainbowWings: Boolean(economy.equipped.rainbowWings),
+        starCrown: Boolean(economy.equipped.starCrown),
+      });
+    }
+  }, [economy]);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -144,7 +271,26 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     nubelle.root.scale.setScalar(0.84);
     nubelle.root.position.set(-9.5, 0, 2.1);
     nubelle.root.rotation.y = Math.PI / 2;
+    nubelle.setAccessories({
+      starWand: Boolean(economyRef.current.equipped.starWand),
+      heartGlasses: Boolean(economyRef.current.equipped.heartGlasses),
+      cloudBackpack: Boolean(economyRef.current.equipped.cloudBackpack),
+      rainbowWings: Boolean(economyRef.current.equipped.rainbowWings),
+      starCrown: Boolean(economyRef.current.equipped.starCrown),
+    });
+    nubelleRigRef.current = nubelle;
     scene.add(nubelle.root);
+
+    // Sync already-collected coins from localStorage
+    setTotalMapCoins(world.coins.length);
+    const collectedSet = new Set(economyRef.current.collectedIds);
+    for (let i = 0; i < world.coins.length; i++) {
+      const c = world.coins[i];
+      if (collectedSet.has(c.id)) {
+        c.collected = true;
+        c.mesh.visible = false;
+      }
+    }
 
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
@@ -159,9 +305,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       yaw: Math.PI / 2,
       grounded: true,
       sittingOn: null as InteractiveObject | null,
+      seesawBoostPhase: 0,
       slideAnim: null as {
+        stage: 'climb' | 'launch' | 'slide' | 'land';
+        climb: THREE.Vector3;
+        top: THREE.Vector3;
         start: THREE.Vector3;
         end: THREE.Vector3;
+        land: THREE.Vector3;
         progress: number;
       } | null,
     };
@@ -266,7 +417,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         if (player.sittingOn?.id === item.id) {
           player.sittingOn = null;
           player.y = 0;
+          nubelle.bodyGroup.rotation.z = 0;
           setIsSitting(false);
+          setRidingSeesaw(false);
           retroAudio.playBack(sfx, vol);
         } else if (item.seatPos) {
           player.sittingOn = item;
@@ -275,25 +428,38 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           player.y = item.seatPos.y;
           player.yaw = item.seatYaw ?? 0;
           setIsSitting(true);
+          setRidingSeesaw(true);
           retroAudio.playSit(sfx, vol);
           triggerAndroidHaptic(hap, 14);
-          showToast('¡Subida en el subibaja! (muévete para bajarte)');
+          showToast('¡En el subibaja! Pulsa Impulso para mecerte más');
         }
       } else if (item.kind === 'slide' && item.slideStartPos && item.slideEndPos) {
         player.sittingOn = null;
         setIsSitting(false);
+        setRidingSeesaw(false);
+        const climb = item.slideClimbPos ?? item.slideStartPos;
+        const top = item.slideTopPos ?? item.slideStartPos;
+        const land = item.slideLandPos ?? item.slideEndPos;
         player.slideAnim = {
+          stage: 'climb',
+          climb,
+          top,
           start: item.slideStartPos,
           end: item.slideEndPos,
+          land,
           progress: 0,
         };
-        player.x = item.slideStartPos.x;
-        player.y = item.slideStartPos.y;
-        player.z = item.slideStartPos.z;
-        player.yaw = item.seatYaw ?? 0;
-        retroAudio.playJump(sfx, vol);
-        triggerAndroidHaptic(hap, 18);
-        showToast('¡Wii! Bajando por la resbaladilla arcoíris');
+        player.x = climb.x;
+        player.y = climb.y;
+        player.z = climb.z;
+        player.yaw = Math.PI / 2;
+        retroAudio.playSit(sfx, vol);
+        triggerAndroidHaptic(hap, 16);
+        showToast('¡Subiendo a la resbaladilla arcoíris!');
+      } else if (item.kind === 'shop') {
+        retroAudio.playClick(sfx, vol);
+        triggerAndroidHaptic(hap, 12);
+        setShopOpen(true);
       }
     };
 
@@ -455,10 +621,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       const delta = Math.min(clock.getDelta(), 0.05);
       const t = clock.getElapsedTime();
 
+      // Handle Coin Respawn request
+      if (respawnCoinsRef.current) {
+        respawnCoinsRef.current = false;
+        for (let i = 0; i < world.coins.length; i++) {
+          world.coins[i].collected = false;
+          world.coins[i].mesh.visible = true;
+        }
+      }
+
       // Handle Teleport from Mini-Map
       if (teleportQueueRef.current) {
         player.sittingOn = null;
+        player.slideAnim = null;
+        nubelle.bodyGroup.rotation.set(0, 0, 0);
         setIsSitting(false);
+        setRidingSeesaw(false);
         player.x = teleportQueueRef.current.x;
         player.z = teleportQueueRef.current.z;
         player.y = 0;
@@ -480,12 +658,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
       const mag = Math.hypot(moveX, moveZ);
       let isMoving = false;
-      if (mag > 0.12) {
+      if (!player.slideAnim && mag > 0.12) {
         isMoving = true;
         if (player.sittingOn) {
           player.sittingOn = null;
           player.y = 0;
+          nubelle.bodyGroup.rotation.z = 0;
           setIsSitting(false);
+          setRidingSeesaw(false);
         }
         const normX = moveX / Math.max(1, mag);
         const normZ = moveZ / Math.max(1, mag);
@@ -499,7 +679,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const worldMoveX = rightX * normX - forwardX * normZ;
         const worldMoveZ = rightZ * normX - forwardZ * normZ;
 
-        const speed = 7.2 * Math.min(1, mag);
+        const baseSpeed = economyRef.current.equipped.speedBoost ? 9.8 : 7.2;
+        const speed = baseSpeed * Math.min(1, mag);
         const stepX = worldMoveX * speed * delta;
         const stepZ = worldMoveZ * speed * delta;
 
@@ -517,34 +698,92 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         player.yaw += diff * Math.min(1, delta * 12);
       }
 
-      // 1b. Castle Slide Animation Override
+      // 1b. Multi-Stage Castle Slide Animation (Climb Stairs -> Sit at Top -> Slide Down -> Land Hop)
+      let isSlidingPose = false;
+      let isClimbingPose = false;
       if (player.slideAnim) {
-        player.slideAnim.progress = Math.min(1, player.slideAnim.progress + delta * 1.15);
-        const p = player.slideAnim.progress;
-        const ease = p * p * (3 - 2 * p);
-        player.x = THREE.MathUtils.lerp(player.slideAnim.start.x, player.slideAnim.end.x, ease);
-        player.z = THREE.MathUtils.lerp(player.slideAnim.start.z, player.slideAnim.end.z, ease);
-        player.y =
-          THREE.MathUtils.lerp(player.slideAnim.start.y, player.slideAnim.end.y, ease) +
-          Math.sin(p * Math.PI) * 0.14;
-        if (p >= 1) {
-          player.slideAnim = null;
-          player.y = 0;
-          player.grounded = true;
+        const sa = player.slideAnim;
+        if (sa.stage === 'climb') {
+          isClimbingPose = true;
+          sa.progress = Math.min(1, sa.progress + delta * 1.5);
+          player.x = THREE.MathUtils.lerp(sa.climb.x, sa.top.x, sa.progress);
+          player.z = THREE.MathUtils.lerp(sa.climb.z, sa.top.z, sa.progress);
+          player.y = THREE.MathUtils.lerp(sa.climb.y, sa.top.y, sa.progress);
+          player.yaw = Math.PI / 2;
+          if (sa.progress >= 1) {
+            sa.stage = 'launch';
+            sa.progress = 0;
+          }
+        } else if (sa.stage === 'launch') {
+          isSlidingPose = true;
+          sa.progress = Math.min(1, sa.progress + delta * 2.6);
+          player.x = THREE.MathUtils.lerp(sa.top.x, sa.start.x, sa.progress);
+          player.z = THREE.MathUtils.lerp(sa.top.z, sa.start.z, sa.progress);
+          player.y =
+            THREE.MathUtils.lerp(sa.top.y, sa.start.y, sa.progress) +
+            Math.sin(sa.progress * Math.PI) * 0.25;
+          player.yaw = THREE.MathUtils.lerp(Math.PI / 2, 0, sa.progress);
+          if (sa.progress >= 1) {
+            sa.stage = 'slide';
+            sa.progress = 0;
+            retroAudio.playSlide(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+            showToast('¡Wii! Resbalando por el arcoíris');
+          }
+        } else if (sa.stage === 'slide') {
+          isSlidingPose = true;
+          sa.progress = Math.min(1, sa.progress + delta * 1.18);
+          const accel = Math.pow(sa.progress, 1.25);
+          player.x = THREE.MathUtils.lerp(sa.start.x, sa.end.x, accel);
+          player.z = THREE.MathUtils.lerp(sa.start.z, sa.end.z, accel);
+          player.y = THREE.MathUtils.lerp(sa.start.y, sa.end.y, accel);
+          player.yaw = 0;
+          if (sa.progress >= 1) {
+            sa.stage = 'land';
+            sa.progress = 0;
+            retroAudio.playJump(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+          }
+        } else if (sa.stage === 'land') {
+          isSlidingPose = true;
+          sa.progress = Math.min(1, sa.progress + delta * 3.0);
+          player.x = THREE.MathUtils.lerp(sa.end.x, sa.land.x, sa.progress);
+          player.z = THREE.MathUtils.lerp(sa.end.z, sa.land.z, sa.progress);
+          player.y =
+            THREE.MathUtils.lerp(sa.end.y, sa.land.y, sa.progress) +
+            Math.sin(sa.progress * Math.PI) * 0.36;
+          player.yaw = 0;
+          if (sa.progress >= 1) {
+            player.slideAnim = null;
+            player.y = 0;
+            player.grounded = true;
+            nubelle.bodyGroup.rotation.x = 0;
+            nubelle.leftArmGroup.rotation.z = -0.25;
+            nubelle.rightArmGroup.rotation.z = 0.28;
+          }
         }
       } else {
-        // 2. Jump Physics + Walkable Rainbow Bridge Elevation
+        // 2. Jump Physics + Walkable Rainbow Bridge Elevation + Seesaw Boost
         const floorY = groundHeightAt(player.x, player.z);
-        if (jumpQueuedRef.current && player.grounded && !player.sittingOn) {
-          player.vy = 7.4;
-          player.grounded = false;
-          retroAudio.playJump(settingsRef.current.sfxEnabled, settingsRef.current.volume);
-          triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 14);
+        if (jumpQueuedRef.current) {
+          if (player.sittingOn?.kind === 'seesaw') {
+            player.seesawBoostPhase += 1.4;
+            retroAudio.playJump(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 14);
+          } else if (player.grounded && !player.sittingOn) {
+            player.vy = 7.4;
+            player.grounded = false;
+            retroAudio.playJump(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 14);
+          }
         }
         jumpQueuedRef.current = false;
 
         if (player.sittingOn?.kind === 'seesaw' && player.sittingOn.pivot) {
-          player.y = 0.68 + Math.sin(player.sittingOn.pivot.rotation.z) * 1.48;
+          const ang = player.sittingOn.pivot.rotation.z;
+          const fx = player.sittingOn.fulcrumX ?? player.x;
+          const fy = player.sittingOn.fulcrumY ?? 0.66;
+          const off = player.sittingOn.seatOffset ?? 1.48;
+          player.x = fx + Math.cos(ang) * off;
+          player.y = fy + Math.sin(ang) * off;
         } else if (!player.sittingOn) {
           if (!player.grounded || player.y > floorY + 0.02) {
             player.vy -= 19.5 * delta;
@@ -569,7 +808,93 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       nubelle.tailGroup.rotation.y = Math.sin(t * (isMoving ? 6 : 2.6)) * 0.16;
       nubelle.starAccessory.rotation.z = Math.sin(t * 2.1) * 0.06;
 
-      if (player.sittingOn) {
+      if (isSlidingPose) {
+        // Seated cheering slide pose!
+        nubelle.leftLegGroup.rotation.x = THREE.MathUtils.damp(
+          nubelle.leftLegGroup.rotation.x,
+          -Math.PI * 0.46,
+          14,
+          delta
+        );
+        nubelle.rightLegGroup.rotation.x = THREE.MathUtils.damp(
+          nubelle.rightLegGroup.rotation.x,
+          -Math.PI * 0.46,
+          14,
+          delta
+        );
+        nubelle.leftArmGroup.rotation.x = THREE.MathUtils.damp(
+          nubelle.leftArmGroup.rotation.x,
+          -2.2 + Math.sin(t * 14) * 0.15,
+          14,
+          delta
+        );
+        nubelle.rightArmGroup.rotation.x = THREE.MathUtils.damp(
+          nubelle.rightArmGroup.rotation.x,
+          -2.2 - Math.sin(t * 14) * 0.15,
+          14,
+          delta
+        );
+        nubelle.bodyGroup.rotation.x = THREE.MathUtils.damp(
+          nubelle.bodyGroup.rotation.x,
+          -0.34,
+          12,
+          delta
+        );
+        nubelle.bodyGroup.position.y = 0;
+      } else if (isClimbingPose) {
+        const climbStride = Math.sin(t * 14) * 0.65;
+        nubelle.leftLegGroup.rotation.x = climbStride;
+        nubelle.rightLegGroup.rotation.x = -climbStride;
+        nubelle.rightArmGroup.rotation.x = -climbStride * 0.85 - 0.5;
+        nubelle.leftArmGroup.rotation.x = climbStride * 0.85 - 0.5;
+        nubelle.bodyGroup.rotation.x = THREE.MathUtils.damp(
+          nubelle.bodyGroup.rotation.x,
+          0.16,
+          12,
+          delta
+        );
+        nubelle.bodyGroup.position.y = Math.abs(Math.sin(t * 14)) * 0.04;
+      } else if (player.sittingOn?.kind === 'seesaw' && player.sittingOn.pivot) {
+        const ang = player.sittingOn.pivot.rotation.z;
+        nubelle.leftLegGroup.rotation.x = THREE.MathUtils.damp(
+          nubelle.leftLegGroup.rotation.x,
+          -Math.PI * 0.45,
+          12,
+          delta
+        );
+        nubelle.rightLegGroup.rotation.x = THREE.MathUtils.damp(
+          nubelle.rightLegGroup.rotation.x,
+          -Math.PI * 0.45,
+          12,
+          delta
+        );
+        // Grip handle forward!
+        nubelle.leftArmGroup.rotation.x = THREE.MathUtils.damp(
+          nubelle.leftArmGroup.rotation.x,
+          -0.98 - ang * 0.4,
+          12,
+          delta
+        );
+        nubelle.rightArmGroup.rotation.x = THREE.MathUtils.damp(
+          nubelle.rightArmGroup.rotation.x,
+          -0.98 - ang * 0.4,
+          12,
+          delta
+        );
+        nubelle.bodyGroup.rotation.z = THREE.MathUtils.damp(
+          nubelle.bodyGroup.rotation.z,
+          -ang * 0.52,
+          10,
+          delta
+        );
+        nubelle.bodyGroup.rotation.x = THREE.MathUtils.damp(
+          nubelle.bodyGroup.rotation.x,
+          0.08,
+          10,
+          delta
+        );
+        nubelle.bodyGroup.position.y = Math.max(0, Math.sin(ang) * 0.04);
+      } else if (player.sittingOn) {
         nubelle.leftLegGroup.rotation.x = THREE.MathUtils.damp(
           nubelle.leftLegGroup.rotation.x,
           -Math.PI * 0.44 + Math.sin(t * 2.5) * 0.06,
@@ -582,6 +907,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           12,
           delta
         );
+        nubelle.bodyGroup.rotation.x = THREE.MathUtils.damp(
+          nubelle.bodyGroup.rotation.x,
+          0,
+          10,
+          delta
+        );
+        nubelle.bodyGroup.rotation.z = THREE.MathUtils.damp(
+          nubelle.bodyGroup.rotation.z,
+          0,
+          10,
+          delta
+        );
         nubelle.bodyGroup.position.y = Math.sin(t * 2.2) * 0.015;
       } else if (isMoving) {
         const stride = Math.sin(t * 11) * 0.55;
@@ -589,6 +926,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         nubelle.rightLegGroup.rotation.x = -stride;
         nubelle.rightArmGroup.rotation.x = stride * 0.6;
         nubelle.leftArmGroup.rotation.x = -stride * 0.5;
+        nubelle.bodyGroup.rotation.x = THREE.MathUtils.damp(
+          nubelle.bodyGroup.rotation.x,
+          0,
+          10,
+          delta
+        );
+        nubelle.bodyGroup.rotation.z = THREE.MathUtils.damp(
+          nubelle.bodyGroup.rotation.z,
+          0,
+          10,
+          delta
+        );
         nubelle.bodyGroup.position.y = Math.abs(Math.sin(t * 11)) * 0.05;
       } else {
         nubelle.leftLegGroup.rotation.x = THREE.MathUtils.damp(
@@ -611,6 +960,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         );
         nubelle.leftArmGroup.rotation.x = THREE.MathUtils.damp(
           nubelle.leftArmGroup.rotation.x,
+          0,
+          10,
+          delta
+        );
+        nubelle.bodyGroup.rotation.x = THREE.MathUtils.damp(
+          nubelle.bodyGroup.rotation.x,
+          0,
+          10,
+          delta
+        );
+        nubelle.bodyGroup.rotation.z = THREE.MathUtils.damp(
+          nubelle.bodyGroup.rotation.z,
           0,
           10,
           delta
@@ -678,9 +1039,38 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
-      // 4b. Update Teachers, Students & Park Seesaws
+      // 4b. Update Teachers, Students, Park Seesaws & Rainbow Heart Coins
       world.updateNPCs(delta, t);
-      world.updateDynamicProps(delta, t);
+      const activeSeesawId =
+        player.sittingOn?.kind === 'seesaw' ? player.sittingOn.id : null;
+      world.updateDynamicProps(delta, t, activeSeesawId, player.seesawBoostPhase);
+
+      // 4c. Auto-Collect Rainbow Heart Coins on Proximity
+      for (let i = 0; i < world.coins.length; i++) {
+        const coin = world.coins[i];
+        if (coin.collected) continue;
+        const dx = coin.x - player.x;
+        const dz = coin.z - player.z;
+        const dy = Math.abs(coin.baseY - (player.y + 0.85));
+        if (dx * dx + dz * dz < 1.38 * 1.38 && dy < 1.85) {
+          coin.collected = true;
+          coin.mesh.visible = false;
+          retroAudio.playCoin(
+            settingsRef.current.sfxEnabled,
+            settingsRef.current.volume
+          );
+          triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 18);
+          setEconomy((prev) => {
+            if (prev.collectedIds.includes(coin.id)) return prev;
+            return {
+              ...prev,
+              coins: prev.coins + coin.value,
+              collectedIds: [...prev.collectedIds, coin.id],
+            };
+          });
+          showToast(`+${coin.value} Corazón Arcoíris (${coin.label})`);
+        }
+      }
 
       // 5. Roof Cutaway & Current Room Detection (also hide roof near doorways/camera)
       let activeZone = 'Patio Central';
@@ -873,6 +1263,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('resize', onResize);
+      nubelleRigRef.current = null;
       world.dispose();
       nubelle.dispose();
       envTarget.dispose();
@@ -924,13 +1315,67 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     joyVecRef.current = { x: 0, y: 0 };
   };
 
+  // Shop Trade Actions
+  const handleBuyItem = (item: ShopCatalogItem) => {
+    if (economy.owned.includes(item.id)) return;
+    if (economy.coins < item.price) {
+      retroAudio.playBack(sfxEnabled, volume);
+      showToast(`Te faltan ${item.price - economy.coins} monedas corazón`);
+      return;
+    }
+    retroAudio.playTrade(sfxEnabled, volume);
+    triggerAndroidHaptic(hapticsEnabled, 18);
+    setEconomy((prev) => ({
+      ...prev,
+      coins: prev.coins - item.price,
+      owned: [...prev.owned, item.id],
+      equipped: { ...prev.equipped, [item.id]: true },
+    }));
+    showToast(`¡Obtuviste ${item.name}!`);
+  };
+
+  const handleToggleEquip = (item: ShopCatalogItem) => {
+    if (!economy.owned.includes(item.id)) return;
+    retroAudio.playClick(sfxEnabled, volume);
+    triggerAndroidHaptic(hapticsEnabled, 12);
+    setEconomy((prev) => ({
+      ...prev,
+      equipped: { ...prev.equipped, [item.id]: !prev.equipped[item.id] },
+    }));
+  };
+
+  const handleSellItem = (item: ShopCatalogItem) => {
+    if (!economy.owned.includes(item.id)) return;
+    retroAudio.playCoin(sfxEnabled, volume);
+    triggerAndroidHaptic(hapticsEnabled, 14);
+    setEconomy((prev) => {
+      const nextEquipped = { ...prev.equipped };
+      delete nextEquipped[item.id];
+      return {
+        ...prev,
+        coins: prev.coins + item.price,
+        owned: prev.owned.filter((id) => id !== item.id),
+        equipped: nextEquipped,
+      };
+    });
+    showToast(`Cambiaste ${item.name} por +${item.price} monedas`);
+  };
+
+  const handleRespawnMapCoins = () => {
+    retroAudio.playStart(sfxEnabled, volume);
+    triggerAndroidHaptic(hapticsEnabled, 18);
+    respawnCoinsRef.current = true;
+    setEconomy((prev) => ({ ...prev, collectedIds: [] }));
+    showToast('¡Nuevas monedas corazón aparecieron en el mapa!');
+  };
+
   return (
     <div className="relative w-full h-full bg-[#dff2ff] overflow-hidden select-none">
       {/* Isolated WebGL Canvas */}
       <div ref={mountRef} className="w-full h-full touch-none" />
 
       {/* Top HUD (Compact <= 15%, solid/alpha RGBA, no backdrop-filter over WebGL) */}
-      <div className="pointer-events-none absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-2">
+      <div className="pointer-events-none absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-1.5">
         <button
           type="button"
           onClick={() => {
@@ -938,19 +1383,51 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             triggerAndroidHaptic(hapticsEnabled, 12);
             onBackHome();
           }}
-          className="pointer-events-auto min-h-[44px] px-3 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center gap-1 font-pixel text-xs text-[#d96c98] active:scale-95 transition-transform"
+          className="pointer-events-auto min-h-[44px] px-2.5 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center gap-1 font-pixel text-xs text-[#d96c98] active:scale-95 transition-transform"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Inicio</span>
+          <span className="hidden xs:inline">Inicio</span>
         </button>
 
-        <div className="pointer-events-auto px-3 py-2 bg-[#fff9fc]/95 border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] truncate max-w-[165px]">
+        <div className="pointer-events-auto px-2.5 py-2 bg-[#fff9fc]/95 border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] truncate max-w-[130px]">
           <span className="font-pixel text-xs text-[#d96c98] whitespace-nowrap">
             {zoneName}
           </span>
         </div>
 
         <div className="pointer-events-auto flex items-center gap-1.5">
+          {/* Rainbow Heart Coin Counter Badge */}
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.playClick(sfxEnabled, volume);
+              showToast(
+                `Monedas Corazón: ${economy.coins} (${economy.collectedIds.length}/${totalMapCoins} del mapa)`
+              );
+            }}
+            aria-label="Monedas corazón arcoíris"
+            className="min-h-[44px] px-2.5 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center gap-1.5 active:scale-95 transition-transform"
+          >
+            <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+              <defs>
+                <linearGradient id="rainbowHeartHud" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#ff5f8f" />
+                  <stop offset="28%" stopColor="#ffbe4f" />
+                  <stop offset="56%" stopColor="#6de58f" />
+                  <stop offset="80%" stopColor="#59c7ff" />
+                  <stop offset="100%" stopColor="#c485ff" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
+                fill="url(#rainbowHeartHud)"
+                stroke="#24192e"
+                strokeWidth="1.6"
+              />
+            </svg>
+            <span className="font-pixel text-xs text-[#c84d82]">{economy.coins}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -958,7 +1435,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               setMapOpen(true);
             }}
             aria-label="Abrir mapa de la escuela"
-            className="min-h-[44px] min-w-[44px] px-2.5 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center justify-center text-[#d96c98] active:scale-95 transition-transform"
+            className="min-h-[44px] min-w-[44px] px-2 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center justify-center text-[#d96c98] active:scale-95 transition-transform"
           >
             <MapIcon className="w-4 h-4" />
           </button>
@@ -969,7 +1446,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               onOpenModelViewer();
             }}
             aria-label="Ver modelo 3D de Nubelle"
-            className="min-h-[44px] min-w-[44px] px-2.5 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center justify-center text-[#d96c98] active:scale-95 transition-transform"
+            className="min-h-[44px] min-w-[44px] px-2 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center justify-center text-[#d96c98] active:scale-95 transition-transform"
           >
             <User className="w-4 h-4" />
           </button>
@@ -1032,7 +1509,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             }}
             className="min-h-[52px] min-w-[78px] px-4 bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-white shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm text-white active:scale-95 transition-transform"
           >
-            Saltar
+            {ridingSeesaw ? 'Impulso' : 'Saltar'}
           </button>
         </div>
       </div>
@@ -1137,6 +1614,25 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 {PARK_ZONE.name}
               </button>
 
+              {/* Clickable Tiendita Arcoíris on Mini-Map */}
+              <button
+                type="button"
+                onClick={() => {
+                  teleportQueueRef.current = { x: SHOP_POSITION.x, z: SHOP_POSITION.z + 2.4 };
+                  setMapOpen(false);
+                  showToast('¡Llegaste a la Tiendita Arcoíris!');
+                }}
+                style={{
+                  left: `${((SHOP_POSITION.x - 3 + 54) / 108) * 100}%`,
+                  top: `${((SHOP_POSITION.z - 2 + 42) / 84) * 100}%`,
+                  width: `${(6 / 108) * 100}%`,
+                  height: `${(4.5 / 84) * 100}%`,
+                }}
+                className="absolute bg-[#a8427c] hover:bg-[#c45192] border border-[#ffd0e8] text-[8px] text-white font-body leading-tight flex items-center justify-center p-0.5 text-center transition-colors"
+              >
+                Tienda
+              </button>
+
               {/* Nubelle's live position indicator on the map */}
               <div
                 style={{
@@ -1145,6 +1641,146 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 }}
                 className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-[#ff7db8] border-2 border-white shadow"
               />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tiendita Arcoíris Trade / Commerce Modal */}
+      {shopOpen && (
+        <div
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Tiendita Arcoíris"
+        >
+          <div className="w-full max-w-[380px] max-h-[86vh] flex flex-col bg-[#fff7fb] border-[3px] border-[#e68cb0] shadow-[6px_6px_0_rgba(217,108,152,0.45)] overflow-hidden">
+            {/* Rainbow Accent Bar */}
+            <div className="h-2 w-full flex">
+              <div className="flex-1 bg-[#ff7fa8]" />
+              <div className="flex-1 bg-[#ffb35c]" />
+              <div className="flex-1 bg-[#ffe266]" />
+              <div className="flex-1 bg-[#7ee69b]" />
+              <div className="flex-1 bg-[#6cc8ff]" />
+              <div className="flex-1 bg-[#c599ff]" />
+            </div>
+
+            {/* Header */}
+            <div className="flex items-center justify-between px-3.5 py-2.5 border-b-2 border-[#f4cde0] bg-white">
+              <div className="flex items-center gap-2">
+                <ShoppingBag className="w-4 h-4 text-[#d94884]" />
+                <span className="font-pixel text-sm text-[#c84d82]">
+                  Tiendita Arcoíris
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 bg-[#ffe9f3] border border-[#e68cb0] font-pixel text-xs text-[#c84d82]">
+                  ♡ {economy.coins}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.playBack(sfxEnabled, volume);
+                    setShopOpen(false);
+                  }}
+                  className="min-h-[34px] min-w-[34px] bg-[#ffe8f2] text-[#c84d82] border border-[#e68cb0] flex items-center justify-center"
+                  aria-label="Cerrar tiendita"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Shopkeeper Greeting */}
+            <div className="px-3.5 py-2 bg-[#fff0f7] border-b border-[#f4cde0] flex items-center justify-between gap-2">
+              <p className="font-body text-xs text-[#6d456b]">
+                <strong className="text-[#c84d82]">Mochi:</strong> ¡Cambia tus monedas corazón por accesorios o véndelos cuando quieras!
+              </p>
+            </div>
+
+            {/* Item Catalog */}
+            <div className="flex-1 overflow-y-auto p-3 space-y-2">
+              {SHOP_CATALOG.map((item) => {
+                const isOwned = economy.owned.includes(item.id);
+                const isEquipped = Boolean(economy.equipped[item.id]);
+                const canAfford = economy.coins >= item.price;
+
+                return (
+                  <div
+                    key={item.id}
+                    className="p-2.5 bg-white border-2 border-[#f2c4da] flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-base leading-none">{item.emoji}</span>
+                        <span className="font-pixel text-xs text-[#a83b6d] truncate">
+                          {item.name}
+                        </span>
+                      </div>
+                      <p className="font-body text-[11px] text-[#7a5b78] mt-0.5 leading-snug">
+                        {item.desc}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {!isOwned ? (
+                        <button
+                          type="button"
+                          onClick={() => handleBuyItem(item)}
+                          disabled={!canAfford}
+                          className={`min-h-[36px] px-2.5 border-2 font-pixel text-[11px] active:scale-95 transition-transform ${
+                            canAfford
+                              ? 'bg-[#ffe678] hover:bg-[#ffdf52] border-[#d49e1c] text-[#694a06]'
+                              : 'bg-[#f1edf4] border-[#d2c8db] text-[#9b8ea8] cursor-not-allowed'
+                          }`}
+                        >
+                          ♡ {item.price}
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleEquip(item)}
+                            className={`min-h-[36px] px-2 border-2 font-pixel text-[11px] flex items-center gap-1 active:scale-95 transition-transform ${
+                              isEquipped
+                                ? 'bg-[#8ee8ad] border-[#38a162] text-[#114a28]'
+                                : 'bg-[#ffe8f2] border-[#e68cb0] text-[#b84479]'
+                            }`}
+                          >
+                            {isEquipped && <Check className="w-3 h-3" />}
+                            <span>{isEquipped ? 'Puesto' : 'Usar'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSellItem(item)}
+                            className="min-h-[36px] px-2 bg-[#eef6ff] hover:bg-[#dcecff] border-2 border-[#8cbbe6] font-pixel text-[11px] text-[#285a8c] active:scale-95 transition-transform"
+                            title="Cambiar de regreso por monedas"
+                          >
+                            +{item.price}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Footer */}
+            <div className="px-3.5 py-2.5 border-t-2 border-[#f4cde0] bg-white flex items-center justify-between gap-2">
+              <span className="font-body text-[11px] text-[#7a5b78]">
+                Mapa: {economy.collectedIds.length}/{totalMapCoins} monedas
+              </span>
+              {economy.collectedIds.length >= totalMapCoins && (
+                <button
+                  type="button"
+                  onClick={handleRespawnMapCoins}
+                  className="min-h-[34px] px-2.5 bg-[#ffe678] border-2 border-[#d49e1c] font-pixel text-[11px] text-[#694a06] flex items-center gap-1 active:scale-95 transition-transform"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Reponer Mapa</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

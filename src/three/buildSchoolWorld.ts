@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import {
+  buildCollectiblesAndShop,
+  RainbowCoin,
+} from './buildCollectiblesAndShop';
 import { buildParkZone } from './buildParkZone';
 import { buildRainbowCloudCity } from './buildRainbowCity';
 import { buildSchoolNPCs } from './buildSchoolNPCs';
@@ -22,7 +26,8 @@ export type InteractiveKind =
   | 'toilet'
   | 'npc'
   | 'seesaw'
-  | 'slide';
+  | 'slide'
+  | 'shop';
 
 export interface InteractiveObject {
   id: string;
@@ -55,8 +60,14 @@ export interface InteractiveObject {
   swirlMesh?: THREE.Mesh;
   npcLines?: string[];
   npcLineIndex?: number;
+  slideClimbPos?: THREE.Vector3;
+  slideTopPos?: THREE.Vector3;
   slideStartPos?: THREE.Vector3;
   slideEndPos?: THREE.Vector3;
+  slideLandPos?: THREE.Vector3;
+  fulcrumX?: number;
+  fulcrumY?: number;
+  seatOffset?: number;
 }
 
 export interface BuildingRuntime {
@@ -98,8 +109,14 @@ export interface SchoolWorld {
   buildings: BuildingRuntime[];
   interactives: InteractiveObject[];
   clickableMeshes: THREE.Object3D[];
+  coins: RainbowCoin[];
   updateNPCs: (dt: number, elapsed: number) => void;
-  updateDynamicProps: (dt: number, elapsed: number) => void;
+  updateDynamicProps: (
+    dt: number,
+    elapsed: number,
+    activeSeesawId?: string | null,
+    seesawBoostPhase?: number
+  ) => void;
   dispose: () => void;
 }
 
@@ -1897,6 +1914,22 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     maxAnisotropy,
   });
 
+  // =========================================================================
+  // 7. RAINBOW HEART COINS & TIENDITA ARCOÍRIS (Monedas y Comercio)
+  // =========================================================================
+  const collectiblesAndShop = buildCollectiblesAndShop({
+    group,
+    colliders,
+    registerInteractive,
+    trackGeo,
+    trackMat,
+    trackTex,
+    addDarkEdges,
+    darkTrimMat,
+    woodMat,
+    maxAnisotropy,
+  });
+
   return {
     group,
     colliders,
@@ -1905,8 +1938,17 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     buildings,
     interactives,
     clickableMeshes,
+    coins: collectiblesAndShop.coins,
     updateNPCs: npcSystem.update,
-    updateDynamicProps: parkSystem.update,
+    updateDynamicProps: (
+      dt: number,
+      elapsed: number,
+      activeSeesawId?: string | null,
+      seesawBoostPhase = 0
+    ) => {
+      parkSystem.update(dt, elapsed, activeSeesawId, seesawBoostPhase);
+      collectiblesAndShop.update(dt, elapsed);
+    },
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());

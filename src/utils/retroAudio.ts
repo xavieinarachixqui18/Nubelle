@@ -191,6 +191,41 @@ class RetroAudioEngine {
     noise.start(now);
   }
 
+  playCoin(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const v = 0.065 * volume;
+    this.playTone(987.77, 0.06, 'triangle', v, 0); // B5
+    this.playTone(1318.51, 0.11, 'sine', v * 1.1, 0.055); // E6
+    this.playTone(1567.98, 0.14, 'triangle', v * 0.85, 0.11); // G6
+  }
+
+  playTrade(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const v = 0.07 * volume;
+    this.playTone(587.33, 0.07, 'triangle', v, 0);
+    this.playTone(783.99, 0.07, 'triangle', v, 0.065);
+    this.playTone(987.77, 0.08, 'triangle', v, 0.13);
+    this.playTone(1174.66, 0.18, 'sine', v * 1.1, 0.195);
+  }
+
+  playSlide(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(760, now);
+    osc.frequency.exponentialRampToValueAtTime(290, now + 0.65);
+    gain.gain.setValueAtTime(0.055 * volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.68);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.7);
+  }
+
   startBgm(volume = 0.5) {
     if (this.bgmTimer !== null) return;
     const melody = [
