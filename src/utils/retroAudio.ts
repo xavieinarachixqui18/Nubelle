@@ -503,6 +503,53 @@ class RetroAudioEngine {
     this.playTone(155, 0.11, 'triangle', 0.09 * volume, 0);
   }
 
+  playRainbowThrow(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const v = 0.065 * volume;
+    this.playTone(523.25, 0.05, 'sine', v, 0);
+    this.playTone(783.99, 0.06, 'triangle', v, 0.035);
+    this.playTone(1046.5, 0.08, 'sine', v, 0.07);
+  }
+
+  playSlash(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(920, now);
+    osc.frequency.exponentialRampToValueAtTime(210, now + 0.14);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.09 * volume, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.16);
+    this.playTone(1318.5, 0.07, 'sine', 0.045 * volume, 0.02);
+  }
+
+  playSideDodge(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(310, now);
+    osc.frequency.exponentialRampToValueAtTime(680, now + 0.11);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.085 * volume, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.14);
+  }
+
   private playSleighShake(volume: number) {
     const ctx = this.ensureContext();
     if (!ctx) return;

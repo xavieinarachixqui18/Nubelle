@@ -615,6 +615,85 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const appleThrowQueueRef = useRef<Array<{ isP1: boolean }>>([]);
   const appleEatBurstQueueRef = useRef<Array<{ isP1: boolean }>>([]);
 
+  // Lanzamiento de Manzanotas (10-hit match with rainbow trail + exclusive Slash & Side-Jump)
+  const [manzanotasHud, setManzanotasHud] = useState<{
+    active: boolean;
+    p1Score: number;
+    p2Score: number;
+    targetScore: number;
+    opponentName: string;
+    throwCd: number;
+    slashCd: number;
+    dodgeCd: number;
+    p2ThrowCd: number;
+    p2SlashCd: number;
+    p2DodgeCd: number;
+  }>({
+    active: false,
+    p1Score: 0,
+    p2Score: 0,
+    targetScore: 10,
+    opponentName: '',
+    throwCd: 0,
+    slashCd: 0,
+    dodgeCd: 0,
+    p2ThrowCd: 0,
+    p2SlashCd: 0,
+    p2DodgeCd: 0,
+  });
+  const [incomingManzanotasInvite, setIncomingManzanotasInvite] = useState<{
+    fromId: string;
+    fromName: string;
+  } | null>(null);
+  const [manzanotasWinner, setManzanotasWinner] = useState<{
+    winnerName: string;
+    iWon: boolean;
+    p1Score: number;
+    p2Score: number;
+    opponentId: string;
+    opponentName: string;
+    isLocal: boolean;
+  } | null>(null);
+  const manzanotasRef = useRef<{
+    active: boolean;
+    p1Score: number;
+    p2Score: number;
+    targetScore: number;
+    opponentId: string;
+    opponentName: string;
+    isLocal: boolean;
+    p1ThrowCd: number;
+    p1SlashCd: number;
+    p1DodgeCd: number;
+    p2ThrowCd: number;
+    p2SlashCd: number;
+    p2DodgeCd: number;
+    p1DodgeDir: number;
+    p2DodgeDir: number;
+    autoInvitedOnline: boolean;
+  }>({
+    active: false,
+    p1Score: 0,
+    p2Score: 0,
+    targetScore: 10,
+    opponentId: '',
+    opponentName: '',
+    isLocal: false,
+    p1ThrowCd: 0,
+    p1SlashCd: 0,
+    p1DodgeCd: 0,
+    p2ThrowCd: 0,
+    p2SlashCd: 0,
+    p2DodgeCd: 0,
+    p1DodgeDir: 1,
+    p2DodgeDir: 1,
+    autoInvitedOnline: false,
+  });
+  const manzanotasStartQueueRef = useRef<{ opponentName: string } | null>(null);
+  const manzanotasThrowQueueRef = useRef<Array<{ isP1: boolean }>>([]);
+  const slashQueueRef = useRef<Array<{ isP1: boolean }>>([]);
+  const dodgeQueueRef = useRef<Array<{ isP1: boolean }>>([]);
+
   // Online room live HUD state
   const [onlineStatus, setOnlineStatus] = useState<OnlineStatus>('disconnected');
   const [activeRoomCode, setActiveRoomCode] = useState(sessionConfig.roomCode || 'SOL1');
@@ -685,6 +764,44 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
     const isLocalSplit = sessionConfig.mode === 'local';
     const isOnline = sessionConfig.mode === 'online';
+
+    manzanotasRef.current = {
+      active: false,
+      p1Score: 0,
+      p2Score: 0,
+      targetScore: 10,
+      opponentId: '',
+      opponentName: '',
+      isLocal: isLocalSplit,
+      p1ThrowCd: 0,
+      p1SlashCd: 0,
+      p1DodgeCd: 0,
+      p2ThrowCd: 0,
+      p2SlashCd: 0,
+      p2DodgeCd: 0,
+      p1DodgeDir: 1,
+      p2DodgeDir: 1,
+      autoInvitedOnline: false,
+    };
+    setManzanotasHud({
+      active: false,
+      p1Score: 0,
+      p2Score: 0,
+      targetScore: 10,
+      opponentName: '',
+      throwCd: 0,
+      slashCd: 0,
+      dodgeCd: 0,
+      p2ThrowCd: 0,
+      p2SlashCd: 0,
+      p2DodgeCd: 0,
+    });
+    setManzanotasWinner(null);
+    if (isLocalSplit && sessionConfig.gameMode === 'manzanotas') {
+      manzanotasStartQueueRef.current = { opponentName: sessionConfig.p2Name };
+    } else if (isLocalSplit && sessionConfig.gameMode === 'window_duel') {
+      localDuelStartQueueRef.current = { opponentName: sessionConfig.p2Name };
+    }
 
     const isSoftwareGl = detectSoftwareWebGL();
     const scene = new THREE.Scene();
@@ -857,9 +974,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       age: number;
       ownerIsP1: boolean;
       isRemote: boolean;
+      rainbow: boolean;
+      isMatchThrow: boolean;
+      trailAccum: number;
+      hueIndex: number;
     }
     const applePool: GiantAppleRuntime[] = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       const grp = new THREE.Group();
       const body = new THREE.Mesh(appleBodyGeo, appleBodyMat);
       body.scale.set(1.08, 0.96, 1.08);
@@ -885,8 +1006,130 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         age: 0,
         ownerIsP1: true,
         isRemote: false,
+        rainbow: false,
+        isMatchThrow: false,
+        trailAccum: 0,
+        hueIndex: 0,
       });
     }
+
+    // Pre-allocated pool of Rainbow Trail particles for Lanzamiento de Manzanotas
+    const rainbowTrailGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
+    const rainbowColors = [0xff2f55, 0xff8a1f, 0xffe033, 0x6de58f, 0x38b6ff, 0xb266ff];
+    const rainbowTrailMats = rainbowColors.map(
+      (col) =>
+        new THREE.MeshBasicMaterial({
+          color: col,
+          transparent: true,
+          opacity: 0.92,
+        })
+    );
+    interface RainbowTrailParticle {
+      mesh: THREE.Mesh;
+      active: boolean;
+      life: number;
+      maxLife: number;
+      vx: number;
+      vy: number;
+      vz: number;
+    }
+    const rainbowTrailPool: RainbowTrailParticle[] = [];
+    for (let i = 0; i < 150; i++) {
+      const pm = new THREE.Mesh(rainbowTrailGeo, rainbowTrailMats[i % rainbowTrailMats.length]);
+      pm.visible = false;
+      scene.add(pm);
+      rainbowTrailPool.push({
+        mesh: pm,
+        active: false,
+        life: 0,
+        maxLife: 0.48,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+      });
+    }
+    const spawnRainbowTrail = (
+      x: number,
+      y: number,
+      z: number,
+      colorIdx: number,
+      vx = 0,
+      vy = 0,
+      vz = 0,
+      maxLife = 0.48
+    ) => {
+      for (let i = 0; i < rainbowTrailPool.length; i++) {
+        const pt = rainbowTrailPool[i];
+        if (pt.active) continue;
+        pt.active = true;
+        pt.life = maxLife;
+        pt.maxLife = maxLife;
+        pt.vx = vx;
+        pt.vy = vy;
+        pt.vz = vz;
+        pt.mesh.material = rainbowTrailMats[colorIdx % rainbowTrailMats.length];
+        pt.mesh.position.set(x, y, z);
+        pt.mesh.rotation.set(Math.random() * 2, Math.random() * 2, 0);
+        pt.mesh.scale.setScalar(1.0);
+        pt.mesh.visible = true;
+        return;
+      }
+    };
+
+    // Pre-allocated pool of 3D Slash Crescent Arcs (exclusive to Manzanotas game)
+    const slashArcGeo = new THREE.TorusGeometry(1.22, 0.085, 6, 18, Math.PI * 0.9);
+    const slashArcOuterGeo = new THREE.TorusGeometry(1.36, 0.045, 5, 18, Math.PI * 0.85);
+    const slashArcMat = new THREE.MeshBasicMaterial({
+      color: 0x6ef7ff,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+    });
+    const slashArcRimMat = new THREE.MeshBasicMaterial({
+      color: 0xff7ad9,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+    interface SlashArcRuntime {
+      group: THREE.Group;
+      active: boolean;
+      life: number;
+      maxLife: number;
+      baseYaw: number;
+    }
+    const slashArcPool: SlashArcRuntime[] = [];
+    for (let i = 0; i < 4; i++) {
+      const grp = new THREE.Group();
+      const inner = new THREE.Mesh(slashArcGeo, slashArcMat);
+      inner.rotation.x = Math.PI / 2;
+      inner.rotation.z = -Math.PI * 0.45;
+      const outer = new THREE.Mesh(slashArcOuterGeo, slashArcRimMat);
+      outer.rotation.x = Math.PI / 2;
+      outer.rotation.z = -Math.PI * 0.42;
+      grp.add(inner, outer);
+      grp.visible = false;
+      scene.add(grp);
+      slashArcPool.push({
+        group: grp,
+        active: false,
+        life: 0,
+        maxLife: 0.24,
+        baseYaw: 0,
+      });
+    }
+    const spawnSlashArc = (x: number, y: number, z: number, yaw: number) => {
+      const slot = slashArcPool.find((s) => !s.active) ?? slashArcPool[0];
+      slot.active = true;
+      slot.life = 0.24;
+      slot.maxLife = 0.24;
+      slot.baseYaw = yaw;
+      slot.group.position.set(x, y, z);
+      slot.group.rotation.set(0, yaw - 0.55, 0);
+      slot.group.scale.setScalar(1.0);
+      slot.group.visible = true;
+    };
+
     const spawnGiantAppleProjectile = (
       x: number,
       y: number,
@@ -895,7 +1138,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       vy: number,
       vz: number,
       ownerIsP1: boolean,
-      isRemote: boolean
+      isRemote: boolean,
+      rainbow = false,
+      isMatchThrow = false
     ) => {
       const slot = applePool.find((a) => !a.active) ?? applePool[0];
       slot.active = true;
@@ -905,11 +1150,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       slot.vx = vx;
       slot.vy = vy;
       slot.vz = vz;
-      slot.bouncesLeft = 3;
-      slot.life = 6.0;
+      slot.bouncesLeft = isMatchThrow ? 2 : 3;
+      slot.life = isMatchThrow ? 4.5 : 6.0;
       slot.age = 0;
       slot.ownerIsP1 = ownerIsP1;
       slot.isRemote = isRemote;
+      slot.rainbow = rainbow;
+      slot.isMatchThrow = isMatchThrow;
+      slot.trailAccum = 0;
+      slot.hueIndex = 0;
       slot.group.position.set(x, y, z);
       slot.group.rotation.set(0, 0, 0);
       slot.group.visible = true;
@@ -964,6 +1213,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       renderY: number;
       renderZ: number;
       renderYaw: number;
+      dodgeTimer: number;
+      dodgeTilt: number;
     }
     const remotePlayers = new Map<string, RemotePlayerRuntime>();
 
@@ -991,6 +1242,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           renderY: rp.y,
           renderZ: rp.z,
           renderYaw: rp.yaw,
+          dodgeTimer: 0,
+          dodgeTilt: 0,
         };
         remotePlayers.set(rp.id, entry);
       } else {
@@ -1053,6 +1306,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       yaw: number;
       grounded: boolean;
       punchTimer: number;
+      slashTimer: number;
+      dodgeTimer: number;
+      dodgeTilt: number;
       hurtTimer: number;
       knockVx: number;
       knockVz: number;
@@ -1080,6 +1336,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       yaw: Math.PI / 2,
       grounded: true,
       punchTimer: 0,
+      slashTimer: 0,
+      dodgeTimer: 0,
+      dodgeTilt: 0,
       hurtTimer: 0,
       knockVx: 0,
       knockVz: 0,
@@ -1099,6 +1358,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       yaw: Math.PI / 2,
       grounded: true,
       punchTimer: 0,
+      slashTimer: 0,
+      dodgeTimer: 0,
+      dodgeTilt: 0,
       hurtTimer: 0,
       knockVx: 0,
       knockVz: 0,
@@ -1218,10 +1480,31 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 board.chalkTexture.needsUpdate = true;
               }
             });
+            if (
+              sessionConfig.gameMode === 'manzanotas' &&
+              payload.players.length > 0 &&
+              !manzanotasRef.current.active &&
+              !manzanotasRef.current.autoInvitedOnline
+            ) {
+              manzanotasRef.current.autoInvitedOnline = true;
+              onlineClient?.sendManzanotasInvite(payload.players[0].id);
+              showToast(
+                `🍎 Invitación de Manzanotas enviada a ${payload.players[0].name}`
+              );
+            }
           },
           onPlayerJoined: (rp) => {
             spawnOrUpdateRemotePlayer(rp);
             showToast(`${rp.name} entró a la sala`);
+            if (
+              sessionConfig.gameMode === 'manzanotas' &&
+              !manzanotasRef.current.active &&
+              !manzanotasRef.current.autoInvitedOnline
+            ) {
+              manzanotasRef.current.autoInvitedOnline = true;
+              onlineClient?.sendManzanotasInvite(rp.id);
+              showToast(`🍎 Invitación de Manzanotas enviada a ${rp.name}`);
+            }
           },
           onPlayerState: (rp) => {
             spawnOrUpdateRemotePlayer(rp);
@@ -1338,12 +1621,188 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               payload.vy,
               payload.vz,
               false,
-              true
+              true,
+              payload.rainbow,
+              payload.isMatchThrow
             );
-            retroAudio.playPunch(
+            if (payload.rainbow) {
+              retroAudio.playRainbowThrow(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+            } else {
+              retroAudio.playPunch(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+            }
+          },
+          onManzanotasInvite: (payload) => {
+            setIncomingManzanotasInvite({
+              fromId: payload.fromId,
+              fromName: payload.fromName,
+            });
+            retroAudio.playDuelStart(
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
+          },
+          onManzanotasDeclined: (payload) => {
+            showToast(`${payload.fromName} rechazó Lanzamiento de Manzanotas`);
+          },
+          onManzanotasStart: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const isChallenger = payload.challengerId === selfId;
+            const opponentId = isChallenger
+              ? payload.opponentId
+              : payload.challengerId;
+            const opponentName = isChallenger
+              ? payload.opponentName
+              : payload.challengerName;
+            const p1Score = payload.scores[selfId] ?? 0;
+            const p2Score = payload.scores[opponentId] ?? 0;
+            const targetScore = payload.targetScore || 10;
+
+            manzanotasRef.current = {
+              active: true,
+              p1Score,
+              p2Score,
+              targetScore,
+              opponentId,
+              opponentName,
+              isLocal: false,
+              p1ThrowCd: 0,
+              p1SlashCd: 0,
+              p1DodgeCd: 0,
+              p2ThrowCd: 0,
+              p2SlashCd: 0,
+              p2DodgeCd: 0,
+              p1DodgeDir: 1,
+              p2DodgeDir: 1,
+              autoInvitedOnline: true,
+            };
+            setManzanotasWinner(null);
+            setTalkModalTarget(null);
+            setIncomingManzanotasInvite(null);
+            setManzanotasHud({
+              active: true,
+              p1Score,
+              p2Score,
+              targetScore,
+              opponentName,
+              throwCd: 0,
+              slashCd: 0,
+              dodgeCd: 0,
+              p2ThrowCd: 0,
+              p2SlashCd: 0,
+              p2DodgeCd: 0,
+            });
+            retroAudio.playDuelStart(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 30);
+            showToast(
+              `🍎 ¡Lanzamiento de Manzanotas vs ${opponentName}! Primero en ${targetScore} puntos gana`
+            );
+          },
+          onManzanotasScore: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const oppId = manzanotasRef.current.opponentId;
+            const p1Score = payload.scores[selfId] ?? manzanotasRef.current.p1Score;
+            const p2Score = payload.scores[oppId] ?? manzanotasRef.current.p2Score;
+            manzanotasRef.current.p1Score = p1Score;
+            manzanotasRef.current.p2Score = p2Score;
+            setManzanotasHud((prev) => ({
+              ...prev,
+              p1Score,
+              p2Score,
+            }));
+            if (payload.scorerId === selfId) {
+              retroAudio.playCoin(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast(`🍎 ¡Impacto! +1 punto (${p1Score}/${manzanotasRef.current.targetScore})`);
+            } else {
+              retroAudio.playAppleSplat(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast(`🍎 ¡${payload.scorerName} anotó un punto!`);
+            }
+          },
+          onManzanotasWin: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const oppId = manzanotasRef.current.opponentId;
+            const oppName = manzanotasRef.current.opponentName;
+            const p1Score = payload.scores[selfId] ?? manzanotasRef.current.p1Score;
+            const p2Score = payload.scores[oppId] ?? manzanotasRef.current.p2Score;
+            const iWon = payload.winnerId === selfId;
+
+            manzanotasRef.current.active = false;
+            setManzanotasHud((prev) => ({ ...prev, active: false, p1Score, p2Score }));
+            setManzanotasWinner({
+              winnerName: payload.winnerName,
+              iWon,
+              p1Score,
+              p2Score,
+              opponentId: oppId,
+              opponentName: oppName,
+              isLocal: false,
+            });
+            if (iWon) {
+              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              retroAudio.playSuccess(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 40);
+              showToast('🏆 ¡Ganaste Lanzamiento de Manzanotas! +25 monedas');
+            } else {
+              retroAudio.playFail(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast(`🏆 ¡${payload.winnerName} ganó Lanzamiento de Manzanotas!`);
+            }
+          },
+          onManzanotasAction: (payload) => {
+            const rp = remotePlayers.get(payload.fromId);
+            if (!rp) return;
+            if (payload.kind === 'slash') {
+              rp.state.punchTimer = 0.24;
+              spawnSlashArc(rp.renderX, rp.renderY + 1.0, rp.renderZ, payload.yaw);
+              retroAudio.playSlash(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+            } else if (payload.kind === 'dodge') {
+              rp.dodgeTimer = 0.24;
+              rp.dodgeTilt = 0.52;
+              for (let k = 0; k < 5; k++) {
+                spawnRainbowTrail(
+                  rp.renderX + (Math.random() - 0.5) * 0.7,
+                  rp.renderY + 0.5 + Math.random() * 0.5,
+                  rp.renderZ + (Math.random() - 0.5) * 0.7,
+                  k,
+                  0,
+                  1.5,
+                  0,
+                  0.36
+                );
+              }
+              retroAudio.playSideDodge(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+            }
+          },
+          onManzanotasEnded: (payload) => {
+            manzanotasRef.current.active = false;
+            setManzanotasHud((prev) => ({ ...prev, active: false }));
+            showToast(`Partida de Manzanotas terminada por ${payload.byName}`);
           },
           onPlayerHit: (payload) => {
             const { sfxEnabled: sfx, hapticsEnabled: hap, volume: vol } =
@@ -1762,14 +2221,34 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         interactRequestedRef.current = 'NEAREST';
       }
       if (e.code === 'KeyF') {
-        punchQueuedRef.current = true;
+        if (manzanotasRef.current.active) {
+          slashQueueRef.current.push({ isP1: true });
+        } else {
+          punchQueuedRef.current = true;
+        }
+      }
+      if (e.code === 'KeyQ' && manzanotasRef.current.active) {
+        dodgeQueueRef.current.push({ isP1: true });
+      }
+      if (e.code === 'KeyR' && manzanotasRef.current.active) {
+        manzanotasThrowQueueRef.current.push({ isP1: true });
       }
       if (isLocalSplit) {
         if (e.code === 'ShiftRight' || e.code === 'Enter' || e.code === 'Numpad0') {
           jump2QueuedRef.current = true;
         }
         if (e.code === 'KeyK') {
-          punch2QueuedRef.current = true;
+          if (manzanotasRef.current.active) {
+            slashQueueRef.current.push({ isP1: false });
+          } else {
+            punch2QueuedRef.current = true;
+          }
+        }
+        if (e.code === 'KeyO' && manzanotasRef.current.active) {
+          dodgeQueueRef.current.push({ isP1: false });
+        }
+        if (e.code === 'KeyU' && manzanotasRef.current.active) {
+          manzanotasThrowQueueRef.current.push({ isP1: false });
         }
         if (e.code === 'KeyL') {
           interact2RequestedRef.current = 'NEAREST';
@@ -2083,6 +2562,183 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }
     };
 
+    // Exclusive Manzanotas Skills: Rainbow Apple Throw, Slash (deflect), Side Dodge (Salto Lateral)
+    const performManzanotaThrowFor = (actor: PlayerRuntime, isP1: boolean) => {
+      if (!manzanotasRef.current.active || actor.slideAnim) return;
+      if (isP1) {
+        if (manzanotasRef.current.p1ThrowCd > 0) return;
+        manzanotasRef.current.p1ThrowCd = 0.52;
+      } else {
+        if (manzanotasRef.current.p2ThrowCd > 0) return;
+        manzanotasRef.current.p2ThrowCd = 0.52;
+      }
+      actor.punchTimer = 0.22;
+      const fwdX = Math.sin(actor.yaw);
+      const fwdZ = Math.cos(actor.yaw);
+      const sx = actor.x + fwdX * 0.95;
+      const sy = actor.y + 1.25;
+      const sz = actor.z + fwdZ * 0.95;
+      const vx = fwdX * 22.0;
+      const vy = 5.2;
+      const vz = fwdZ * 22.0;
+      spawnGiantAppleProjectile(sx, sy, sz, vx, vy, vz, isP1, false, true, true);
+      retroAudio.playRainbowThrow(
+        settingsRef.current.sfxEnabled,
+        settingsRef.current.volume
+      );
+      triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 16);
+      if (isOnline && isP1) {
+        onlineClient?.sendAppleThrow(sx, sy, sz, vx, vy, vz, true, true);
+      }
+    };
+
+    const performSlashFor = (
+      actor: PlayerRuntime,
+      actorRig: NubelleRig,
+      isP1: boolean
+    ) => {
+      if (!manzanotasRef.current.active || actor.slideAnim) return;
+      if (isP1) {
+        if (manzanotasRef.current.p1SlashCd > 0) return;
+        manzanotasRef.current.p1SlashCd = 1.2;
+      } else {
+        if (manzanotasRef.current.p2SlashCd > 0) return;
+        manzanotasRef.current.p2SlashCd = 1.2;
+      }
+      if (actor.sittingOn) {
+        exitSeatCleanly(actor, actorRig, isP1);
+      }
+      actor.slashTimer = 0.24;
+      actor.punchTimer = 0.24;
+      const fwdX = Math.sin(actor.yaw);
+      const fwdZ = Math.cos(actor.yaw);
+      actor.knockVx = fwdX * 10.5;
+      actor.knockVz = fwdZ * 10.5;
+      spawnSlashArc(actor.x, actor.y + 1.0, actor.z, actor.yaw);
+      retroAudio.playSlash(
+        settingsRef.current.sfxEnabled,
+        settingsRef.current.volume
+      );
+      triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 22);
+      if (isOnline && isP1) {
+        onlineClient?.sendManzanotasAction('slash', actor.yaw);
+      }
+
+      // Deflect incoming enemy Manzanotas mid-air
+      const cx = actor.x + fwdX * 1.25;
+      const cz = actor.z + fwdZ * 1.25;
+      let deflected = 0;
+      for (let i = 0; i < applePool.length; i++) {
+        const ap = applePool[i];
+        if (!ap.active) continue;
+        const isEnemyApple = isOnline ? ap.isRemote : ap.ownerIsP1 !== isP1;
+        if (!isEnemyApple) continue;
+        const dist = Math.hypot(ap.x - cx, ap.z - cz);
+        if (dist <= 2.75 && Math.abs(ap.y - (actor.y + 1.05)) <= 2.2) {
+          ap.active = false;
+          ap.group.visible = false;
+          spawnShards(ap.x, Math.max(0.5, ap.y), ap.z, 'appleRed', 8);
+          for (let r = 0; r < 6; r++) {
+            spawnRainbowTrail(
+              ap.x + (Math.random() - 0.5) * 0.6,
+              ap.y + (Math.random() - 0.5) * 0.4,
+              ap.z + (Math.random() - 0.5) * 0.6,
+              r,
+              (Math.random() - 0.5) * 6,
+              3 + Math.random() * 2,
+              (Math.random() - 0.5) * 6,
+              0.45
+            );
+          }
+          deflected++;
+        }
+      }
+      if (deflected > 0) {
+        retroAudio.playGlassBreak(
+          settingsRef.current.sfxEnabled,
+          settingsRef.current.volume
+        );
+        showToast('⚡ ¡Slash desvió la Manzanota!');
+      }
+
+      // Knockback nearby rival gently (without scoring)
+      if (isLocalSplit && p2Rig) {
+        const target = isP1 ? player2 : player;
+        const dx = target.x - actor.x;
+        const dz = target.z - actor.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 2.6) {
+          const nx = d > 0.05 ? dx / d : fwdX;
+          const nz = d > 0.05 ? dz / d : fwdZ;
+          target.knockVx = nx * 8.5;
+          target.knockVz = nz * 8.5;
+          target.vy = 2.6;
+          target.grounded = false;
+        }
+      }
+    };
+
+    const performSideDodgeFor = (
+      actor: PlayerRuntime,
+      actorRig: NubelleRig,
+      cs: typeof camState,
+      moveX: number,
+      isP1: boolean
+    ) => {
+      if (!manzanotasRef.current.active || actor.slideAnim) return;
+      if (isP1) {
+        if (manzanotasRef.current.p1DodgeCd > 0) return;
+        manzanotasRef.current.p1DodgeCd = 0.85;
+      } else {
+        if (manzanotasRef.current.p2DodgeCd > 0) return;
+        manzanotasRef.current.p2DodgeCd = 0.85;
+      }
+      if (actor.sittingOn) {
+        exitSeatCleanly(actor, actorRig, isP1);
+      }
+
+      let sideSign: number;
+      if (Math.abs(moveX) > 0.15) {
+        sideSign = moveX > 0 ? 1 : -1;
+      } else if (isP1) {
+        sideSign = manzanotasRef.current.p1DodgeDir;
+        manzanotasRef.current.p1DodgeDir *= -1;
+      } else {
+        sideSign = manzanotasRef.current.p2DodgeDir;
+        manzanotasRef.current.p2DodgeDir *= -1;
+      }
+
+      const rightX = Math.cos(cs.yaw);
+      const rightZ = -Math.sin(cs.yaw);
+      actor.knockVx = rightX * sideSign * 13.5;
+      actor.knockVz = rightZ * sideSign * 13.5;
+      actor.vy = 5.4;
+      actor.grounded = false;
+      actor.dodgeTimer = 0.24;
+      actor.dodgeTilt = -sideSign * 0.52;
+
+      for (let r = 0; r < 6; r++) {
+        spawnRainbowTrail(
+          actor.x + (Math.random() - 0.5) * 0.6,
+          actor.y + 0.4 + Math.random() * 0.5,
+          actor.z + (Math.random() - 0.5) * 0.6,
+          r,
+          -rightX * sideSign * 2.5,
+          1.4,
+          -rightZ * sideSign * 2.5,
+          0.38
+        );
+      }
+      retroAudio.playSideDodge(
+        settingsRef.current.sfxEnabled,
+        settingsRef.current.volume
+      );
+      triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 16);
+      if (isOnline && isP1) {
+        onlineClient?.sendManzanotasAction('dodge', actor.yaw);
+      }
+    };
+
     const stepPlayerRuntime = (
       actor: PlayerRuntime,
       actorRig: NubelleRig,
@@ -2171,6 +2827,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
       if (actor.punchTimer > 0) {
         actor.punchTimer = Math.max(0, actor.punchTimer - delta);
+      }
+      if (actor.slashTimer > 0) {
+        actor.slashTimer = Math.max(0, actor.slashTimer - delta);
+      }
+      if (actor.dodgeTimer > 0) {
+        actor.dodgeTimer = Math.max(0, actor.dodgeTimer - delta);
       }
 
       let isSlidingPose = false;
@@ -2344,6 +3006,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       // Sync Transform & Pose
       actorRig.root.position.set(actor.x, actor.y, actor.z);
       actorRig.root.rotation.y = actor.yaw;
+      actorRig.root.rotation.z =
+        actor.dodgeTimer > 0
+          ? actor.dodgeTilt * Math.sin((actor.dodgeTimer / 0.24) * Math.PI)
+          : 0;
 
       const seesawAng =
         actor.sittingOn?.kind === 'seesaw' && actor.sittingOn.pivot
@@ -2576,6 +3242,92 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         spawnShards(eater.x, eater.y + 1.3, eater.z, 'appleCream', 6);
       }
 
+      // Start Local Split-Screen Lanzamiento de Manzanotas cleanly
+      if (manzanotasStartQueueRef.current) {
+        const info = manzanotasStartQueueRef.current;
+        manzanotasStartQueueRef.current = null;
+        manzanotasRef.current = {
+          active: true,
+          p1Score: 0,
+          p2Score: 0,
+          targetScore: 10,
+          opponentId: 'local-p2',
+          opponentName: info.opponentName,
+          isLocal: true,
+          p1ThrowCd: 0,
+          p1SlashCd: 0,
+          p1DodgeCd: 0,
+          p2ThrowCd: 0,
+          p2SlashCd: 0,
+          p2DodgeCd: 0,
+          p1DodgeDir: 1,
+          p2DodgeDir: 1,
+          autoInvitedOnline: false,
+        };
+        setManzanotasWinner(null);
+        setTalkModalTarget(null);
+        setManzanotasHud({
+          active: true,
+          p1Score: 0,
+          p2Score: 0,
+          targetScore: 10,
+          opponentName: info.opponentName,
+          throwCd: 0,
+          slashCd: 0,
+          dodgeCd: 0,
+          p2ThrowCd: 0,
+          p2SlashCd: 0,
+          p2DodgeCd: 0,
+        });
+        retroAudio.playDuelStart(
+          settingsRef.current.sfxEnabled,
+          settingsRef.current.volume
+        );
+        triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 30);
+        showToast(
+          `🍎 ¡Lanzamiento de Manzanotas vs ${info.opponentName}! Meta: 10 impactos`
+        );
+      }
+
+      // Tick Lanzamiento de Manzanotas Cooldowns & Queued Exclusive Actions
+      if (manzanotasRef.current.active) {
+        const mr = manzanotasRef.current;
+        mr.p1ThrowCd = Math.max(0, mr.p1ThrowCd - delta);
+        mr.p1SlashCd = Math.max(0, mr.p1SlashCd - delta);
+        mr.p1DodgeCd = Math.max(0, mr.p1DodgeCd - delta);
+        mr.p2ThrowCd = Math.max(0, mr.p2ThrowCd - delta);
+        mr.p2SlashCd = Math.max(0, mr.p2SlashCd - delta);
+        mr.p2DodgeCd = Math.max(0, mr.p2DodgeCd - delta);
+      }
+      while (manzanotasThrowQueueRef.current.length > 0) {
+        const req = manzanotasThrowQueueRef.current.shift()!;
+        const thrower = req.isP1 || !isLocalSplit ? player : player2;
+        performManzanotaThrowFor(thrower, req.isP1);
+      }
+      while (slashQueueRef.current.length > 0) {
+        const req = slashQueueRef.current.shift()!;
+        const actor = req.isP1 || !isLocalSplit ? player : player2;
+        const rig = req.isP1 || !isLocalSplit ? nubelle : p2Rig ?? nubelle;
+        performSlashFor(actor, rig, req.isP1);
+      }
+      while (dodgeQueueRef.current.length > 0) {
+        const req = dodgeQueueRef.current.shift()!;
+        const actor = req.isP1 || !isLocalSplit ? player : player2;
+        const rig = req.isP1 || !isLocalSplit ? nubelle : p2Rig ?? nubelle;
+        const cs = req.isP1 || !isLocalSplit ? camState : cam2State;
+        let mx = 0;
+        if (req.isP1) {
+          if (keysRef.current['KeyA'] || (!isLocalSplit && keysRef.current['ArrowLeft'])) mx -= 1;
+          if (keysRef.current['KeyD'] || (!isLocalSplit && keysRef.current['ArrowRight'])) mx += 1;
+          mx += joyVecRef.current.x;
+        } else {
+          if (keysRef.current['ArrowLeft']) mx -= 1;
+          if (keysRef.current['ArrowRight']) mx += 1;
+          mx += joy2VecRef.current.x;
+        }
+        performSideDodgeFor(actor, rig, cs, mx, req.isP1);
+      }
+
       // Throw Giant Apple Projectile
       while (appleThrowQueueRef.current.length > 0) {
         const req = appleThrowQueueRef.current.shift()!;
@@ -2588,13 +3340,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const vx = fwdX * 18.0;
         const vy = 6.2;
         const vz = fwdZ * 18.0;
-        spawnGiantAppleProjectile(sx, sy, sz, vx, vy, vz, req.isP1, false);
+        spawnGiantAppleProjectile(sx, sy, sz, vx, vy, vz, req.isP1, false, false, false);
         retroAudio.playPunch(
           settingsRef.current.sfxEnabled,
           settingsRef.current.volume
         );
         if (isOnline && req.isP1) {
-          onlineClient?.sendAppleThrow(sx, sy, sz, vx, vy, vz);
+          onlineClient?.sendAppleThrow(sx, sy, sz, vx, vy, vz, false, false);
         }
       }
 
@@ -2885,6 +3637,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
         rp.rig.root.position.set(rp.renderX, rp.renderY, rp.renderZ);
         rp.rig.root.rotation.y = rp.renderYaw;
+        if (rp.dodgeTimer > 0) {
+          rp.dodgeTimer = Math.max(0, rp.dodgeTimer - delta);
+          rp.rig.root.rotation.z =
+            rp.dodgeTilt * Math.sin((rp.dodgeTimer / 0.24) * Math.PI);
+        } else {
+          rp.rig.root.rotation.z = 0;
+        }
         if (rp.state.punchTimer > 0) {
           rp.state.punchTimer = Math.max(0, rp.state.punchTimer - delta);
         }
@@ -3036,6 +3795,39 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
       };
 
+      // Step Rainbow Trail & Slash Crescent Arcs
+      for (let i = 0; i < rainbowTrailPool.length; i++) {
+        const pt = rainbowTrailPool[i];
+        if (!pt.active) continue;
+        pt.life -= delta;
+        if (pt.life <= 0) {
+          pt.active = false;
+          pt.mesh.visible = false;
+          continue;
+        }
+        pt.mesh.position.x += pt.vx * delta;
+        pt.mesh.position.y += pt.vy * delta;
+        pt.mesh.position.z += pt.vz * delta;
+        pt.mesh.rotation.x += delta * 5.0;
+        pt.mesh.rotation.y += delta * 6.0;
+        const frac = Math.max(0.05, pt.life / pt.maxLife);
+        pt.mesh.scale.setScalar(frac * 1.15);
+      }
+
+      for (let i = 0; i < slashArcPool.length; i++) {
+        const sa = slashArcPool[i];
+        if (!sa.active) continue;
+        sa.life -= delta;
+        if (sa.life <= 0) {
+          sa.active = false;
+          sa.group.visible = false;
+          continue;
+        }
+        const prog = 1 - sa.life / sa.maxLife;
+        sa.group.rotation.y = sa.baseYaw - 0.55 + prog * 1.25;
+        sa.group.scale.setScalar(0.92 + prog * 0.32);
+      }
+
       for (let i = 0; i < applePool.length; i++) {
         const ap = applePool[i];
         if (!ap.active) continue;
@@ -3045,7 +3837,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           shatterApple(ap);
           continue;
         }
-        ap.vy -= 19.5 * delta;
+        ap.vy -= (ap.isMatchThrow ? 11.5 : 19.5) * delta;
         const nextX = ap.x + ap.vx * delta;
         const nextY = ap.y + ap.vy * delta;
         const nextZ = ap.z + ap.vz * delta;
@@ -3053,18 +3845,38 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         ap.group.rotation.x += delta * 7.2;
         ap.group.rotation.z += delta * 4.5;
 
-        // 1. Check collision against breakables (windows, doors, tables, plants)
+        if (ap.rainbow) {
+          ap.trailAccum += delta;
+          while (ap.trailAccum >= 0.016) {
+            ap.trailAccum -= 0.016;
+            spawnRainbowTrail(
+              ap.x + (Math.random() - 0.5) * 0.14,
+              ap.y + (Math.random() - 0.5) * 0.14,
+              ap.z + (Math.random() - 0.5) * 0.14,
+              ap.hueIndex,
+              (Math.random() - 0.5) * 0.6,
+              0.4,
+              (Math.random() - 0.5) * 0.6,
+              0.52
+            );
+            ap.hueIndex = (ap.hueIndex + 1) % 6;
+          }
+        }
+
+        // 1. Check collision against breakables (skip during Manzanotas match so players battle cleanly)
         let hitBreakable: BreakableObject | null = null;
-        for (let bi = 0; bi < world.breakables.length; bi++) {
-          const b = world.breakables[bi];
-          if (b.broken) continue;
-          const dist = Math.hypot(b.worldPos.x - nextX, b.worldPos.z - nextZ);
-          if (
-            dist <= b.radius + 0.45 &&
-            Math.abs(b.worldPos.y - nextY) <= 2.9
-          ) {
-            hitBreakable = b;
-            break;
+        if (!ap.isMatchThrow) {
+          for (let bi = 0; bi < world.breakables.length; bi++) {
+            const b = world.breakables[bi];
+            if (b.broken) continue;
+            const dist = Math.hypot(b.worldPos.x - nextX, b.worldPos.z - nextZ);
+            if (
+              dist <= b.radius + 0.45 &&
+              Math.abs(b.worldPos.y - nextY) <= 2.9
+            ) {
+              hitBreakable = b;
+              break;
+            }
           }
         }
         if (hitBreakable) {
@@ -3123,15 +3935,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           continue;
         }
 
-        // 2. Check collision against players (after brief 0.16s throw grace)
+        // 2. Check collision against players (after brief 0.14s throw grace)
         let hitPlayer = false;
-        if (ap.age > 0.16) {
+        if (ap.age > 0.14) {
           if (isLocalSplit && p2Rig) {
             const target = ap.ownerIsP1 ? player2 : player;
             const targetRig = ap.ownerIsP1 ? p2Rig : nubelle;
             if (
-              Math.hypot(target.x - nextX, target.z - nextZ) < 1.15 &&
-              Math.abs(target.y + 0.9 - nextY) < 1.35
+              Math.hypot(target.x - nextX, target.z - nextZ) < 1.25 &&
+              Math.abs(target.y + 0.9 - nextY) < 1.45
             ) {
               hitPlayer = true;
               if (target.sittingOn) {
@@ -3147,14 +3959,66 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
               );
-              showToast('🍎 ¡Manzanazo directo!');
+
+              if (ap.isMatchThrow && manzanotasRef.current.active) {
+                const mr = manzanotasRef.current;
+                if (ap.ownerIsP1) mr.p1Score += 1;
+                else mr.p2Score += 1;
+                retroAudio.playCoin(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+                const won =
+                  mr.p1Score >= mr.targetScore || mr.p2Score >= mr.targetScore;
+                if (won) {
+                  mr.active = false;
+                  const p1Won = mr.p1Score >= mr.targetScore;
+                  const wName = p1Won ? sessionConfig.p1Name : sessionConfig.p2Name;
+                  setManzanotasHud((prev) => ({
+                    ...prev,
+                    active: false,
+                    p1Score: mr.p1Score,
+                    p2Score: mr.p2Score,
+                  }));
+                  setManzanotasWinner({
+                    winnerName: wName,
+                    iWon: p1Won,
+                    p1Score: mr.p1Score,
+                    p2Score: mr.p2Score,
+                    opponentId: 'local-p2',
+                    opponentName: mr.opponentName,
+                    isLocal: true,
+                  });
+                  if (p1Won) {
+                    setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+                  }
+                  retroAudio.playSuccess(
+                    settingsRef.current.sfxEnabled,
+                    settingsRef.current.volume
+                  );
+                  showToast(`🏆 ¡${wName} ganó Lanzamiento de Manzanotas!`);
+                } else {
+                  setManzanotasHud((prev) => ({
+                    ...prev,
+                    p1Score: mr.p1Score,
+                    p2Score: mr.p2Score,
+                  }));
+                  showToast(
+                    `🍎 ¡Punto para ${
+                      ap.ownerIsP1 ? sessionConfig.p1Name : sessionConfig.p2Name
+                    }! (${mr.p1Score}-${mr.p2Score})`
+                  );
+                }
+              } else {
+                showToast('🍎 ¡Manzanazo directo!');
+              }
             }
           } else if (isOnline && !ap.isRemote) {
             remotePlayers.forEach((rp) => {
               if (hitPlayer) return;
               if (
-                Math.hypot(rp.renderX - nextX, rp.renderZ - nextZ) < 1.15 &&
-                Math.abs(rp.renderY + 0.9 - nextY) < 1.35
+                Math.hypot(rp.renderX - nextX, rp.renderZ - nextZ) < 1.25 &&
+                Math.abs(rp.renderY + 0.9 - nextY) < 1.45
               ) {
                 hitPlayer = true;
                 const spd = Math.max(1, Math.hypot(ap.vx, ap.vz));
@@ -3167,13 +4031,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   settingsRef.current.sfxEnabled,
                   settingsRef.current.volume
                 );
-                showToast(`🍎 ¡Le diste a ${rp.state.name}!`);
+                if (ap.isMatchThrow && manzanotasRef.current.active) {
+                  onlineClient?.sendManzanotasHit(rp.state.id);
+                } else {
+                  showToast(`🍎 ¡Le diste a ${rp.state.name}!`);
+                }
               }
             });
           } else if (isOnline && ap.isRemote) {
             if (
-              Math.hypot(player.x - nextX, player.z - nextZ) < 1.15 &&
-              Math.abs(player.y + 0.9 - nextY) < 1.35
+              Math.hypot(player.x - nextX, player.z - nextZ) < 1.25 &&
+              Math.abs(player.y + 0.9 - nextY) < 1.45
             ) {
               hitPlayer = true;
               if (player.sittingOn) {
@@ -3189,7 +4057,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
               );
-              showToast('🍎 ¡Te pegó una Manzana Gigante!');
+              if (!ap.isMatchThrow) {
+                showToast('🍎 ¡Te pegó una Manzana Gigante!');
+              }
             }
           }
         }
@@ -3471,8 +4341,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           setQuestHud((prev) => (prev.active ? { ...prev, active: false } : prev));
         }
 
-        // Detect nearby multiplayer player to talk & challenge to a Window Duel
-        if (!duelRef.current.active) {
+        if (manzanotasRef.current.active) {
+          const mr = manzanotasRef.current;
+          setManzanotasHud((prev) => ({
+            ...prev,
+            throwCd: Number(mr.p1ThrowCd.toFixed(1)),
+            slashCd: Number(mr.p1SlashCd.toFixed(1)),
+            dodgeCd: Number(mr.p1DodgeCd.toFixed(1)),
+            p2ThrowCd: Number(mr.p2ThrowCd.toFixed(1)),
+            p2SlashCd: Number(mr.p2SlashCd.toFixed(1)),
+            p2DodgeCd: Number(mr.p2DodgeCd.toFixed(1)),
+          }));
+        }
+
+        // Detect nearby multiplayer player to talk & challenge to a Window Duel or Manzanotas
+        if (!duelRef.current.active && !manzanotasRef.current.active) {
           if (isLocalSplit) {
             const d2 = Math.hypot(player2.x - player.x, player2.z - player.z);
             setNearbyDuelTarget((prev) => {
@@ -3576,6 +4459,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       appleBodyMat.dispose();
       appleStemMat.dispose();
       appleLeafMat.dispose();
+      rainbowTrailGeo.dispose();
+      rainbowTrailMats.forEach((m) => m.dispose());
+      slashArcGeo.dispose();
+      slashArcOuterGeo.dispose();
+      slashArcMat.dispose();
+      slashArcRimMat.dispose();
       world.dispose();
       nubelle.dispose();
       envTarget.dispose();
@@ -3790,6 +4679,29 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       setTalkModalTarget(null);
       showToast(`Reto de ventanas enviado a ${talkModalTarget.name}...`);
     }
+  };
+
+  const handleChallengeManzanotas = () => {
+    if (!talkModalTarget) return;
+    retroAudio.playClick(sfxEnabled, volume);
+    if (talkModalTarget.isLocal) {
+      manzanotasStartQueueRef.current = { opponentName: talkModalTarget.name };
+      setTalkModalTarget(null);
+    } else {
+      onlineClientRef.current?.sendManzanotasInvite(talkModalTarget.id);
+      setTalkModalTarget(null);
+      showToast(`🍎 Invitación de Manzanotas enviada a ${talkModalTarget.name}...`);
+    }
+  };
+
+  const handleStopManzanotas = () => {
+    retroAudio.playBack(sfxEnabled, volume);
+    manzanotasRef.current.active = false;
+    setManzanotasHud((prev) => ({ ...prev, active: false }));
+    if (sessionConfig.mode === 'online') {
+      onlineClientRef.current?.sendManzanotasStop();
+    }
+    showToast('Saliste de Lanzamiento de Manzanotas');
   };
 
   const isLocalSplit = sessionConfig.mode === 'local';
@@ -4076,6 +4988,23 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
+      {/* Active Lanzamiento de Manzanotas Scoreboard */}
+      {manzanotasHud.active && (
+        <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#fff2f8]/95 border-2 border-[#d94884] shadow-[3px_3px_0_rgba(217,108,152,0.45)] flex items-center gap-2 max-w-[94%]">
+          <p className="font-pixel text-[11px] text-[#8f2957] whitespace-nowrap">
+            🍎 {sessionConfig.p1Name}: {manzanotasHud.p1Score} vs {manzanotasHud.p2Score} :{manzanotasHud.opponentName} · Meta: {manzanotasHud.targetScore}
+          </p>
+          <button
+            type="button"
+            onClick={handleStopManzanotas}
+            aria-label="Terminar Manzanotas"
+            className="w-5 h-5 bg-[#ffe0ed] hover:bg-[#ffc7de] border border-[#d94884] text-[#8f2957] flex items-center justify-center"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
+
       {/* Incoming Online Duel Invite */}
       {incomingDuelInvite && !duelHud.active && (
         <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-[330px] bg-[#fff9fc] border-2 border-[#d94884] shadow-[4px_4px_0_rgba(217,108,152,0.45)] p-3 space-y-2">
@@ -4107,6 +5036,46 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   false
                 );
                 setIncomingDuelInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#ffe8f2] hover:bg-[#ffd6e8] border-2 border-[#e68cb0] font-pixel text-xs text-[#b84479]"
+            >
+              Rechazar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Incoming Online Lanzamiento de Manzanotas Invite */}
+      {incomingManzanotasInvite && !manzanotasHud.active && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-[340px] bg-[#fff9fc] border-2 border-[#3d8fd1] shadow-[4px_4px_0_rgba(40,100,160,0.4)] p-3 space-y-2">
+          <p className="font-pixel text-xs text-[#174875] text-center">
+            🍎 ¡{incomingManzanotasInvite.fromName} te reta a Lanzamiento de Manzanotas!
+          </p>
+          <p className="font-body text-[11px] text-[#2e4866] text-center">
+            Lanza manzanotas arcoíris (primero en 10 impactos gana). Activa ⚡ Slash y 💨 Salto Lateral.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendManzanotasResponse(
+                  incomingManzanotasInvite.fromId,
+                  true
+                );
+                setIncomingManzanotasInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+            >
+              Aceptar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendManzanotasResponse(
+                  incomingManzanotasInvite.fromId,
+                  false
+                );
+                setIncomingManzanotasInvite(null);
               }}
               className="flex-1 min-h-[38px] bg-[#ffe8f2] hover:bg-[#ffd6e8] border-2 border-[#e68cb0] font-pixel text-xs text-[#b84479]"
             >
@@ -4166,7 +5135,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               </div>
             )}
 
-            {nearbyDuelTarget && !duelHud.active && (
+            {nearbyDuelTarget && !duelHud.active && !manzanotasHud.active && (
               <button
                 type="button"
                 onClick={() => {
@@ -4197,31 +5166,99 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               </button>
             )}
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  punchQueuedRef.current = true;
-                }}
-                className="min-h-[52px] px-3.5 bg-[#ffb499] hover:bg-[#ffa07d] border-2 border-white shadow-[3px_3px_0_rgba(196,92,58,0.45)] font-pixel text-xs text-[#5e210e] flex items-center gap-1.5 active:scale-95 transition-transform"
-                aria-label="Golpear y romper"
-              >
-                <Hammer className="w-4 h-4" />
-                <span>Golpear</span>
-              </button>
+            {/* Exclusive Lanzamiento de Manzanotas Skills Row (ONLY active during this game) */}
+            {manzanotasHud.active ? (
+              <div className="flex flex-col items-end gap-1.5">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      dodgeQueueRef.current.push({ isP1: true });
+                    }}
+                    disabled={manzanotasHud.dodgeCd > 0}
+                    className={`min-h-[46px] px-3 border-2 border-white shadow-[3px_3px_0_rgba(40,100,160,0.4)] font-pixel text-[11px] active:scale-95 transition-transform ${
+                      manzanotasHud.dodgeCd > 0
+                        ? 'bg-[#d8e7f5] text-[#6d86a1]'
+                        : 'bg-[#7bd5ff] hover:bg-[#5ec8fa] text-[#093e5c]'
+                    }`}
+                    title="Salto Lateral (Tecla Q)"
+                  >
+                    💨 {manzanotasHud.dodgeCd > 0 ? `${manzanotasHud.dodgeCd}s` : 'Salto Lat.'}
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      slashQueueRef.current.push({ isP1: true });
+                    }}
+                    disabled={manzanotasHud.slashCd > 0}
+                    className={`min-h-[46px] px-3 border-2 border-white shadow-[3px_3px_0_rgba(140,40,120,0.4)] font-pixel text-[11px] active:scale-95 transition-transform ${
+                      manzanotasHud.slashCd > 0
+                        ? 'bg-[#f0dce9] text-[#9b7a90]'
+                        : 'bg-[#d69cff] hover:bg-[#c87eff] text-[#3f0e63]'
+                    }`}
+                    title="Slash para desviar manzanotas (Tecla F)"
+                  >
+                    ⚡ {manzanotasHud.slashCd > 0 ? `${manzanotasHud.slashCd}s` : 'Slash'}
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      manzanotasThrowQueueRef.current.push({ isP1: true });
+                    }}
+                    disabled={manzanotasHud.throwCd > 0}
+                    className={`min-h-[52px] px-3.5 border-2 border-white shadow-[3px_3px_0_rgba(196,42,72,0.45)] font-pixel text-xs active:scale-95 transition-transform ${
+                      manzanotasHud.throwCd > 0
+                        ? 'bg-[#f7d4dc] text-[#9c6371]'
+                        : 'bg-[#ff7f9e] hover:bg-[#ff6289] text-white'
+                    }`}
+                    title="Lanzar Manzanota Arcoíris (Tecla R)"
+                  >
+                    🍎 {manzanotasHud.throwCd > 0 ? `${manzanotasHud.throwCd}s` : 'Manzanota'}
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      jumpQueuedRef.current = true;
+                    }}
+                    className="min-h-[52px] min-w-[78px] px-4 bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-white shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm text-white active:scale-95 transition-transform"
+                  >
+                    {ridingSeesaw ? 'Impulso' : 'Saltar'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    punchQueuedRef.current = true;
+                  }}
+                  className="min-h-[52px] px-3.5 bg-[#ffb499] hover:bg-[#ffa07d] border-2 border-white shadow-[3px_3px_0_rgba(196,92,58,0.45)] font-pixel text-xs text-[#5e210e] flex items-center gap-1.5 active:scale-95 transition-transform"
+                  aria-label="Golpear y romper"
+                >
+                  <Hammer className="w-4 h-4" />
+                  <span>Golpear</span>
+                </button>
 
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  jumpQueuedRef.current = true;
-                }}
-                className="min-h-[52px] min-w-[78px] px-4 bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-white shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm text-white active:scale-95 transition-transform"
-              >
-                {ridingSeesaw ? 'Impulso' : 'Saltar'}
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    jumpQueuedRef.current = true;
+                  }}
+                  className="min-h-[52px] min-w-[78px] px-4 bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-white shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm text-white active:scale-95 transition-transform"
+                >
+                  {ridingSeesaw ? 'Impulso' : 'Saltar'}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       ) : (
@@ -4264,7 +5301,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   </button>
                 </div>
               )}
-              {nearbyDuelTarget && !duelHud.active && (
+              {nearbyDuelTarget && !duelHud.active && !manzanotasHud.active && (
                 <button
                   type="button"
                   onClick={() => {
@@ -4273,7 +5310,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   }}
                   className="min-h-[32px] px-2 bg-[#dff2ff] border-2 border-[#3d8fd1] font-pixel text-[9px] text-[#174875] whitespace-nowrap"
                 >
-                  💬 Hablar / Duelo
+                  💬 Hablar / Juegos
                 </button>
               )}
               {(nearbyInteractive || isSitting) && (
@@ -4291,28 +5328,80 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     : nearbyInteractive?.actionLabel}
                 </button>
               )}
-              <div className="flex gap-1">
-                <button
-                  type="button"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    punchQueuedRef.current = true;
-                  }}
-                  className="min-h-[38px] px-2 bg-[#ffb499] border-2 border-white font-pixel text-[10px] text-[#5e210e]"
-                >
-                  <Hammer className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    jumpQueuedRef.current = true;
-                  }}
-                  className="min-h-[38px] px-2.5 bg-[#f6b3ce] border-2 border-white font-pixel text-[10px] text-white"
-                >
-                  {ridingSeesaw ? 'Impulso' : 'Saltar'}
-                </button>
-              </div>
+              {manzanotasHud.active ? (
+                <div className="flex flex-col gap-1">
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        dodgeQueueRef.current.push({ isP1: true });
+                      }}
+                      disabled={manzanotasHud.dodgeCd > 0}
+                      className="min-h-[34px] px-2 bg-[#7bd5ff] border-2 border-white font-pixel text-[10px] text-[#093e5c]"
+                    >
+                      💨 {manzanotasHud.dodgeCd > 0 ? `${manzanotasHud.dodgeCd}s` : 'Lat'}
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        slashQueueRef.current.push({ isP1: true });
+                      }}
+                      disabled={manzanotasHud.slashCd > 0}
+                      className="min-h-[34px] px-2 bg-[#d69cff] border-2 border-white font-pixel text-[10px] text-[#3f0e63]"
+                    >
+                      ⚡ {manzanotasHud.slashCd > 0 ? `${manzanotasHud.slashCd}s` : 'Slash'}
+                    </button>
+                  </div>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        manzanotasThrowQueueRef.current.push({ isP1: true });
+                      }}
+                      disabled={manzanotasHud.throwCd > 0}
+                      className="min-h-[38px] px-2 bg-[#ff7f9e] border-2 border-white font-pixel text-[10px] text-white"
+                    >
+                      🍎
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        jumpQueuedRef.current = true;
+                      }}
+                      className="min-h-[38px] px-2.5 bg-[#f6b3ce] border-2 border-white font-pixel text-[10px] text-white"
+                    >
+                      {ridingSeesaw ? 'Impulso' : 'Saltar'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      punchQueuedRef.current = true;
+                    }}
+                    className="min-h-[38px] px-2 bg-[#ffb499] border-2 border-white font-pixel text-[10px] text-[#5e210e]"
+                  >
+                    <Hammer className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      jumpQueuedRef.current = true;
+                    }}
+                    className="min-h-[38px] px-2.5 bg-[#f6b3ce] border-2 border-white font-pixel text-[10px] text-white"
+                  >
+                    {ridingSeesaw ? 'Impulso' : 'Saltar'}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -4352,28 +5441,80 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     : nearbyInteractiveP2?.actionLabel}
                 </button>
               )}
-              <div className="flex gap-1">
-                <button
-                  type="button"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    punch2QueuedRef.current = true;
-                  }}
-                  className="min-h-[38px] px-2 bg-[#ffb499] border-2 border-white font-pixel text-[10px] text-[#5e210e]"
-                >
-                  <Hammer className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    jump2QueuedRef.current = true;
-                  }}
-                  className="min-h-[38px] px-2.5 bg-[#66c78d] border-2 border-white font-pixel text-[10px] text-white"
-                >
-                  {ridingSeesawP2 ? 'Impulso' : 'Saltar'}
-                </button>
-              </div>
+              {manzanotasHud.active ? (
+                <div className="flex flex-col items-end gap-1">
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        dodgeQueueRef.current.push({ isP1: false });
+                      }}
+                      disabled={manzanotasHud.p2DodgeCd > 0}
+                      className="min-h-[34px] px-2 bg-[#7bd5ff] border-2 border-white font-pixel text-[10px] text-[#093e5c]"
+                    >
+                      💨 {manzanotasHud.p2DodgeCd > 0 ? `${manzanotasHud.p2DodgeCd}s` : 'Lat'}
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        slashQueueRef.current.push({ isP1: false });
+                      }}
+                      disabled={manzanotasHud.p2SlashCd > 0}
+                      className="min-h-[34px] px-2 bg-[#d69cff] border-2 border-white font-pixel text-[10px] text-[#3f0e63]"
+                    >
+                      ⚡ {manzanotasHud.p2SlashCd > 0 ? `${manzanotasHud.p2SlashCd}s` : 'Slash'}
+                    </button>
+                  </div>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        manzanotasThrowQueueRef.current.push({ isP1: false });
+                      }}
+                      disabled={manzanotasHud.p2ThrowCd > 0}
+                      className="min-h-[38px] px-2 bg-[#ff7f9e] border-2 border-white font-pixel text-[10px] text-white"
+                    >
+                      🍎
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        jump2QueuedRef.current = true;
+                      }}
+                      className="min-h-[38px] px-2.5 bg-[#66c78d] border-2 border-white font-pixel text-[10px] text-white"
+                    >
+                      {ridingSeesawP2 ? 'Impulso' : 'Saltar'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      punch2QueuedRef.current = true;
+                    }}
+                    className="min-h-[38px] px-2 bg-[#ffb499] border-2 border-white font-pixel text-[10px] text-[#5e210e]"
+                  >
+                    <Hammer className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      jump2QueuedRef.current = true;
+                    }}
+                    className="min-h-[38px] px-2.5 bg-[#66c78d] border-2 border-white font-pixel text-[10px] text-white"
+                  >
+                    {ridingSeesawP2 ? 'Impulso' : 'Saltar'}
+                  </button>
+                </div>
+              )}
             </div>
 
             <div
@@ -4801,6 +5942,71 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 <span className="block font-body text-[10px] font-semibold text-[#7a4f0a] mt-0.5">
                   ¡Sin que te vean los Prefectos! Premio: 🍎 Manzana Gigante
                 </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleChallengeManzanotas}
+                className="w-full min-h-[48px] px-3 py-2 bg-[#ffdcf0] hover:bg-[#ffc6e6] border-2 border-[#d94884] font-pixel text-xs text-[#8f2957] leading-snug"
+              >
+                🍎 Lanzamiento de Manzanotas (10 pts)
+                <span className="block font-body text-[10px] font-semibold text-[#943962] mt-0.5">
+                  Estela arcoíris + Slash + Salto Lateral. ¡Primero en 10 golpes gana!
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Lanzamiento de Manzanotas Winner Modal */}
+      {manzanotasWinner && (
+        <div
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Resultado de Manzanotas"
+        >
+          <div className="w-full max-w-[330px] bg-[#fff9fc] border-[3px] border-[#d94884] shadow-[6px_6px_0_rgba(217,108,152,0.45)] p-4 space-y-3 text-center">
+            <h3 className="font-pixel text-sm text-[#a83b6d]">
+              🏆 ¡{manzanotasWinner.winnerName} ganó!
+            </h3>
+            <p className="font-pixel text-base text-[#2d1a38]">
+              {sessionConfig.p1Name} {manzanotasWinner.p1Score} - {manzanotasWinner.p2Score} {manzanotasWinner.opponentName}
+            </p>
+            {manzanotasWinner.iWon && (
+              <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
+                +25 monedas corazón de premio
+              </p>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playClick(sfxEnabled, volume);
+                  if (manzanotasWinner.isLocal) {
+                    manzanotasStartQueueRef.current = {
+                      opponentName: manzanotasWinner.opponentName,
+                    };
+                  } else if (manzanotasWinner.opponentId) {
+                    onlineClientRef.current?.sendManzanotasInvite(
+                      manzanotasWinner.opponentId
+                    );
+                    showToast(
+                      `🍎 Revancha enviada a ${manzanotasWinner.opponentName}`
+                    );
+                  }
+                  setManzanotasWinner(null);
+                }}
+                className="flex-1 min-h-[40px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+              >
+                Revancha
+              </button>
+              <button
+                type="button"
+                onClick={() => setManzanotasWinner(null)}
+                className="flex-1 min-h-[40px] bg-[#ffe8f2] hover:bg-[#ffd6e8] border-2 border-[#e68cb0] font-pixel text-xs text-[#b84479]"
+              >
+                Cerrar
               </button>
             </div>
           </div>

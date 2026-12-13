@@ -1,9 +1,11 @@
 import type { CharacterId } from '../three/buildBlackDogModel';
 
 export type MultiplayerMode = 'solo' | 'local' | 'online';
+export type MultiplayerGameId = 'free' | 'window_duel' | 'manzanotas';
 
 export interface GameSessionConfig {
   mode: MultiplayerMode;
+  gameMode?: MultiplayerGameId;
   p1Name: string;
   p1Character: CharacterId;
   p2Name: string;
@@ -15,6 +17,7 @@ export interface GameSessionConfig {
 
 export const DEFAULT_GAME_SESSION: GameSessionConfig = {
   mode: 'solo',
+  gameMode: 'free',
   p1Name: 'Nubelle',
   p1Character: 'nubelle',
   p2Name: 'Perrito',
@@ -117,7 +120,36 @@ export interface OnlineClientCallbacks {
     vx: number;
     vy: number;
     vz: number;
+    rainbow: boolean;
+    isMatchThrow: boolean;
   }) => void;
+  onManzanotasInvite?: (payload: { fromId: string; fromName: string }) => void;
+  onManzanotasStart?: (payload: {
+    challengerId: string;
+    challengerName: string;
+    opponentId: string;
+    opponentName: string;
+    targetScore: number;
+    scores: Record<string, number>;
+  }) => void;
+  onManzanotasDeclined?: (payload: { fromId: string; fromName: string }) => void;
+  onManzanotasScore?: (payload: {
+    scorerId: string;
+    scorerName: string;
+    victimId: string;
+    scores: Record<string, number>;
+  }) => void;
+  onManzanotasWin?: (payload: {
+    winnerId: string;
+    winnerName: string;
+    scores: Record<string, number>;
+  }) => void;
+  onManzanotasAction?: (payload: {
+    fromId: string;
+    kind: 'slash' | 'dodge';
+    yaw: number;
+  }) => void;
+  onManzanotasEnded?: (payload: { byName: string }) => void;
 }
 
 export class OnlineRoomClient {
@@ -268,6 +300,50 @@ export class OnlineRoomClient {
             vx: Number(msg.vx || 0),
             vy: Number(msg.vy || 5),
             vz: Number(msg.vz || 0),
+            rainbow: Boolean(msg.rainbow),
+            isMatchThrow: Boolean(msg.isMatchThrow),
+          });
+        } else if (type === 'manzanotas:invite' && msg.fromId) {
+          this.callbacks.onManzanotasInvite?.({
+            fromId: String(msg.fromId),
+            fromName: String(msg.fromName || 'Jugador'),
+          });
+        } else if (type === 'manzanotas:start') {
+          this.callbacks.onManzanotasStart?.({
+            challengerId: String(msg.challengerId || ''),
+            challengerName: String(msg.challengerName || 'Jugador'),
+            opponentId: String(msg.opponentId || ''),
+            opponentName: String(msg.opponentName || 'Jugador'),
+            targetScore: Number(msg.targetScore || 10),
+            scores: (msg.scores as Record<string, number>) || {},
+          });
+        } else if (type === 'manzanotas:declined' && msg.fromId) {
+          this.callbacks.onManzanotasDeclined?.({
+            fromId: String(msg.fromId),
+            fromName: String(msg.fromName || 'Jugador'),
+          });
+        } else if (type === 'manzanotas:score') {
+          this.callbacks.onManzanotasScore?.({
+            scorerId: String(msg.scorerId || ''),
+            scorerName: String(msg.scorerName || 'Jugador'),
+            victimId: String(msg.victimId || ''),
+            scores: (msg.scores as Record<string, number>) || {},
+          });
+        } else if (type === 'manzanotas:win') {
+          this.callbacks.onManzanotasWin?.({
+            winnerId: String(msg.winnerId || ''),
+            winnerName: String(msg.winnerName || 'Jugador'),
+            scores: (msg.scores as Record<string, number>) || {},
+          });
+        } else if (type === 'manzanotas:action' && msg.fromId) {
+          this.callbacks.onManzanotasAction?.({
+            fromId: String(msg.fromId),
+            kind: msg.kind === 'dodge' ? 'dodge' : 'slash',
+            yaw: Number(msg.yaw || 0),
+          });
+        } else if (type === 'manzanotas:ended') {
+          this.callbacks.onManzanotasEnded?.({
+            byName: String(msg.byName || 'Jugador'),
           });
         }
       };
@@ -341,9 +417,31 @@ export class OnlineRoomClient {
     z: number,
     vx: number,
     vy: number,
-    vz: number
+    vz: number,
+    rainbow = false,
+    isMatchThrow = false
   ) {
-    this.send({ type: 'apple:throw', x, y, z, vx, vy, vz });
+    this.send({ type: 'apple:throw', x, y, z, vx, vy, vz, rainbow, isMatchThrow });
+  }
+
+  public sendManzanotasInvite(targetId: string) {
+    this.send({ type: 'manzanotas:invite', targetId });
+  }
+
+  public sendManzanotasResponse(targetId: string, accepted: boolean) {
+    this.send({ type: 'manzanotas:response', targetId, accepted });
+  }
+
+  public sendManzanotasHit(victimId: string) {
+    this.send({ type: 'manzanotas:hit', victimId });
+  }
+
+  public sendManzanotasAction(kind: 'slash' | 'dodge', yaw: number) {
+    this.send({ type: 'manzanotas:action', kind, yaw });
+  }
+
+  public sendManzanotasStop() {
+    this.send({ type: 'manzanotas:stop' });
   }
 
   public close() {

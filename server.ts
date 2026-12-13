@@ -27,6 +27,13 @@ interface PlayerState {
   equipped: Record<string, boolean>;
 }
 
+interface ManzanotasMatchState {
+  active: boolean;
+  targetScore: number;
+  scores: Record<string, number>;
+  names: Record<string, string>;
+}
+
 interface RoomState {
   code: string;
   createdAt: number;
@@ -34,6 +41,7 @@ interface RoomState {
   doors: Record<string, boolean>;
   broken: Record<string, boolean>;
   chalkboards: Record<string, number>;
+  manzanotas: ManzanotasMatchState | null;
 }
 
 const rooms = new Map<string, RoomState>();
@@ -77,6 +85,7 @@ function getOrCreateRoom(code: string): RoomState {
       doors: {},
       broken: {},
       chalkboards: {},
+      manzanotas: null,
     };
     rooms.set(code, room);
   }
@@ -340,6 +349,8 @@ async function startServer() {
         const vx = typeof msg.vx === 'number' && Number.isFinite(msg.vx) ? msg.vx : 0;
         const vy = typeof msg.vy === 'number' && Number.isFinite(msg.vy) ? msg.vy : 6;
         const vz = typeof msg.vz === 'number' && Number.isFinite(msg.vz) ? msg.vz : 0;
+        const rainbow = Boolean(msg.rainbow);
+        const isMatchThrow = Boolean(msg.isMatchThrow);
         broadcastRoom(
           currentRoom,
           {
@@ -352,9 +363,109 @@ async function startServer() {
             vx,
             vy,
             vz,
+            rainbow,
+            isMatchThrow,
           },
           clientId
         );
+      } else if (type === 'manzanotas:invite') {
+        const targetId = String(msg.targetId || '').slice(0, 80);
+        const targetEntry = currentRoom.players.get(targetId);
+        if (targetEntry && targetEntry.ws.readyState === WebSocket.OPEN) {
+          targetEntry.ws.send(
+            JSON.stringify({
+              type: 'manzanotas:invite',
+              fromId: clientId,
+              fromName: entry.state.name,
+            })
+          );
+        }
+      } else if (type === 'manzanotas:response') {
+        const targetId = String(msg.targetId || '').slice(0, 80);
+        const accepted = Boolean(msg.accepted);
+        const targetEntry = currentRoom.players.get(targetId);
+        if (accepted && targetEntry) {
+          const scores: Record<string, number> = {
+            [targetId]: 0,
+            [clientId]: 0,
+          };
+          const names: Record<string, string> = {
+            [targetId]: targetEntry.state.name,
+            [clientId]: entry.state.name,
+          };
+          currentRoom.manzanotas = {
+            active: true,
+            targetScore: 10,
+            scores,
+            names,
+          };
+          const startPayload = {
+            type: 'manzanotas:start',
+            challengerId: targetId,
+            challengerName: targetEntry.state.name,
+            opponentId: clientId,
+            opponentName: entry.state.name,
+            targetScore: 10,
+            scores,
+          };
+          if (targetEntry.ws.readyState === WebSocket.OPEN) {
+            targetEntry.ws.send(JSON.stringify(startPayload));
+          }
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify(startPayload));
+          }
+        } else if (targetEntry && targetEntry.ws.readyState === WebSocket.OPEN) {
+          targetEntry.ws.send(
+            JSON.stringify({
+              type: 'manzanotas:declined',
+              fromId: clientId,
+              fromName: entry.state.name,
+            })
+          );
+        }
+      } else if (type === 'manzanotas:hit') {
+        const victimId = String(msg.victimId || '').slice(0, 80);
+        const match = currentRoom.manzanotas;
+        if (!match || !match.active || victimId === clientId) return;
+        match.scores[clientId] = (match.scores[clientId] || 0) + 1;
+        const nextScore = match.scores[clientId];
+        broadcastRoom(currentRoom, {
+          type: 'manzanotas:score',
+          scorerId: clientId,
+          scorerName: entry.state.name,
+          victimId,
+          scores: match.scores,
+        });
+        if (nextScore >= match.targetScore) {
+          match.active = false;
+          broadcastRoom(currentRoom, {
+            type: 'manzanotas:win',
+            winnerId: clientId,
+            winnerName: entry.state.name,
+            scores: match.scores,
+          });
+        }
+      } else if (type === 'manzanotas:action') {
+        const kind = msg.kind === 'dodge' ? 'dodge' : 'slash';
+        const yaw = typeof msg.yaw === 'number' && Number.isFinite(msg.yaw) ? msg.yaw : entry.state.yaw;
+        broadcastRoom(
+          currentRoom,
+          {
+            type: 'manzanotas:action',
+            fromId: clientId,
+            kind,
+            yaw,
+          },
+          clientId
+        );
+      } else if (type === 'manzanotas:stop') {
+        if (currentRoom.manzanotas?.active) {
+          currentRoom.manzanotas.active = false;
+          broadcastRoom(currentRoom, {
+            type: 'manzanotas:ended',
+            byName: entry.state.name,
+          });
+        }
       } else if (type === 'chat:send') {
         const text = String(msg.text || '')
           .replace(/[<>]/g, '')

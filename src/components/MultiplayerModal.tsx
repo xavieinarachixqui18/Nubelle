@@ -8,6 +8,7 @@ import {
   GameSessionConfig,
   getApiBaseUrl,
   getDefaultWsUrl,
+  MultiplayerGameId,
   MultiplayerMode,
 } from '../utils/multiplayerClient';
 import { retroAudio, triggerAndroidHaptic } from '../utils/retroAudio';
@@ -109,6 +110,9 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   onClose,
 }) => {
   const [mode, setMode] = useState<MultiplayerMode>(initialConfig.mode);
+  const [gameMode, setGameMode] = useState<MultiplayerGameId>(
+    initialConfig.gameMode || 'free'
+  );
   const [p1Name, setP1Name] = useState(initialConfig.p1Name || 'Nubelle');
   const [p1Character, setP1Character] = useState<CharacterId>(
     initialConfig.p1Character || 'nubelle'
@@ -130,6 +134,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setMode(initialConfig.mode);
+    setGameMode(initialConfig.gameMode || 'free');
     setP1Name(initialConfig.p1Name || 'Nubelle');
     setP1Character(initialConfig.p1Character || 'nubelle');
     setP2Name(initialConfig.p2Name || 'Perrito');
@@ -175,6 +180,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
     triggerAndroidHaptic(hapticsEnabled, 20);
     onConfirm({
       mode,
+      gameMode: mode === 'solo' ? 'free' : gameMode,
       p1Name: p1Name.trim() || (p1Character === 'perrito' ? 'Perrito' : 'Nubelle'),
       p1Character,
       p2Name: p2Name.trim() || (p2Character === 'perrito' ? 'Perrito' : 'Nubelle'),
@@ -333,6 +339,55 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
               <p className="font-body text-[11px] text-[#1e6139] leading-snug">
                 Pantalla dividida: J1 usa WASD + Espacio + F/E · J2 usa Flechas + Enter + K/L (o controles táctiles a cada lado).
               </p>
+            </div>
+          )}
+
+          {/* Multiplayer Games List (Local 2J & Online) */}
+          {mode !== 'solo' && (
+            <div className="p-2.5 bg-[#fffdf2] border-2 border-[#e6c465] space-y-2">
+              <span className="block font-pixel text-[11px] text-[#7a5408]">
+                🎮 Lista de Juegos Multijugador:
+              </span>
+              <div className="space-y-1.5">
+                {[
+                  {
+                    id: 'free' as MultiplayerGameId,
+                    title: '🏫 Exploración Libre',
+                    desc: 'Recorran la escuela, tomen clases y reten hablando.',
+                  },
+                  {
+                    id: 'window_duel' as MultiplayerGameId,
+                    title: '🪟 Duelo de Ventanas (45s)',
+                    desc: 'Rompe más ventanas sin que te vean los Prefectos.',
+                  },
+                  {
+                    id: 'manzanotas' as MultiplayerGameId,
+                    title: '🍎 Lanzamiento de Manzanotas (10 pts)',
+                    desc: 'Estela arcoíris al lanzar + Slash y Salto Lateral exclusivos. ¡Primero a 10 impactos!',
+                  },
+                ].map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => {
+                      tapFeedback();
+                      setGameMode(g.id);
+                    }}
+                    className={`w-full p-2 border-2 text-left transition-all ${
+                      gameMode === g.id
+                        ? 'bg-[#ffe678] border-[#c48312] shadow-[2px_2px_0_#c48312]'
+                        : 'bg-white border-[#ebd899] hover:bg-[#fff9db]'
+                    }`}
+                  >
+                    <p className="font-pixel text-[11px] text-[#5e3a04]">
+                      {g.title}
+                    </p>
+                    <p className="font-body text-[10px] text-[#755823] leading-snug mt-0.5">
+                      {g.desc}
+                    </p>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
