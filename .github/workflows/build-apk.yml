@@ -27,7 +27,7 @@ jobs:
 
       - name: Instalar dependencias y compilar web
         run: |
-          npm install
+          npm install --legacy-peer-deps
           npm run build
 
       - name: Generar proyecto Android y sincronizar
@@ -37,12 +37,14 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Compilar APK Debug
+      - name: Aceptar licencias y compilar APK Debug
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          mkdir -p "$ANDROID_HOME/licenses"
+          printf "24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$ANDROID_HOME/licenses/android-sdk-license"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
 
       - name: Subir APK descargable
         uses: actions/upload-artifact@v4
