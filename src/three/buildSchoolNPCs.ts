@@ -386,11 +386,11 @@ export function buildSchoolNPCs(deps: BuildNPCsDeps): SchoolNPCSystem {
     if (!profile) return;
     const board = interactives.find((i) => i.id === `${room.id}-board`);
     const boardYaw = board ? board.mesh.rotation.y : 0;
-    // Stand 1.35m in front of the chalkboard along its facing normal (+local Z)
+    // Stand 1.75m in front of the chalkboard along its facing normal (+local Z)
     const dirX = Math.sin(boardYaw);
     const dirZ = Math.cos(boardYaw);
-    const tx = (board ? board.worldPos.x : room.cx) + dirX * 1.35;
-    const tz = (board ? board.worldPos.z : room.cz) + dirZ * 1.35;
+    const tx = (board ? board.worldPos.x : room.cx) + dirX * 1.75;
+    const tz = (board ? board.worldPos.z : room.cz) + dirZ * 1.75;
 
     const rig = createChibiRig(
       `npc-teacher-${room.id}`,
@@ -486,10 +486,10 @@ export function buildSchoolNPCs(deps: BuildNPCsDeps): SchoolNPCSystem {
       outfit: 0,
       hair: 2,
       pts: [
-        new THREE.Vector3(-8.4, 0, -16.8),
-        new THREE.Vector3(-8.4, 0, 18.8),
-        new THREE.Vector3(-16.8, 0, 18.8),
-        new THREE.Vector3(-16.8, 0, 2.1),
+        new THREE.Vector3(-16.8, 0, -33.6),
+        new THREE.Vector3(-16.8, 0, 37.6),
+        new THREE.Vector3(-33.6, 0, 37.6),
+        new THREE.Vector3(-33.6, 0, 4.2),
       ],
     },
     {
@@ -497,10 +497,10 @@ export function buildSchoolNPCs(deps: BuildNPCsDeps): SchoolNPCSystem {
       outfit: 2,
       hair: 0,
       pts: [
-        new THREE.Vector3(-25.2, 0, 2.1),
-        new THREE.Vector3(-5.6, 0, 2.1),
-        new THREE.Vector3(-5.6, 0, 18.8),
-        new THREE.Vector3(-16.8, 0, 18.8),
+        new THREE.Vector3(-50.4, 0, 4.2),
+        new THREE.Vector3(-11.2, 0, 4.2),
+        new THREE.Vector3(-11.2, 0, 37.6),
+        new THREE.Vector3(-33.6, 0, 37.6),
       ],
     },
     {
@@ -508,10 +508,10 @@ export function buildSchoolNPCs(deps: BuildNPCsDeps): SchoolNPCSystem {
       outfit: 4,
       hair: 3,
       pts: [
-        new THREE.Vector3(16.8, 0, 18.8),
-        new THREE.Vector3(-2.8, 0, 18.8),
-        new THREE.Vector3(-2.8, 0, 2.1),
-        new THREE.Vector3(16.8, 0, 2.1),
+        new THREE.Vector3(33.6, 0, 37.6),
+        new THREE.Vector3(-5.6, 0, 37.6),
+        new THREE.Vector3(-5.6, 0, 4.2),
+        new THREE.Vector3(33.6, 0, 4.2),
       ],
     },
     {
@@ -519,10 +519,10 @@ export function buildSchoolNPCs(deps: BuildNPCsDeps): SchoolNPCSystem {
       outfit: 1,
       hair: 1,
       pts: [
-        new THREE.Vector3(-42.5, 0, 21.8),
-        new THREE.Vector3(-42.5, 0, 35.0),
-        new THREE.Vector3(-36.7, 0, 35.0),
-        new THREE.Vector3(-33.5, 0, 34.5),
+        new THREE.Vector3(-84.0, 0, 44.0),
+        new THREE.Vector3(-84.0, 0, 69.0),
+        new THREE.Vector3(-74.0, 0, 69.0),
+        new THREE.Vector3(-67.0, 0, 68.0),
       ],
     },
     {
@@ -530,10 +530,10 @@ export function buildSchoolNPCs(deps: BuildNPCsDeps): SchoolNPCSystem {
       outfit: 5,
       hair: 2,
       pts: [
-        new THREE.Vector3(-27.0, 0, 22.0),
-        new THREE.Vector3(-27.0, 0, 34.0),
-        new THREE.Vector3(-33.0, 0, 34.0),
-        new THREE.Vector3(-33.0, 0, 22.0),
+        new THREE.Vector3(-55.5, 0, 44.5),
+        new THREE.Vector3(-55.5, 0, 68.0),
+        new THREE.Vector3(-66.0, 0, 68.0),
+        new THREE.Vector3(-66.0, 0, 44.5),
       ],
     },
   ];
@@ -664,7 +664,7 @@ export function buildSchoolNPCs(deps: BuildNPCsDeps): SchoolNPCSystem {
             npc.wpIndex = (npc.wpIndex + 1) % npc.waypoints.length;
             npc.pauseTimer = 1.4;
           } else {
-            const speed = 2.1;
+            const speed = 3.2;
             npc.root.position.x += (dx / dist) * speed * dt;
             npc.root.position.z += (dz / dist) * speed * dt;
             const yaw = Math.atan2(dx, dz);

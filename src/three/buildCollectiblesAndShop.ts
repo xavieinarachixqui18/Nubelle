@@ -33,7 +33,7 @@ export interface CollectiblesAndShopRuntime {
   update: (dt: number, elapsed: number) => void;
 }
 
-export const SHOP_POSITION = { x: -24.5, z: -0.2 };
+export const SHOP_POSITION = { x: -49.0, z: -0.4 };
 
 function createRainbowHeartCoinTexture(maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -174,48 +174,48 @@ interface CoinSpot {
 
 const COIN_SPOTS: CoinSpot[] = [
   // Campus walkways & central plaza
-  { id: 'coin-plaza-1', label: 'Patio Central', x: -13.5, y: 0.78, z: 2.1 },
-  { id: 'coin-plaza-2', label: 'Pasillo Norte', x: -8.4, y: 0.78, z: -15.2 },
-  { id: 'coin-plaza-3', label: 'Pasillo Sur', x: -8.4, y: 0.78, z: 18.8 },
-  { id: 'coin-booth-nw', label: 'Caseta de Entrada', x: -32.2, y: 0.85, z: -24.5 },
+  { id: 'coin-plaza-1', label: 'Patio Central', x: -26.0, y: 0.78, z: 4.2 },
+  { id: 'coin-plaza-2', label: 'Pasillo Norte', x: -16.8, y: 0.78, z: -31.0 },
+  { id: 'coin-plaza-3', label: 'Pasillo Sur', x: -16.8, y: 0.78, z: 37.6 },
+  { id: 'coin-booth-nw', label: 'Caseta de Entrada', x: -64.4, y: 0.85, z: -50.0 },
 
   // Classrooms, Library & Restrooms
-  { id: 'coin-arte', label: 'Salón de Arte', x: -7.0, y: 0.85, z: -25.9 },
-  { id: 'coin-musica', label: 'Salón de Música', x: 14.7, y: 0.85, z: -25.9 },
-  { id: 'coin-1a', label: 'Salón 1-A', x: -31.0, y: 0.85, z: -9.1 },
-  { id: 'coin-2b', label: 'Salón 2-B', x: -23.8, y: 0.85, z: 11.9 },
-  { id: 'coin-academia', label: 'Academia Arcoíris', x: 4.9, y: 0.85, z: 2.1 },
-  { id: 'coin-ciencias', label: 'Salón de Ciencias', x: 30.1, y: 0.85, z: 2.1 },
-  { id: 'coin-biblio', label: 'Biblioteca Arcoíris', x: -6.3, y: 0.85, z: 27.3 },
-  { id: 'coin-banos', label: 'Baños', x: 18.9, y: 0.85, z: 27.3 },
+  { id: 'coin-arte', label: 'Salón de Arte', x: -14.0, y: 0.85, z: -51.8 },
+  { id: 'coin-musica', label: 'Salón de Música', x: 29.4, y: 0.85, z: -51.8 },
+  { id: 'coin-1a', label: 'Salón 1-A', x: -58.0, y: 0.85, z: -18.2 },
+  { id: 'coin-2b', label: 'Salón 2-B', x: -47.6, y: 0.85, z: 23.8 },
+  { id: 'coin-academia', label: 'Academia Arcoíris', x: 9.8, y: 0.85, z: 4.2 },
+  { id: 'coin-ciencias', label: 'Salón de Ciencias', x: 60.2, y: 0.85, z: 4.2 },
+  { id: 'coin-biblio', label: 'Biblioteca Arcoíris', x: -12.6, y: 0.85, z: 54.6 },
+  { id: 'coin-banos', label: 'Baños', x: 37.8, y: 0.85, z: 54.6 },
 
-  // Parquesito Arcoíris
-  { id: 'coin-park-bridge', label: 'Puente Arcoíris', x: -36.7, y: 1.38, z: 29.7, floorY: 0.62 },
-  { id: 'coin-park-tunnel', label: 'Casita Túnel', x: -36.7, y: 0.88, z: 24.5 },
-  { id: 'coin-park-seesaw', label: 'Subibajas', x: -28.0, y: 0.82, z: 27.9 },
-  { id: 'coin-park-slide', label: 'Resbaladilla', x: -23.9, y: 0.82, z: 30.2 },
-  { id: 'coin-park-climb', label: 'Pasamanos', x: -23.9, y: 0.82, z: 34.4 },
+  // Parquesito Arcoíris (cx = -65, cz = 57)
+  { id: 'coin-park-bridge', label: 'Puente Arcoíris', x: -74.0, y: 1.56, z: 60.0, floorY: 0.82 },
+  { id: 'coin-park-tunnel', label: 'Casita Túnel', x: -74.0, y: 0.88, z: 51.6 },
+  { id: 'coin-park-seesaw', label: 'Subibajas', x: -57.5, y: 0.82, z: 56.0 },
+  { id: 'coin-park-slide', label: 'Resbaladilla', x: -50.0, y: 0.82, z: 59.0 },
+  { id: 'coin-park-climb', label: 'Pasamanos', x: -50.0, y: 0.82, z: 69.0 },
 
-  // Surrounding Rainbow-Cloud City Houses (porches & interiors!)
-  { id: 'coin-house-n1', label: 'Casa Norte 1', x: -45, y: 0.85, z: -61.8 },
-  { id: 'coin-house-n2', label: 'Casa Norte 2', x: -15, y: 0.85, z: -68.5 },
-  { id: 'coin-house-n3', label: 'Casa Norte 3', x: 15, y: 0.85, z: -61.8 },
-  { id: 'coin-house-n4', label: 'Casa Norte 4', x: 45, y: 0.85, z: -68.5 },
-  { id: 'coin-house-s1', label: 'Casa Sur 1', x: -45, y: 0.85, z: 61.8 },
-  { id: 'coin-house-s2', label: 'Casa Sur 2', x: -15, y: 0.85, z: 68.5 },
-  { id: 'coin-house-s3', label: 'Casa Sur 3', x: 15, y: 0.85, z: 61.8 },
-  { id: 'coin-house-s4', label: 'Casa Sur 4', x: 45, y: 0.85, z: 68.5 },
-  { id: 'coin-house-w1', label: 'Casa Oeste 1', x: -72.8, y: 0.85, z: -30 },
-  { id: 'coin-house-w2', label: 'Casa Oeste 2', x: -79.5, y: 0.85, z: 0 },
-  { id: 'coin-house-w3', label: 'Casa Oeste 3', x: -72.8, y: 0.85, z: 30 },
-  { id: 'coin-house-e1', label: 'Casa Este 1', x: 72.8, y: 0.85, z: -30 },
-  { id: 'coin-house-e2', label: 'Casa Este 2', x: 79.5, y: 0.85, z: 0 },
-  { id: 'coin-house-e3', label: 'Casa Este 3', x: 72.8, y: 0.85, z: 30 },
+  // Surrounding Rainbow-Cloud City Houses (2x porches & interiors!)
+  { id: 'coin-house-n1', label: 'Casa Norte 1', x: -90, y: 0.85, z: -123.5 },
+  { id: 'coin-house-n2', label: 'Casa Norte 2', x: -30, y: 0.85, z: -136.0 },
+  { id: 'coin-house-n3', label: 'Casa Norte 3', x: 30, y: 0.85, z: -123.5 },
+  { id: 'coin-house-n4', label: 'Casa Norte 4', x: 90, y: 0.85, z: -136.0 },
+  { id: 'coin-house-s1', label: 'Casa Sur 1', x: -90, y: 0.85, z: 123.5 },
+  { id: 'coin-house-s2', label: 'Casa Sur 2', x: -30, y: 0.85, z: 136.0 },
+  { id: 'coin-house-s3', label: 'Casa Sur 3', x: 30, y: 0.85, z: 123.5 },
+  { id: 'coin-house-s4', label: 'Casa Sur 4', x: 90, y: 0.85, z: 136.0 },
+  { id: 'coin-house-w1', label: 'Casa Oeste 1', x: -145.5, y: 0.85, z: -60 },
+  { id: 'coin-house-w2', label: 'Casa Oeste 2', x: -158.0, y: 0.85, z: 0 },
+  { id: 'coin-house-w3', label: 'Casa Oeste 3', x: -145.5, y: 0.85, z: 60 },
+  { id: 'coin-house-e1', label: 'Casa Este 1', x: 145.5, y: 0.85, z: -60 },
+  { id: 'coin-house-e2', label: 'Casa Este 2', x: 158.0, y: 0.85, z: 0 },
+  { id: 'coin-house-e3', label: 'Casa Este 3', x: 145.5, y: 0.85, z: 60 },
 
   // Extra Courtyard Bonus Coins
-  { id: 'coin-east-courtyard', label: 'Jardín Este', x: 44.5, y: 0.78, z: -18.0 },
-  { id: 'coin-south-courtyard', label: 'Jardín Sur', x: 44.5, y: 0.78, z: 22.0 },
-  { id: 'coin-west-gate', label: 'Entrada Vía Láctea', x: -46.5, y: 0.78, z: 2.1 },
+  { id: 'coin-east-courtyard', label: 'Jardín Este', x: 88.0, y: 0.78, z: -36.0 },
+  { id: 'coin-south-courtyard', label: 'Jardín Sur', x: 88.0, y: 0.78, z: 44.0 },
+  { id: 'coin-west-gate', label: 'Entrada Vía Láctea', x: -93.0, y: 0.78, z: 4.2 },
 ];
 
 export function buildCollectiblesAndShop(
@@ -333,62 +333,62 @@ export function buildCollectiblesAndShop(
     new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.4 })
   );
 
-  // Base platform
+  // Base platform (enlarged grand shop kiosk ~7.2m x 4.0m x 5.2m tall)
   const deck = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(4.2, 0.14, 2.4)),
+    trackGeo(new THREE.BoxGeometry(7.2, 0.2, 4.0)),
     boothCreamMat
   );
-  deck.position.y = 0.07;
+  deck.position.y = 0.1;
   deck.receiveShadow = true;
   addDarkEdges(deck);
   shopG.add(deck);
 
-  // Front wooden & pink pastel counter
+  // Front wooden & pink pastel counter (comfortable counter height 1.18m for Nubelle)
   const counterBase = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(3.8, 1.02, 0.72)),
+    trackGeo(new THREE.BoxGeometry(6.6, 1.06, 0.96)),
     boothPinkMat
   );
-  counterBase.position.set(0, 0.58, 0.62);
+  counterBase.position.set(0, 0.62, 1.05);
   counterBase.castShadow = true;
   addDarkEdges(counterBase);
   const counterTop = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(4.0, 0.12, 0.92)),
+    trackGeo(new THREE.BoxGeometry(6.9, 0.14, 1.24)),
     woodMat
   );
-  counterTop.position.set(0, 1.12, 0.62);
+  counterTop.position.set(0, 1.2, 1.05);
   counterTop.castShadow = true;
   addDarkEdges(counterTop);
   shopG.add(counterBase, counterTop);
 
-  // Back wall & corner support posts
+  // Tall back wall & corner support posts
   const backWall = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(3.8, 2.4, 0.22)),
+    trackGeo(new THREE.BoxGeometry(6.6, 4.4, 0.3)),
     boothCreamMat
   );
-  backWall.position.set(0, 1.25, -0.92);
+  backWall.position.set(0, 2.3, -1.65);
   backWall.castShadow = true;
   addDarkEdges(backWall);
   shopG.add(backWall);
 
-  const postGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 2.55, 10));
+  const postGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 4.65, 10));
   [
-    [-1.85, 0.85],
-    [1.85, 0.85],
-    [-1.85, -0.88],
-    [1.85, -0.88],
+    [-3.15, 1.5],
+    [3.15, 1.5],
+    [-3.15, -1.6],
+    [3.15, -1.6],
   ].forEach(([px, pz]) => {
     const post = new THREE.Mesh(postGeo, boothPinkMat);
-    post.position.set(px, 1.35, pz);
+    post.position.set(px, 2.45, pz);
     addDarkEdges(post);
     shopG.add(post);
   });
 
   // Sloped rainbow striped awning roof
   const awning = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(4.5, 0.18, 2.85)),
+    trackGeo(new THREE.BoxGeometry(7.8, 0.28, 4.8)),
     awningMat
   );
-  awning.position.set(0, 2.66, 0.06);
+  awning.position.set(0, 4.82, 0.1);
   awning.rotation.x = 0.14;
   awning.castShadow = true;
   addDarkEdges(awning);
@@ -396,27 +396,27 @@ export function buildCollectiblesAndShop(
 
   // Front signboard above awning
   const signBoard = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(3.7, 0.98, 0.14)),
+    trackGeo(new THREE.BoxGeometry(6.4, 1.65, 0.2)),
     bannerMat
   );
-  signBoard.position.set(0, 3.22, 0.82);
+  signBoard.position.set(0, 5.75, 1.4);
   addDarkEdges(signBoard);
   shopG.add(signBoard);
 
   // Display heart coin + mini star on counter top
   const displayHeart = new THREE.Mesh(heartGeo, coinMat);
-  displayHeart.scale.setScalar(0.65);
-  displayHeart.position.set(-1.15, 1.52, 0.65);
+  displayHeart.scale.setScalar(0.8);
+  displayHeart.position.set(-2.1, 1.72, 1.05);
   const displayGem = new THREE.Mesh(
-    trackGeo(new THREE.OctahedronGeometry(0.18, 0)),
+    trackGeo(new THREE.OctahedronGeometry(0.24, 0)),
     coinGoldMat
   );
-  displayGem.position.set(1.15, 1.38, 0.65);
+  displayGem.position.set(2.1, 1.55, 1.05);
   shopG.add(displayHeart, displayGem);
 
   // Shopkeeper NPC: Vendedora Mochi standing behind the counter!
   const mochiG = new THREE.Group();
-  mochiG.position.set(0, 0.14, -0.15);
+  mochiG.position.set(0, 0.2, -0.25);
   const mochiSkinMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xfff2f6, roughness: 0.5 })
   );
@@ -463,10 +463,10 @@ export function buildCollectiblesAndShop(
   group.add(shopG);
 
   colliders.push({
-    minX: sx - 2.0,
-    maxX: sx + 2.0,
-    minZ: sz - 1.05,
-    maxZ: sz + 1.0,
+    minX: sx - 3.4,
+    maxX: sx + 3.4,
+    minZ: sz - 1.85,
+    maxZ: sz + 1.65,
   });
 
   registerInteractive(
@@ -476,8 +476,8 @@ export function buildCollectiblesAndShop(
       label: 'Tiendita Arcoíris',
       actionLabel: 'Comerciar en Tiendita',
       mesh: shopG,
-      worldPos: new THREE.Vector3(sx, 1.2, sz + 1.1),
-      radius: 3.5,
+      worldPos: new THREE.Vector3(sx, 1.3, sz + 1.9),
+      radius: 4.5,
     },
     shopG
   );

@@ -4,7 +4,9 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   ArrowLeft,
   Check,
+  Hammer,
   Map as MapIcon,
+  RotateCcw,
   ShoppingBag,
   Sparkles,
   User,
@@ -17,6 +19,8 @@ import {
 } from '../three/buildNubelleModel';
 import { SHOP_POSITION } from '../three/buildCollectiblesAndShop';
 import {
+  BreakableMaterialKind,
+  BreakableObject,
   buildSchoolWorld,
   drawChalkboardSlide,
   FadeOccluder,
@@ -158,9 +162,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
-  const [playerMapPos, setPlayerMapPos] = useState({ x: -9.5, z: 2.1 });
+  const [playerMapPos, setPlayerMapPos] = useState({ x: -19.0, z: 4.2 });
   const [isSitting, setIsSitting] = useState(false);
   const [ridingSeesaw, setRidingSeesaw] = useState(false);
+  const [brokenCount, setBrokenCount] = useState(0);
   const [economy, setEconomy] = useState<EconomyState>(() => loadEconomyState());
   const [totalMapCoins, setTotalMapCoins] = useState(34);
 
@@ -168,6 +173,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const keysRef = useRef<Record<string, boolean>>({});
   const joyVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const jumpQueuedRef = useRef(false);
+  const punchQueuedRef = useRef(false);
+  const repairAllRef = useRef(false);
   const interactRequestedRef = useRef<string | null>(null);
   const teleportQueueRef = useRef<{ x: number; z: number } | null>(null);
   const respawnCoinsRef = useRef(false);
@@ -214,12 +221,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const isSoftwareGl = detectSoftwareWebGL();
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xdff2ff);
-    scene.fog = new THREE.FogExp2(0xdff2ff, 0.0042);
+    scene.fog = new THREE.FogExp2(0xdff2ff, 0.0022);
 
     const w = mountEl.clientWidth || 390;
     const h = mountEl.clientHeight || 740;
 
-    const camera = new THREE.PerspectiveCamera(48, w / h, 0.15, 220);
+    const camera = new THREE.PerspectiveCamera(48, w / h, 0.15, 420);
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
       powerPreference: 'high-performance',
@@ -248,16 +255,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     scene.add(hemi);
 
     const sun = new THREE.DirectionalLight(0xfff6e3, 1.35);
-    sun.position.set(24, 38, 22);
+    sun.position.set(42, 76, 36);
     sun.castShadow = !isSoftwareGl;
     sun.shadow.mapSize.set(1024, 1024);
-    const d = 58;
+    const d = 120;
     sun.shadow.camera.left = -d;
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
     sun.shadow.camera.bottom = -d;
     sun.shadow.camera.near = 2;
-    sun.shadow.camera.far = 135;
+    sun.shadow.camera.far = 260;
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.02;
     scene.add(sun);
@@ -266,10 +273,82 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const world: SchoolWorld = buildSchoolWorld(maxAniso);
     scene.add(world.group);
 
-    // Spawn playable Nubelle in the enlarged central plaza
+    // Pre-allocated pooled shatter shard particles (zero per-frame allocations)
+    const shardGeo = new THREE.BoxGeometry(0.24, 0.16, 0.09);
+    const shardMats: Record<BreakableMaterialKind, THREE.MeshStandardMaterial> = {
+      door: new THREE.MeshStandardMaterial({ color: 0xffb8d9, roughness: 0.48 }),
+      window: new THREE.MeshStandardMaterial({
+        color: 0xc2f0ff,
+        transparent: true,
+        opacity: 0.78,
+        roughness: 0.12,
+      }),
+      wood: new THREE.MeshStandardMaterial({ color: 0xd9a26c, roughness: 0.6 }),
+      plant: new THREE.MeshStandardMaterial({ color: 0x77d67b, roughness: 0.65 }),
+    };
+    interface ShardParticle {
+      mesh: THREE.Mesh;
+      active: boolean;
+      vx: number;
+      vy: number;
+      vz: number;
+      rx: number;
+      ry: number;
+      life: number;
+    }
+    const shardPool: ShardParticle[] = [];
+    for (let i = 0; i < 42; i++) {
+      const m = new THREE.Mesh(shardGeo, shardMats.wood);
+      m.visible = false;
+      scene.add(m);
+      shardPool.push({
+        mesh: m,
+        active: false,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        rx: 0,
+        ry: 0,
+        life: 0,
+      });
+    }
+    const spawnShards = (
+      x: number,
+      y: number,
+      z: number,
+      kind: BreakableMaterialKind,
+      count: number
+    ) => {
+      let spawned = 0;
+      for (let i = 0; i < shardPool.length && spawned < count; i++) {
+        const p = shardPool[i];
+        if (p.active) continue;
+        p.active = true;
+        p.life = 0.75 + Math.random() * 0.35;
+        p.mesh.material = shardMats[kind];
+        p.mesh.position.set(
+          x + (Math.random() - 0.5) * 0.9,
+          y + (Math.random() - 0.5) * 0.7,
+          z + (Math.random() - 0.5) * 0.9
+        );
+        p.mesh.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+        p.mesh.scale.setScalar(0.8 + Math.random() * 0.7);
+        p.mesh.visible = true;
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 2.4 + Math.random() * 4.2;
+        p.vx = Math.cos(ang) * spd;
+        p.vz = Math.sin(ang) * spd;
+        p.vy = 2.8 + Math.random() * 4.4;
+        p.rx = (Math.random() - 0.5) * 14;
+        p.ry = (Math.random() - 0.5) * 14;
+        spawned++;
+      }
+    };
+
+    // Spawn playable Nubelle in the 2x enlarged central plaza
     const nubelle: NubelleRig = buildNubelleModel(maxAniso);
     nubelle.root.scale.setScalar(0.84);
-    nubelle.root.position.set(-9.5, 0, 2.1);
+    nubelle.root.position.set(-19.0, 0, 4.2);
     nubelle.root.rotation.y = Math.PI / 2;
     nubelle.setAccessories({
       starWand: Boolean(economyRef.current.equipped.starWand),
@@ -298,12 +377,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
     // Player physics & camera state
     const player = {
-      x: -9.5,
+      x: -19.0,
       y: 0,
-      z: 2.1,
+      z: 4.2,
       vy: 0,
       yaw: Math.PI / 2,
       grounded: true,
+      punchTimer: 0,
       sittingOn: null as InteractiveObject | null,
       seesawBoostPhase: 0,
       slideAnim: null as {
@@ -320,7 +400,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const camState = {
       yaw: -Math.PI * 0.52,
       pitch: 0.38,
-      distance: 6.4,
+      distance: 7.8,
       dragging: false,
       lastX: 0,
       lastY: 0,
@@ -330,6 +410,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     };
 
     const openDoorsSet = new Set<number>();
+    const brokenCollidersSet = new Set<number>();
 
     const triggerInteraction = (item: InteractiveObject) => {
       const { sfxEnabled: sfx, hapticsEnabled: hap, volume: vol } =
@@ -502,7 +583,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         if (hits.length > 0) {
           const hitId = hits[0].object.userData.interactiveId as string | undefined;
           const item = world.interactives.find((i) => i.id === hitId);
-          if (item) {
+          if (item && !item.broken) {
             const dist = Math.hypot(
               item.worldPos.x - player.x,
               item.worldPos.z - player.z
@@ -520,8 +601,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       e.preventDefault();
       camState.distance = THREE.MathUtils.clamp(
         camState.distance + e.deltaY * 0.006,
-        3.0,
-        12.5
+        3.5,
+        18.0
       );
     };
 
@@ -538,6 +619,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }
       if (e.code === 'KeyE') {
         interactRequestedRef.current = 'NEAREST';
+      }
+      if (e.code === 'KeyF') {
+        punchQueuedRef.current = true;
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -559,9 +643,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     // Collision check helper (circle vs AABB) + Walkable bridge elevation lookup
     const collidesAt = (nx: number, nz: number): boolean => {
       const r = 0.42;
-      if (nx < -90 || nx > 90 || nz < -79 || nz > 79) return true;
+      if (nx < -185 || nx > 185 || nz < -165 || nz > 165) return true;
       for (let i = 0; i < world.colliders.length; i++) {
-        if (openDoorsSet.has(i)) continue;
+        if (openDoorsSet.has(i) || brokenCollidersSet.has(i)) continue;
         const c = world.colliders[i];
         if (
           nx + r > c.minX &&
@@ -630,6 +714,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
+      // Handle Repair All Breakables request
+      if (repairAllRef.current) {
+        repairAllRef.current = false;
+        brokenCollidersSet.clear();
+        openDoorsSet.clear();
+        world.repairAllBreakables();
+        setBrokenCount(0);
+      }
+
       // Handle Teleport from Mini-Map
       if (teleportQueueRef.current) {
         player.sittingOn = null;
@@ -679,7 +772,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const worldMoveX = rightX * normX - forwardX * normZ;
         const worldMoveZ = rightZ * normX - forwardZ * normZ;
 
-        const baseSpeed = economyRef.current.equipped.speedBoost ? 9.8 : 7.2;
+        const baseSpeed = economyRef.current.equipped.speedBoost ? 14.5 : 10.5;
         const speed = baseSpeed * Math.min(1, mag);
         const stepX = worldMoveX * speed * delta;
         const stepZ = worldMoveZ * speed * delta;
@@ -696,6 +789,100 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         player.yaw += diff * Math.min(1, delta * 12);
+      }
+
+      // 1a. Punch & Break Action (Golpear y Romper)
+      if (punchQueuedRef.current) {
+        punchQueuedRef.current = false;
+        if (!player.slideAnim && player.punchTimer <= 0.05) {
+          player.punchTimer = 0.28;
+          const { sfxEnabled: sfx, hapticsEnabled: hap, volume: vol } =
+            settingsRef.current;
+          retroAudio.playPunch(sfx, vol);
+          triggerAndroidHaptic(hap, 14);
+
+          const fwdX = Math.sin(player.yaw);
+          const fwdZ = Math.cos(player.yaw);
+          let bestBreakable: BreakableObject | null = null;
+          let bestScore = Infinity;
+
+          for (let i = 0; i < world.breakables.length; i++) {
+            const b = world.breakables[i];
+            if (b.broken) continue;
+            const dx = b.worldPos.x - player.x;
+            const dz = b.worldPos.z - player.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist > b.radius) continue;
+            if (Math.abs(b.worldPos.y - (player.y + 1.1)) > 3.2) continue;
+            const dot = dist > 0.05 ? (dx * fwdX + dz * fwdZ) / dist : 1;
+            const score = dist - dot * 0.9;
+            if (score < bestScore) {
+              bestScore = score;
+              bestBreakable = b;
+            }
+          }
+
+          if (bestBreakable) {
+            bestBreakable.hp -= 1;
+            bestBreakable.shakeTimer = 0.28;
+            const destroyed = bestBreakable.hp <= 0;
+            spawnShards(
+              bestBreakable.worldPos.x,
+              Math.max(0.9, bestBreakable.worldPos.y),
+              bestBreakable.worldPos.z,
+              bestBreakable.kind,
+              destroyed ? 14 : 6
+            );
+
+            if (destroyed) {
+              bestBreakable.broken = true;
+              for (let m = 0; m < bestBreakable.meshes.length; m++) {
+                bestBreakable.meshes[m].visible = false;
+              }
+              if (bestBreakable.colliderIndices) {
+                for (let c = 0; c < bestBreakable.colliderIndices.length; c++) {
+                  brokenCollidersSet.add(bestBreakable.colliderIndices[c]);
+                }
+              }
+              if (bestBreakable.linkedInteractiveId) {
+                const linked = world.interactives.find(
+                  (it) => it.id === bestBreakable!.linkedInteractiveId
+                );
+                if (linked) {
+                  linked.broken = true;
+                }
+              }
+              if (bestBreakable.kind === 'window') {
+                retroAudio.playGlassBreak(sfx, vol);
+              } else {
+                retroAudio.playWoodBreak(sfx, vol);
+              }
+              triggerAndroidHaptic(hap, 28);
+              setBrokenCount((prev) => prev + 1);
+
+              const msg =
+                bestBreakable.kind === 'window'
+                  ? '¡Ventana rota!'
+                  : bestBreakable.kind === 'door'
+                    ? '¡Puerta rota!'
+                    : bestBreakable.kind === 'plant'
+                      ? '¡Maceta rota!'
+                      : '¡Mesa rota!';
+              showToast(msg);
+            } else {
+              if (bestBreakable.kind === 'window') {
+                retroAudio.playGlassBreak(sfx, vol);
+              } else {
+                retroAudio.playHitWood(sfx, vol);
+              }
+              triggerAndroidHaptic(hap, 18);
+              showToast(`¡Golpe a ${bestBreakable.label}! (1 más para romper)`);
+            }
+          }
+        }
+      }
+      if (player.punchTimer > 0) {
+        player.punchTimer = Math.max(0, player.punchTimer - delta);
       }
 
       // 1b. Multi-Stage Castle Slide Animation (Climb Stairs -> Sit at Top -> Slide Down -> Land Hop)
@@ -979,6 +1166,26 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         nubelle.bodyGroup.position.y = Math.sin(t * 2.2) * 0.02;
       }
 
+      if (player.punchTimer > 0) {
+        const punchSwing = Math.sin((1 - player.punchTimer / 0.28) * Math.PI);
+        nubelle.rightArmGroup.rotation.x = -1.78 * punchSwing;
+        nubelle.floatingHandGroup.position.z = 0.34 + punchSwing * 0.56;
+        nubelle.bodyGroup.rotation.y = -0.36 * punchSwing;
+      } else {
+        nubelle.floatingHandGroup.position.z = THREE.MathUtils.damp(
+          nubelle.floatingHandGroup.position.z,
+          0.34,
+          14,
+          delta
+        );
+        nubelle.bodyGroup.rotation.y = THREE.MathUtils.damp(
+          nubelle.bodyGroup.rotation.y,
+          0,
+          14,
+          delta
+        );
+      }
+
       // 4. Update Interactive Objects (Doors, Windows, Running Water, Flushing Toilets)
       let closest: InteractiveObject | null = null;
       let closestDist = Infinity;
@@ -986,7 +1193,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       for (let i = 0; i < world.interactives.length; i++) {
         const item = world.interactives[i];
 
-        if ((item.kind === 'door' || item.kind === 'window') && item.pivot) {
+        if ((item.kind === 'door' || item.kind === 'window') && item.pivot && !item.broken) {
           const targetAngle = item.isOpen
             ? item.openAngle ?? 0
             : item.closedAngle ?? 0;
@@ -1017,6 +1224,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }
         }
 
+        if (item.broken) continue;
         const dist = Math.hypot(
           item.worldPos.x - player.x,
           item.worldPos.z - player.z
@@ -1039,11 +1247,35 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
-      // 4b. Update Teachers, Students, Park Seesaws & Rainbow Heart Coins
+      // 4b. Update Teachers, Students, Park Seesaws, Rainbow Heart Coins & Break Shards
       world.updateNPCs(delta, t);
       const activeSeesawId =
         player.sittingOn?.kind === 'seesaw' ? player.sittingOn.id : null;
       world.updateDynamicProps(delta, t, activeSeesawId, player.seesawBoostPhase);
+
+      for (let i = 0; i < shardPool.length; i++) {
+        const p = shardPool[i];
+        if (!p.active) continue;
+        p.life -= delta;
+        if (p.life <= 0) {
+          p.active = false;
+          p.mesh.visible = false;
+          continue;
+        }
+        p.vy -= 18 * delta;
+        p.mesh.position.x += p.vx * delta;
+        p.mesh.position.y += p.vy * delta;
+        p.mesh.position.z += p.vz * delta;
+        if (p.mesh.position.y < 0.08) {
+          p.mesh.position.y = 0.08;
+          p.vy = Math.abs(p.vy) * 0.35;
+          p.vx *= 0.72;
+          p.vz *= 0.72;
+        }
+        p.mesh.rotation.x += p.rx * delta;
+        p.mesh.rotation.y += p.ry * delta;
+        p.mesh.scale.setScalar(Math.max(0.05, Math.min(1, p.life * 1.4)));
+      }
 
       // 4c. Auto-Collect Rainbow Heart Coins on Proximity
       for (let i = 0; i < world.coins.length; i++) {
@@ -1264,6 +1496,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('resize', onResize);
       nubelleRigRef.current = null;
+      shardGeo.dispose();
+      Object.values(shardMats).forEach((m) => m.dispose());
       world.dispose();
       nubelle.dispose();
       envTarget.dispose();
@@ -1481,7 +1715,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           />
         </div>
 
-        {/* Right Action Buttons: Interact + Jump */}
+        {/* Right Action Buttons: Interact + Golpear + Jump */}
         <div className="pointer-events-auto flex flex-col items-end gap-2.5">
           {(nearbyInteractive || isSitting) && (
             <button
@@ -1501,16 +1735,31 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              jumpQueuedRef.current = true;
-            }}
-            className="min-h-[52px] min-w-[78px] px-4 bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-white shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm text-white active:scale-95 transition-transform"
-          >
-            {ridingSeesaw ? 'Impulso' : 'Saltar'}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                punchQueuedRef.current = true;
+              }}
+              className="min-h-[52px] px-3.5 bg-[#ffb499] hover:bg-[#ffa07d] border-2 border-white shadow-[3px_3px_0_rgba(196,92,58,0.45)] font-pixel text-xs text-[#5e210e] flex items-center gap-1.5 active:scale-95 transition-transform"
+              aria-label="Golpear y romper"
+            >
+              <Hammer className="w-4 h-4" />
+              <span>Golpear</span>
+            </button>
+
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                jumpQueuedRef.current = true;
+              }}
+              className="min-h-[52px] min-w-[78px] px-4 bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-white shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm text-white active:scale-95 transition-transform"
+            >
+              {ridingSeesaw ? 'Impulso' : 'Saltar'}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1554,12 +1803,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 Diamante
               </span>
 
-              {/* Clickable Buildings mapped to enlarged campus X: -54..54, Z: -42..42 */}
+              {/* Clickable Buildings mapped to 2x campus X: -108..108, Z: -84..84 */}
               {SCHOOL_BUILDINGS.map((b) => {
-                const leftPct = ((b.cx - b.width / 2 + 54) / 108) * 100;
-                const topPct = ((b.cz - b.depth / 2 + 42) / 84) * 100;
-                const wPct = (b.width / 108) * 100;
-                const hPct = (b.depth / 84) * 100;
+                const leftPct = ((b.cx - b.width / 2 + 108) / 216) * 100;
+                const topPct = ((b.cz - b.depth / 2 + 84) / 168) * 100;
+                const wPct = (b.width / 216) * 100;
+                const hPct = (b.depth / 168) * 100;
                 return (
                   <button
                     key={b.id}
@@ -1568,15 +1817,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                       const doorOffset = b.doorOffset ?? 0;
                       const tx =
                         b.doorSide === 'east'
-                          ? b.cx + b.width / 2 + 2.6
+                          ? b.cx + b.width / 2 + 4.0
                           : b.doorSide === 'west'
-                            ? b.cx - b.width / 2 - 2.6
+                            ? b.cx - b.width / 2 - 4.0
                             : b.cx + doorOffset;
                       const tz =
                         b.doorSide === 'south'
-                          ? b.cz + b.depth / 2 + 2.6
+                          ? b.cz + b.depth / 2 + 4.0
                           : b.doorSide === 'north'
-                            ? b.cz - b.depth / 2 - 2.6
+                            ? b.cz - b.depth / 2 - 4.0
                             : b.cz + doorOffset;
                       teleportQueueRef.current = { x: tx, z: tz };
                       setMapOpen(false);
@@ -1599,15 +1848,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  teleportQueueRef.current = { x: -36.7, z: 34.5 };
+                  teleportQueueRef.current = { x: -74.0, z: 68.5 };
                   setMapOpen(false);
                   showToast('¡Llegaste al Parquesito Arcoíris!');
                 }}
                 style={{
-                  left: `${((PARK_ZONE.cx - PARK_ZONE.width / 2 + 54) / 108) * 100}%`,
-                  top: `${((PARK_ZONE.cz - PARK_ZONE.depth / 2 + 42) / 84) * 100}%`,
-                  width: `${(PARK_ZONE.width / 108) * 100}%`,
-                  height: `${(PARK_ZONE.depth / 84) * 100}%`,
+                  left: `${((PARK_ZONE.cx - PARK_ZONE.width / 2 + 108) / 216) * 100}%`,
+                  top: `${((PARK_ZONE.cz - PARK_ZONE.depth / 2 + 84) / 168) * 100}%`,
+                  width: `${(PARK_ZONE.width / 216) * 100}%`,
+                  height: `${(PARK_ZONE.depth / 168) * 100}%`,
                 }}
                 className="absolute bg-[#2d5a4c] hover:bg-[#3f7a67] border border-[#8ce8b5] text-[9px] text-[#eafff2] font-body leading-tight flex items-center justify-center p-0.5 text-center transition-colors"
               >
@@ -1618,15 +1867,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  teleportQueueRef.current = { x: SHOP_POSITION.x, z: SHOP_POSITION.z + 2.4 };
+                  teleportQueueRef.current = { x: SHOP_POSITION.x, z: SHOP_POSITION.z + 3.6 };
                   setMapOpen(false);
                   showToast('¡Llegaste a la Tiendita Arcoíris!');
                 }}
                 style={{
-                  left: `${((SHOP_POSITION.x - 3 + 54) / 108) * 100}%`,
-                  top: `${((SHOP_POSITION.z - 2 + 42) / 84) * 100}%`,
-                  width: `${(6 / 108) * 100}%`,
-                  height: `${(4.5 / 84) * 100}%`,
+                  left: `${((SHOP_POSITION.x - 5 + 108) / 216) * 100}%`,
+                  top: `${((SHOP_POSITION.z - 3.5 + 84) / 168) * 100}%`,
+                  width: `${(10 / 216) * 100}%`,
+                  height: `${(7.5 / 168) * 100}%`,
                 }}
                 className="absolute bg-[#a8427c] hover:bg-[#c45192] border border-[#ffd0e8] text-[8px] text-white font-body leading-tight flex items-center justify-center p-0.5 text-center transition-colors"
               >
@@ -1636,12 +1885,29 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               {/* Nubelle's live position indicator on the map */}
               <div
                 style={{
-                  left: `${Math.max(2, Math.min(98, ((playerMapPos.x + 54) / 108) * 100))}%`,
-                  top: `${Math.max(2, Math.min(98, ((playerMapPos.z + 42) / 84) * 100))}%`,
+                  left: `${Math.max(2, Math.min(98, ((playerMapPos.x + 108) / 216) * 100))}%`,
+                  top: `${Math.max(2, Math.min(98, ((playerMapPos.z + 84) / 168) * 100))}%`,
                 }}
                 className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-[#ff7db8] border-2 border-white shadow"
               />
             </div>
+
+            {brokenCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playStart(sfxEnabled, volume);
+                  triggerAndroidHaptic(hapticsEnabled, 18);
+                  repairAllRef.current = true;
+                  setMapOpen(false);
+                  showToast('¡Todas las puertas y ventanas reparadas!');
+                }}
+                className="w-full min-h-[42px] px-3 bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28] flex items-center justify-center gap-2 active:scale-95 transition-transform"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>Reparar ({brokenCount} rotos)</span>
+              </button>
+            )}
           </div>
         </div>
       )}

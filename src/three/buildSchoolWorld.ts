@@ -29,6 +29,24 @@ export type InteractiveKind =
   | 'slide'
   | 'shop';
 
+export type BreakableMaterialKind = 'door' | 'window' | 'wood' | 'plant';
+
+export interface BreakableObject {
+  id: string;
+  kind: BreakableMaterialKind;
+  label: string;
+  worldPos: THREE.Vector3;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  broken: boolean;
+  shakeTimer: number;
+  meshes: THREE.Object3D[];
+  shakeTarget?: THREE.Object3D;
+  colliderIndices?: number[];
+  linkedInteractiveId?: string;
+}
+
 export interface InteractiveObject {
   id: string;
   kind: InteractiveKind;
@@ -37,6 +55,7 @@ export interface InteractiveObject {
   mesh: THREE.Object3D;
   worldPos: THREE.Vector3;
   radius: number;
+  broken?: boolean;
   // Kind-specific state & references
   isOpen?: boolean;
   pivot?: THREE.Group;
@@ -108,8 +127,10 @@ export interface SchoolWorld {
   elevatedSurfaces: ElevatedSurface[];
   buildings: BuildingRuntime[];
   interactives: InteractiveObject[];
+  breakables: BreakableObject[];
   clickableMeshes: THREE.Object3D[];
   coins: RainbowCoin[];
+  repairAllBreakables: () => void;
   updateNPCs: (dt: number, elapsed: number) => void;
   updateDynamicProps: (
     dt: number,
@@ -224,6 +245,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   const elevatedSurfaces: ElevatedSurface[] = [];
   const buildings: BuildingRuntime[] = [];
   const interactives: InteractiveObject[] = [];
+  const breakables: BreakableObject[] = [];
   const clickableMeshes: THREE.Object3D[] = [];
 
   const geometries: THREE.BufferGeometry[] = [];
@@ -251,6 +273,10 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       }
     });
     interactives.push(item);
+  };
+
+  const registerBreakable = (item: BreakableObject) => {
+    breakables.push(item);
   };
 
   // Shared PBR Materials & Dark Cartoon Edge Materials
@@ -386,7 +412,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   // 1. CONTINUOUS GROUND, SURROUNDING MAP STREETS & COURTYARD
   // =========================================================================
   const outerGround = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(360, 360)),
+    trackGeo(new THREE.PlaneGeometry(720, 720)),
     grassMat
   );
   outerGround.rotation.x = -Math.PI / 2;
@@ -394,37 +420,37 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   outerGround.receiveShadow = true;
   group.add(outerGround);
 
-  // Asphalt perimeter roads matching enlarged map (Av. del Sol, Vía Láctea, Diamante)
+  // Asphalt perimeter roads matching 2x enlarged map (Av. del Sol, Vía Láctea, Diamante)
   const northRoad = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(210, 13)),
+    trackGeo(new THREE.PlaneGeometry(420, 26)),
     asphaltMat
   );
   northRoad.rotation.x = -Math.PI / 2;
-  northRoad.position.set(0, -0.02, -49.5);
+  northRoad.position.set(0, -0.02, -99);
   northRoad.receiveShadow = true;
   group.add(northRoad);
 
   const southRoad = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(210, 13)),
+    trackGeo(new THREE.PlaneGeometry(420, 26)),
     asphaltMat
   );
   southRoad.rotation.x = -Math.PI / 2;
-  southRoad.position.set(0, -0.02, 49.5);
+  southRoad.position.set(0, -0.02, 99);
   southRoad.receiveShadow = true;
   group.add(southRoad);
 
   const westRoad = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(13, 210)),
+    trackGeo(new THREE.PlaneGeometry(26, 420)),
     asphaltMat
   );
   westRoad.rotation.x = -Math.PI / 2;
-  westRoad.position.set(-60.5, -0.02, 0);
+  westRoad.position.set(-121, -0.02, 0);
   westRoad.receiveShadow = true;
   group.add(westRoad);
 
   // Sidewalks around school block
   const sidewalk = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(108, 86)),
+    trackGeo(new THREE.PlaneGeometry(216, 172)),
     sidewalkMat
   );
   sidewalk.rotation.x = -Math.PI / 2;
@@ -451,73 +477,73 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
 
   // Pastel walkways connecting wings, park & gates with crisp dark borders
   const walkwayNS = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(9.6, 74)),
+    trackGeo(new THREE.PlaneGeometry(19.2, 148)),
     walkwayMat
   );
   walkwayNS.rotation.x = -Math.PI / 2;
-  walkwayNS.position.set(-8.4, 0.008, 0);
+  walkwayNS.position.set(-16.8, 0.008, 0);
   walkwayNS.receiveShadow = true;
   addDarkEdges(walkwayNS);
   group.add(walkwayNS);
 
   const walkwayEW = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(92, 7.6)),
+    trackGeo(new THREE.PlaneGeometry(184, 15.2)),
     walkwayMat
   );
   walkwayEW.rotation.x = -Math.PI / 2;
-  walkwayEW.position.set(0, 0.008, 2.1);
+  walkwayEW.position.set(0, 0.008, 4.2);
   walkwayEW.receiveShadow = true;
   addDarkEdges(walkwayEW);
   group.add(walkwayEW);
 
   const walkwaySouth = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(52, 6.2)),
+    trackGeo(new THREE.PlaneGeometry(104, 12.4)),
     walkwayMat
   );
   walkwaySouth.rotation.x = -Math.PI / 2;
-  walkwaySouth.position.set(5.6, 0.008, 19.0);
+  walkwaySouth.position.set(11.2, 0.008, 38.0);
   walkwaySouth.receiveShadow = true;
   addDarkEdges(walkwaySouth);
   group.add(walkwaySouth);
 
   const walkwayPark = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(16, 5.2)),
+    trackGeo(new THREE.PlaneGeometry(32, 10.4)),
     walkwayMat
   );
   walkwayPark.rotation.x = -Math.PI / 2;
-  walkwayPark.position.set(-19.5, 0.008, 21.5);
+  walkwayPark.position.set(-39.0, 0.008, 43.0);
   walkwayPark.receiveShadow = true;
   addDarkEdges(walkwayPark);
   group.add(walkwayPark);
 
   // Flat flush ground flower emblem at the central plaza (zero colliders so Nubelle walks freely!)
   const plazaRing = new THREE.Mesh(
-    trackGeo(new THREE.RingGeometry(2.15, 2.4, 28)),
+    trackGeo(new THREE.RingGeometry(4.1, 4.5, 28)),
     darkTrimMat
   );
   plazaRing.rotation.x = -Math.PI / 2;
-  plazaRing.position.set(-9.5, 0.013, 2.1);
+  plazaRing.position.set(-19.0, 0.013, 4.2);
   const plazaDisc = new THREE.Mesh(
-    trackGeo(new THREE.CircleGeometry(2.15, 28)),
+    trackGeo(new THREE.CircleGeometry(4.1, 28)),
     trackMat(new THREE.MeshStandardMaterial({ color: 0xffd7ea, roughness: 0.7 }))
   );
   plazaDisc.rotation.x = -Math.PI / 2;
-  plazaDisc.position.set(-9.5, 0.012, 2.1);
+  plazaDisc.position.set(-19.0, 0.012, 4.2);
   group.add(plazaDisc, plazaRing);
 
   // Street signposts matching map names
   CAMPUS_STREETS.forEach((st) => {
     const pole = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.12, 0.12, 3.6, 10)),
+      trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 4.6, 10)),
       deskFrameMat
     );
-    pole.position.set(st.x, 1.8, st.z);
+    pole.position.set(st.x, 2.3, st.z);
     const tex = trackTex(createStreetSignTexture(st.label, maxAnisotropy));
     const board = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(4.4, 0.85, 0.14)),
+      trackGeo(new THREE.BoxGeometry(5.6, 1.05, 0.16)),
       trackMat(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4 }))
     );
-    board.position.set(st.x, 3.65, st.z);
+    board.position.set(st.x, 4.65, st.z);
     board.rotation.y = st.rot;
     addDarkEdges(board);
     group.add(pole, board);
@@ -535,9 +561,9 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     trackMat(new THREE.MeshStandardMaterial({ color: 0xa6e3ff, roughness: 0.82 })),
   ];
   const exteriorTreePositions: [number, number, number][] = [
-    [72, 60, 0],
-    [76, 66, 1],
-    [69, 69, 2],
+    [144, 120, 0],
+    [152, 132, 1],
+    [138, 138, 2],
   ];
   exteriorTreePositions.forEach(([tx, tz, cIdx]) => {
     const tGroup = new THREE.Group();
@@ -568,10 +594,10 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   const barPositions: { x: number; z: number }[] = [];
   const postPositions: { x: number; z: number }[] = [];
 
-  // Gate openings: West gate on Vía Láctea (Z: -4.5..+4.5) & North-West gate on Av. del Sol (X: -37..-27)
+  // Gate openings: West gate on Vía Láctea (Z: -9.0..+9.0) & North-West gate on Av. del Sol (X: -74.4..-54.4)
   const isGateOpening = (x: number, z: number) => {
-    if (Math.abs(x - CAMPUS_BOUNDS.minX) < 0.25 && Math.abs(z) < 4.5) return true;
-    if (Math.abs(z - CAMPUS_BOUNDS.minZ) < 0.25 && x > -37.2 && x < -27.2) return true;
+    if (Math.abs(x - CAMPUS_BOUNDS.minX) < 0.35 && Math.abs(z) < 9.0) return true;
+    if (Math.abs(z - CAMPUS_BOUNDS.minZ) < 0.35 && x > -74.4 && x < -54.4) return true;
     return false;
   };
 
@@ -590,27 +616,27 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     const curb = new THREE.Mesh(
       trackGeo(
         new THREE.BoxGeometry(
-          isHorizontal ? length : 0.42,
-          0.36,
-          isHorizontal ? 0.42 : length
+          isHorizontal ? length : 0.54,
+          0.46,
+          isHorizontal ? 0.54 : length
         )
       ),
       curbMat
     );
-    curb.position.set(midX, 0.18, midZ);
+    curb.position.set(midX, 0.23, midZ);
     curb.castShadow = true;
     curb.receiveShadow = true;
     addDarkEdges(curb);
     group.add(curb);
 
     // Top & bottom cartoon white rails with crisp dark edges
-    [0.72, 2.05].forEach((ry) => {
+    [1.05, 2.95].forEach((ry) => {
       const rail = new THREE.Mesh(
         trackGeo(
           new THREE.BoxGeometry(
-            isHorizontal ? length : 0.14,
-            0.14,
-            isHorizontal ? 0.14 : length
+            isHorizontal ? length : 0.18,
+            0.18,
+            isHorizontal ? 0.18 : length
           )
         ),
         whiteMat
@@ -623,14 +649,14 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
 
     // Collision box for fence segment
     colliders.push({
-      minX: midX - (isHorizontal ? length / 2 : 0.35),
-      maxX: midX + (isHorizontal ? length / 2 : 0.35),
-      minZ: midZ - (isHorizontal ? 0.35 : length / 2),
-      maxZ: midZ + (isHorizontal ? 0.35 : length / 2),
+      minX: midX - (isHorizontal ? length / 2 : 0.42),
+      maxX: midX + (isHorizontal ? length / 2 : 0.42),
+      minZ: midZ - (isHorizontal ? 0.42 : length / 2),
+      maxZ: midZ + (isHorizontal ? 0.42 : length / 2),
     });
 
     // Bars & Posts along the segment
-    const step = 0.56;
+    const step = 0.92;
     const steps = Math.floor(length / step);
     for (let i = 0; i <= steps; i++) {
       const t = steps === 0 ? 0 : i / steps;
@@ -644,30 +670,30 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     }
   };
 
-  // North fence (split by NW gate: -37.2..-27.2)
-  addFenceSegment(CAMPUS_BOUNDS.minX, CAMPUS_BOUNDS.minZ, -37.2, CAMPUS_BOUNDS.minZ, true);
-  addFenceSegment(-27.2, CAMPUS_BOUNDS.minZ, CAMPUS_BOUNDS.maxX, CAMPUS_BOUNDS.minZ, true);
+  // North fence (split by NW gate: -74.4..-54.4)
+  addFenceSegment(CAMPUS_BOUNDS.minX, CAMPUS_BOUNDS.minZ, -74.4, CAMPUS_BOUNDS.minZ, true);
+  addFenceSegment(-54.4, CAMPUS_BOUNDS.minZ, CAMPUS_BOUNDS.maxX, CAMPUS_BOUNDS.minZ, true);
   // South fence (continuous along Diamante)
   addFenceSegment(CAMPUS_BOUNDS.minX, CAMPUS_BOUNDS.maxZ, CAMPUS_BOUNDS.maxX, CAMPUS_BOUNDS.maxZ, true);
   // East fence (continuous along Jardín El Sol)
   addFenceSegment(CAMPUS_BOUNDS.maxX, CAMPUS_BOUNDS.minZ, CAMPUS_BOUNDS.maxX, CAMPUS_BOUNDS.maxZ, false);
-  // West fence (split by Vía Láctea main gate: -4.5..+4.5)
-  addFenceSegment(CAMPUS_BOUNDS.minX, CAMPUS_BOUNDS.minZ, CAMPUS_BOUNDS.minX, -4.5, false);
-  addFenceSegment(CAMPUS_BOUNDS.minX, 4.5, CAMPUS_BOUNDS.minX, CAMPUS_BOUNDS.maxZ, false);
+  // West fence (split by Vía Láctea main gate: -9.0..+9.0)
+  addFenceSegment(CAMPUS_BOUNDS.minX, CAMPUS_BOUNDS.minZ, CAMPUS_BOUNDS.minX, -9.0, false);
+  addFenceSegment(CAMPUS_BOUNDS.minX, 9.0, CAMPUS_BOUNDS.minX, CAMPUS_BOUNDS.maxZ, false);
 
   // Instanced cartoon white vertical bars + pointed finials + dark inverted-hull outlines & collars
   if (barPositions.length > 0) {
-    const barGeo = trackGeo(new THREE.CylinderGeometry(0.085, 0.085, 2.25, 10));
+    const barGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 3.2, 10));
     const barInst = new THREE.InstancedMesh(barGeo, whiteMat, barPositions.length);
     barInst.castShadow = true;
 
     const barOutlineInst = new THREE.InstancedMesh(barGeo, darkOutlineHullMat, barPositions.length);
 
-    const tipGeo = trackGeo(new THREE.ConeGeometry(0.11, 0.26, 8));
+    const tipGeo = trackGeo(new THREE.ConeGeometry(0.14, 0.34, 8));
     const tipInst = new THREE.InstancedMesh(tipGeo, whiteMat, barPositions.length);
     const tipOutlineInst = new THREE.InstancedMesh(tipGeo, darkOutlineHullMat, barPositions.length);
 
-    const collarGeo = trackGeo(new THREE.CylinderGeometry(0.112, 0.112, 0.09, 10));
+    const collarGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.11, 10));
     const collarInst = new THREE.InstancedMesh(
       collarGeo,
       cartoonOutlineTrimMat,
@@ -693,7 +719,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
         collarBottomInst.setMatrixAt(idx, dummy.matrix);
         return;
       }
-      dummy.position.set(p.x, 1.32, p.z);
+      dummy.position.set(p.x, 1.9, p.z);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       barInst.setMatrixAt(idx, dummy.matrix);
@@ -702,7 +728,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       dummy.updateMatrix();
       barOutlineInst.setMatrixAt(idx, dummy.matrix);
 
-      dummy.position.set(p.x, 2.55, p.z);
+      dummy.position.set(p.x, 3.65, p.z);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       tipInst.setMatrixAt(idx, dummy.matrix);
@@ -711,12 +737,12 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       dummy.updateMatrix();
       tipOutlineInst.setMatrixAt(idx, dummy.matrix);
 
-      dummy.position.set(p.x, 2.38, p.z);
+      dummy.position.set(p.x, 3.42, p.z);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       collarInst.setMatrixAt(idx, dummy.matrix);
 
-      dummy.position.set(p.x, 0.4, p.z);
+      dummy.position.set(p.x, 0.52, p.z);
       dummy.updateMatrix();
       collarBottomInst.setMatrixAt(idx, dummy.matrix);
     });
@@ -740,21 +766,21 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     new THREE.MeshStandardMaterial({ color: 0xffa6cb, roughness: 0.4 })
   );
   if (postPositions.length > 0) {
-    const postGeo = trackGeo(new THREE.BoxGeometry(0.36, 2.75, 0.36));
+    const postGeo = trackGeo(new THREE.BoxGeometry(0.46, 3.8, 0.46));
     const postInst = new THREE.InstancedMesh(postGeo, whiteMat, postPositions.length);
     postInst.castShadow = true;
     const postOutlineInst = new THREE.InstancedMesh(postGeo, darkOutlineHullMat, postPositions.length);
 
-    const postCollarGeo = trackGeo(new THREE.BoxGeometry(0.44, 0.12, 0.44));
+    const postCollarGeo = trackGeo(new THREE.BoxGeometry(0.56, 0.14, 0.56));
     const postCollarInst = new THREE.InstancedMesh(postCollarGeo, darkTrimMat, postPositions.length);
 
-    const capGeo = trackGeo(new THREE.SphereGeometry(0.22, 12, 10));
+    const capGeo = trackGeo(new THREE.SphereGeometry(0.28, 12, 10));
     const capInst = new THREE.InstancedMesh(capGeo, capMat, postPositions.length);
     const capOutlineInst = new THREE.InstancedMesh(capGeo, darkOutlineHullMat, postPositions.length);
 
     const dummy = new THREE.Object3D();
     postPositions.forEach((p, idx) => {
-      dummy.position.set(p.x, 1.38, p.z);
+      dummy.position.set(p.x, 1.9, p.z);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       postInst.setMatrixAt(idx, dummy.matrix);
@@ -763,12 +789,12 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       dummy.updateMatrix();
       postOutlineInst.setMatrixAt(idx, dummy.matrix);
 
-      dummy.position.set(p.x, 2.68, p.z);
+      dummy.position.set(p.x, 3.74, p.z);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       postCollarInst.setMatrixAt(idx, dummy.matrix);
 
-      dummy.position.set(p.x, 2.86, p.z);
+      dummy.position.set(p.x, 3.98, p.z);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       capInst.setMatrixAt(idx, dummy.matrix);
@@ -791,12 +817,12 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   }
 
   // Open Cartoon Gate Wings at Vía Láctea Entrance + Rainbow Archway
-  const archGeo = trackGeo(new THREE.TorusGeometry(4.6, 0.28, 12, 36, Math.PI));
+  const archGeo = trackGeo(new THREE.TorusGeometry(9.0, 0.46, 12, 36, Math.PI));
   const archTexMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xffb3d6, roughness: 0.35 })
   );
   const entranceArch = new THREE.Mesh(archGeo, archTexMat);
-  entranceArch.position.set(CAMPUS_BOUNDS.minX, 3.0, 0);
+  entranceArch.position.set(CAMPUS_BOUNDS.minX, 4.4, 0);
   entranceArch.rotation.y = Math.PI / 2;
   const entranceArchOutline = new THREE.Mesh(archGeo, darkOutlineHullMat);
   entranceArchOutline.position.copy(entranceArch.position);
@@ -807,7 +833,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   // =========================================================================
   // 4. BUILD ALL 9 BUILDINGS WITH SEE-THROUGH WINDOWS, DOORS & INTERIORS
   // =========================================================================
-  const wallThickness = 0.34;
+  const wallThickness = 0.44;
 
   const buildDoorWithPivot = (
     id: string,
@@ -815,8 +841,8 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     wx: number,
     wz: number,
     rotY: number,
-    doorWidth = 2.0,
-    doorHeight = 3.1
+    doorWidth = 4.6,
+    doorHeight = 5.8
   ) => {
     const pivot = new THREE.Group();
     // Hinge sits at left edge of doorway in local space
@@ -827,7 +853,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     pivot.rotation.y = rotY;
 
     const leaf = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(doorWidth, doorHeight, 0.14)),
+      trackGeo(new THREE.BoxGeometry(doorWidth, doorHeight, 0.18)),
       doorMat
     );
     leaf.position.set(doorWidth / 2, doorHeight / 2, 0);
@@ -835,40 +861,43 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     addDarkEdges(leaf);
 
     // Porthole glass in door + dark rim so you can see where the window sits
+    const portR = Math.min(0.55, doorWidth * 0.13);
+    const portY = doorHeight * 0.64;
     const porthole = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.18, 16)),
+      trackGeo(new THREE.CylinderGeometry(portR, portR, 0.22, 16)),
       glassMat
     );
     porthole.rotation.x = Math.PI / 2;
-    porthole.position.set(doorWidth / 2, 2.05, 0);
+    porthole.position.set(doorWidth / 2, portY, 0);
     const portholeRim = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(0.33, 0.032, 8, 18)),
+      trackGeo(new THREE.TorusGeometry(portR + 0.02, 0.04, 8, 18)),
       darkTrimMat
     );
-    portholeRim.position.set(doorWidth / 2, 2.05, 0);
+    portholeRim.position.set(doorWidth / 2, portY, 0);
 
+    const knobY = Math.min(1.65, doorHeight * 0.42);
     const knobF = new THREE.Mesh(
-      trackGeo(new THREE.SphereGeometry(0.08, 10, 10)),
+      trackGeo(new THREE.SphereGeometry(0.11, 10, 10)),
       knobMat
     );
-    knobF.position.set(doorWidth - 0.24, 1.35, 0.1);
+    knobF.position.set(doorWidth - 0.34, knobY, 0.12);
     const knobB = new THREE.Mesh(
-      trackGeo(new THREE.SphereGeometry(0.08, 10, 10)),
+      trackGeo(new THREE.SphereGeometry(0.11, 10, 10)),
       knobMat
     );
-    knobB.position.set(doorWidth - 0.24, 1.35, -0.1);
+    knobB.position.set(doorWidth - 0.34, knobY, -0.12);
 
     pivot.add(leaf, porthole, portholeRim, knobF, knobB);
     group.add(pivot);
 
-    // Closed door collider (toggled off when opened)
+    // Closed door collider (toggled off when opened or broken)
     const isHoriz = Math.abs(Math.sin(rotY)) < 0.5;
     const colliderIdx = colliders.length;
     const doorBox: AABB = {
-      minX: wx - (isHoriz ? doorWidth / 2 : 0.25),
-      maxX: wx + (isHoriz ? doorWidth / 2 : 0.25),
-      minZ: wz - (isHoriz ? 0.25 : doorWidth / 2),
-      maxZ: wz + (isHoriz ? 0.25 : doorWidth / 2),
+      minX: wx - (isHoriz ? doorWidth / 2 : 0.32),
+      maxX: wx + (isHoriz ? doorWidth / 2 : 0.32),
+      minZ: wz - (isHoriz ? 0.32 : doorWidth / 2),
+      maxZ: wz + (isHoriz ? 0.32 : doorWidth / 2),
       id,
     };
     colliders.push(doorBox);
@@ -893,7 +922,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
         actionLabel: 'Abrir Puerta',
         mesh: pivot,
         worldPos: new THREE.Vector3(wx, 1.5, wz),
-        radius: 2.7,
+        radius: Math.max(2.9, doorWidth * 0.85),
         isOpen: false,
         pivot,
         closedAngle: rotY,
@@ -902,6 +931,22 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       },
       pivot
     );
+
+    registerBreakable({
+      id: `${id}-break`,
+      kind: 'door',
+      label,
+      worldPos: new THREE.Vector3(wx, 1.5, wz),
+      radius: Math.max(2.8, doorWidth * 0.9),
+      hp: 2,
+      maxHp: 2,
+      broken: false,
+      shakeTimer: 0,
+      meshes: [pivot],
+      shakeTarget: pivot,
+      colliderIndices: [colliderIdx],
+      linkedInteractiveId: id,
+    });
   };
 
   const buildWindowUnit = (
@@ -919,25 +964,25 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
 
     // White cartoon window frame with crisp dark edges
     const sill = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(winWidth + 0.2, 0.16, 0.48)),
+      trackGeo(new THREE.BoxGeometry(winWidth + 0.28, 0.22, 0.62)),
       whiteMat
     );
     sill.position.y = -winHeight / 2;
     addDarkEdges(sill);
     const lintel = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(winWidth + 0.2, 0.16, 0.44)),
+      trackGeo(new THREE.BoxGeometry(winWidth + 0.28, 0.22, 0.56)),
       whiteMat
     );
     lintel.position.y = winHeight / 2;
     addDarkEdges(lintel);
     const sideL = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.14, winHeight, 0.4)),
+      trackGeo(new THREE.BoxGeometry(0.18, winHeight, 0.52)),
       whiteMat
     );
     sideL.position.x = -winWidth / 2;
     addDarkEdges(sideL);
     const sideR = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.14, winHeight, 0.4)),
+      trackGeo(new THREE.BoxGeometry(0.18, winHeight, 0.52)),
       whiteMat
     );
     sideR.position.x = winWidth / 2;
@@ -946,20 +991,20 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
 
     // Fixed glass half + Interactive sliding/tilting glass sash
     const fixedPane = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(winWidth * 0.5, winHeight - 0.16, 0.06)),
+      trackGeo(new THREE.BoxGeometry(winWidth * 0.5, winHeight - 0.22, 0.08)),
       glassMat
     );
-    fixedPane.position.set(-winWidth * 0.24, 0, -0.04);
+    fixedPane.position.set(-winWidth * 0.24, 0, -0.05);
     winGroup.add(fixedPane);
 
     const sashPivot = new THREE.Group();
-    sashPivot.position.set(winWidth * 0.24, 0, 0.04);
+    sashPivot.position.set(winWidth * 0.24, 0, 0.05);
     const slidingPane = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(winWidth * 0.5, winHeight - 0.16, 0.06)),
+      trackGeo(new THREE.BoxGeometry(winWidth * 0.5, winHeight - 0.22, 0.08)),
       glassMat
     );
     const sashBar = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.08, winHeight - 0.16, 0.09)),
+      trackGeo(new THREE.BoxGeometry(0.11, winHeight - 0.22, 0.12)),
       darkTrimMat
     );
     sashBar.position.x = -winWidth * 0.23;
@@ -977,7 +1022,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
         actionLabel: 'Abrir Ventana',
         mesh: sashPivot,
         worldPos: new THREE.Vector3(wx, sillY, wz),
-        radius: 2.8,
+        radius: 3.4,
         isOpen: false,
         pivot: sashPivot,
         closedAngle: 0,
@@ -985,6 +1030,21 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       },
       sashPivot
     );
+
+    registerBreakable({
+      id: `${id}-break`,
+      kind: 'window',
+      label: 'Ventana',
+      worldPos: new THREE.Vector3(wx, 1.5, wz),
+      radius: Math.max(3.0, winWidth * 0.65),
+      hp: 1,
+      maxHp: 1,
+      broken: false,
+      shakeTimer: 0,
+      meshes: [fixedPane, sashPivot],
+      shakeTarget: winGroup,
+      linkedInteractiveId: id,
+    });
   };
 
   /** Builds one wall with either a doorway gap or see-through window openings */
@@ -1070,19 +1130,19 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     };
 
     if (hasDoor) {
-      const doorW = 3.0;
-      const doorH = 3.55;
+      const doorW = 4.6;
+      const doorH = 5.8;
       const clampedOffset = THREE.MathUtils.clamp(
         doorOffset,
-        -len / 2 + doorW / 2 + 1.2,
-        len / 2 - doorW / 2 - 1.2
+        -len / 2 + doorW / 2 + 2.0,
+        len / 2 - doorW / 2 - 2.0
       );
       const leftLen = clampedOffset - doorW / 2 - -len / 2;
       const rightLen = len / 2 - (clampedOffset + doorW / 2);
 
-      // Left wall chunk (with window if wide enough!)
-      if (leftLen > 5.0) {
-        const winW = Math.min(4.0, leftLen - 1.6);
+      // Left wall chunk (with large 2x window if wide enough!)
+      if (leftLen > 9.5) {
+        const winW = Math.min(7.5, leftLen - 3.0);
         const winCenter = -len / 2 + leftLen / 2;
         addWallBox(-len / 2 + (leftLen - winW) / 4, (leftLen - winW) / 2, h, h / 2);
         addWallBox(
@@ -1092,24 +1152,24 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
           h / 2
         );
         // Sill & header around window
-        addWallBox(winCenter, winW, 1.1, 0.55);
-        addWallBox(winCenter, winW, h - 3.5, 3.5 + (h - 3.5) / 2, false);
+        addWallBox(winCenter, winW, 2.0, 1.0);
+        addWallBox(winCenter, winW, h - 6.2, 6.2 + (h - 6.2) / 2, false);
         buildWindowUnit(
           `${room.id}-win-${side}-L`,
           isNS ? wx + winCenter : wx,
           isNS ? wz : wz + winCenter,
           rotY,
           winW,
-          2.4,
-          2.3
+          4.2,
+          4.1
         );
       } else {
         addWallBox(-len / 2 + leftLen / 2, leftLen, h, h / 2);
       }
 
-      // Right wall chunk (with window if wide enough!)
-      if (rightLen > 5.0) {
-        const winW = Math.min(4.0, rightLen - 1.6);
+      // Right wall chunk (with large 2x window if wide enough!)
+      if (rightLen > 9.5) {
+        const winW = Math.min(7.5, rightLen - 3.0);
         const winCenter = len / 2 - rightLen / 2;
         addWallBox(
           clampedOffset + doorW / 2 + (rightLen - winW) / 4,
@@ -1118,16 +1178,16 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
           h / 2
         );
         addWallBox(len / 2 - (rightLen - winW) / 4, (rightLen - winW) / 2, h, h / 2);
-        addWallBox(winCenter, winW, 1.1, 0.55);
-        addWallBox(winCenter, winW, h - 3.5, 3.5 + (h - 3.5) / 2, false);
+        addWallBox(winCenter, winW, 2.0, 1.0);
+        addWallBox(winCenter, winW, h - 6.2, 6.2 + (h - 6.2) / 2, false);
         buildWindowUnit(
           `${room.id}-win-${side}-R`,
           isNS ? wx + winCenter : wx,
           isNS ? wz : wz + winCenter,
           rotY,
           winW,
-          2.4,
-          2.3
+          4.2,
+          4.1
         );
       } else {
         addWallBox(len / 2 - rightLen / 2, rightLen, h, h / 2);
@@ -1138,9 +1198,9 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
 
       // Dark doorway jamb & header frame so entrances stand out sharply (and fade cleanly too!)
       const jambMeshes: THREE.Mesh[] = [];
-      [-doorW / 2 - 0.04, doorW / 2 + 0.04].forEach((jOff) => {
+      [-doorW / 2 - 0.05, doorW / 2 + 0.05].forEach((jOff) => {
         const jamb = new THREE.Mesh(
-          trackGeo(new THREE.BoxGeometry(0.1, doorH, wallThickness + 0.08)),
+          trackGeo(new THREE.BoxGeometry(0.14, doorH, wallThickness + 0.1)),
           darkTrimMat
         );
         const jLocal = clampedOffset + jOff;
@@ -1150,12 +1210,12 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
         jambMeshes.push(jamb);
       });
       const jambTop = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(doorW + 0.18, 0.12, wallThickness + 0.08)),
+        trackGeo(new THREE.BoxGeometry(doorW + 0.24, 0.16, wallThickness + 0.1)),
         darkTrimMat
       );
       jambTop.position.set(
         isNS ? wx + clampedOffset : wx,
-        doorH + 0.04,
+        doorH + 0.06,
         isNS ? wz : wz + clampedOffset
       );
       jambTop.rotation.y = rotY;
@@ -1165,12 +1225,12 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       const doorFrameCenterZ = isNS ? wz : wz + clampedOffset;
       pushFadeOccluder(
         {
-          minX: doorFrameCenterX - (isNS ? doorW / 2 + 0.15 : wallThickness / 2 + 0.08),
-          maxX: doorFrameCenterX + (isNS ? doorW / 2 + 0.15 : wallThickness / 2 + 0.08),
+          minX: doorFrameCenterX - (isNS ? doorW / 2 + 0.2 : wallThickness / 2 + 0.1),
+          maxX: doorFrameCenterX + (isNS ? doorW / 2 + 0.2 : wallThickness / 2 + 0.1),
           minY: 0,
-          maxY: doorH + 0.15,
-          minZ: doorFrameCenterZ - (isNS ? wallThickness / 2 + 0.08 : doorW / 2 + 0.15),
-          maxZ: doorFrameCenterZ + (isNS ? wallThickness / 2 + 0.08 : doorW / 2 + 0.15),
+          maxY: doorH + 0.2,
+          minZ: doorFrameCenterZ - (isNS ? wallThickness / 2 + 0.1 : doorW / 2 + 0.2),
+          maxZ: doorFrameCenterZ + (isNS ? wallThickness / 2 + 0.1 : doorW / 2 + 0.2),
         },
         jambMeshes
       );
@@ -1185,26 +1245,26 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
         doorW,
         doorH
       );
-    } else if (len >= 9.0) {
-      // Wall with 1 or 2 wide see-through windows
-      const numWin = len >= 18 ? 2 : 1;
-      const winW = 4.2;
+    } else if (len >= 18.0) {
+      // Wall with 1 or 2 wide see-through windows (2x scale)
+      const numWin = len >= 36 ? 2 : 1;
+      const winW = 7.4;
       const spacing = len / (numWin + 1);
       let cursor = -len / 2;
       for (let i = 0; i < numWin; i++) {
         const wCenter = -len / 2 + spacing * (i + 1);
         const pillarLen = wCenter - winW / 2 - cursor;
         addWallBox(cursor + pillarLen / 2, pillarLen, h, h / 2);
-        addWallBox(wCenter, winW, 1.1, 0.55);
-        addWallBox(wCenter, winW, h - 3.3, 3.3 + (h - 3.3) / 2, false);
+        addWallBox(wCenter, winW, 2.0, 1.0);
+        addWallBox(wCenter, winW, h - 6.0, 6.0 + (h - 6.0) / 2, false);
         buildWindowUnit(
           `${room.id}-win-${side}-${i}`,
           isNS ? wx + wCenter : wx,
           isNS ? wz : wz + wCenter,
           rotY,
           winW,
-          2.2,
-          2.2
+          4.0,
+          4.0
         );
         cursor = wCenter + winW / 2;
       }
@@ -1273,6 +1333,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     deskG.add(propG);
     group.add(deskG);
 
+    const deskColliderIdx = colliders.length;
     colliders.push({
       minX: dx - 0.65,
       maxX: dx + 0.65,
@@ -1293,6 +1354,22 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       },
       deskG
     );
+
+    registerBreakable({
+      id: `${prefix}-desk-break`,
+      kind: 'wood',
+      label: 'Mesa escolar',
+      worldPos: new THREE.Vector3(dx, 0.85, dz),
+      radius: 2.1,
+      hp: 2,
+      maxHp: 2,
+      broken: false,
+      shakeTimer: 0,
+      meshes: [deskG],
+      shakeTarget: deskG,
+      colliderIndices: [deskColliderIdx],
+      linkedInteractiveId: `${prefix}-desk`,
+    });
 
     // Bench / Chair behind the desk (offset along -local Z)
     const seatDist = 0.74;
@@ -1347,7 +1424,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     );
   };
 
-  // Helper: Interactive Chalkboard on classroom head wall
+  // Helper: Interactive Chalkboard on classroom head wall (scaled for 2x tall walls)
   const buildChalkboard = (
     id: string,
     roomName: string,
@@ -1356,11 +1433,11 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     rotY: number
   ) => {
     const boardG = new THREE.Group();
-    boardG.position.set(cx, 2.35, cz);
+    boardG.position.set(cx, 3.8, cz);
     boardG.rotation.y = rotY;
 
     const frame = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(4.4, 2.1, 0.14)),
+      trackGeo(new THREE.BoxGeometry(7.6, 3.4, 0.22)),
       darkTrimMat
     );
     addDarkEdges(frame);
@@ -1373,16 +1450,16 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     tex.anisotropy = Math.max(1, maxAnisotropy);
 
     const slate = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(4.1, 1.82)),
+      trackGeo(new THREE.PlaneGeometry(7.1, 3.0)),
       trackMat(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }))
     );
-    slate.position.z = 0.08;
+    slate.position.z = 0.12;
 
     const tray = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(4.2, 0.08, 0.22)),
+      trackGeo(new THREE.BoxGeometry(7.2, 0.14, 0.34)),
       woodMat
     );
-    tray.position.set(0, -0.98, 0.14);
+    tray.position.set(0, -1.58, 0.22);
     addDarkEdges(tray);
 
     boardG.add(frame, slate, tray);
@@ -1395,8 +1472,8 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
         label: 'Pizarra',
         actionLabel: 'Escribir en Pizarra',
         mesh: boardG,
-        worldPos: new THREE.Vector3(cx, 2.1, cz),
-        radius: 3.2,
+        worldPos: new THREE.Vector3(cx, 2.2, cz),
+        radius: 4.4,
         chalkIndex: 0,
         chalkCanvas: canvas,
         chalkTexture: tex,
@@ -1405,26 +1482,26 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     );
   };
 
-  // Helper: Populate Classroom Interior (spacious 1.4x aisle spacing)
+  // Helper: Populate Classroom Interior (spacious 2x building proportions)
   const populateClassroom = (room: RoomSpec) => {
     const isWide = room.width >= room.depth;
     if (isWide) {
       const boardWallZ =
         room.doorSide === 'south'
-          ? room.cz - room.depth / 2 + 0.32
-          : room.cz + room.depth / 2 - 0.32;
+          ? room.cz - room.depth / 2 + 0.42
+          : room.cz + room.depth / 2 - 0.42;
       const boardYaw = room.doorSide === 'south' ? 0 : Math.PI;
       buildChalkboard(`${room.id}-board`, room.name, room.cx, boardWallZ, boardYaw);
 
       const tDeskZ =
-        room.doorSide === 'south' ? boardWallZ + 2.4 : boardWallZ - 2.4;
-      buildDeskAndBench(`${room.id}-teacher`, room.cx + 5.8, tDeskZ, boardYaw);
+        room.doorSide === 'south' ? boardWallZ + 4.0 : boardWallZ - 4.0;
+      buildDeskAndBench(`${room.id}-teacher`, room.cx + 9.2, tDeskZ, boardYaw);
 
-      const cols = room.width >= 26 ? [-9.0, -3.0, 3.0] : [-5.2, 0.4];
+      const cols = room.width >= 50 ? [-14.5, -4.5, 5.5] : [-8.5, 1.5];
       const rows =
         room.doorSide === 'south'
-          ? [room.cz - 0.3, room.cz + 3.1]
-          : [room.cz + 0.3, room.cz - 3.1];
+          ? [room.cz - 1.0, room.cz + 6.5]
+          : [room.cz + 1.0, room.cz - 6.5];
       cols.forEach((ox, ci) => {
         rows.forEach((rz, ri) => {
           buildDeskAndBench(
@@ -1436,12 +1513,12 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
         });
       });
     } else {
-      const boardWallZ = room.cz - room.depth / 2 + 0.32;
+      const boardWallZ = room.cz - room.depth / 2 + 0.42;
       buildChalkboard(`${room.id}-board`, room.name, room.cx, boardWallZ, 0);
-      buildDeskAndBench(`${room.id}-teacher`, room.cx + 4.0, boardWallZ + 2.5, 0);
+      buildDeskAndBench(`${room.id}-teacher`, room.cx + 7.5, boardWallZ + 4.2, 0);
 
-      const cols = [-3.6, 3.6];
-      const rows = [-6.2, -1.0, 4.2, 9.4];
+      const cols = [-6.8, 6.8];
+      const rows = [-11.5, -3.5, 4.5, 12.5];
       cols.forEach((ox, ci) => {
         rows.forEach((oz, ri) => {
           buildDeskAndBench(
@@ -1459,23 +1536,23 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   const populateLibrary = (room: RoomSpec) => {
     const shelfMat = woodMat;
     const bookColors = [0xff94bd, 0xffe07d, 0x9ce8a8, 0x9cd6ff, 0xc9a8ff];
-    const shelfX = [-6.5, 6.5];
+    const shelfX = [-11.0, 11.0];
     shelfX.forEach((ox, si) => {
       const shelfG = new THREE.Group();
-      shelfG.position.set(room.cx + ox, 0, room.cz + 3.4);
+      shelfG.position.set(room.cx + ox, 0, room.cz + 5.6);
       const body = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(3.2, 3.0, 0.78)),
+        trackGeo(new THREE.BoxGeometry(4.8, 4.4, 1.1)),
         shelfMat
       );
-      body.position.y = 1.5;
+      body.position.y = 2.2;
       body.castShadow = true;
       addDarkEdges(body);
       shelfG.add(body);
 
-      for (let row = 0; row < 3; row++) {
-        for (let b = 0; b < 6; b++) {
+      for (let row = 0; row < 4; row++) {
+        for (let b = 0; b < 7; b++) {
           const book = new THREE.Mesh(
-            trackGeo(new THREE.BoxGeometry(0.36, 0.58, 0.54)),
+            trackGeo(new THREE.BoxGeometry(0.46, 0.72, 0.7)),
             trackMat(
               new THREE.MeshStandardMaterial({
                 color: bookColors[(row + b + si) % bookColors.length],
@@ -1483,35 +1560,35 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
               })
             )
           );
-          book.position.set(-1.1 + b * 0.44, 0.75 + row * 0.8, 0.16);
+          book.position.set(-1.7 + b * 0.56, 0.85 + row * 0.96, 0.25);
           addDarkEdges(book);
           shelfG.add(book);
         }
       }
       group.add(shelfG);
       colliders.push({
-        minX: room.cx + ox - 1.7,
-        maxX: room.cx + ox + 1.7,
-        minZ: room.cz + 2.9,
-        maxZ: room.cz + 3.9,
+        minX: room.cx + ox - 2.5,
+        maxX: room.cx + ox + 2.5,
+        minZ: room.cz + 4.9,
+        maxZ: room.cz + 6.3,
       });
     });
 
-    buildDeskAndBench(`${room.id}-read-1`, room.cx - 2.8, room.cz - 0.8, 0);
-    buildDeskAndBench(`${room.id}-read-2`, room.cx + 2.8, room.cz - 0.8, 0);
+    buildDeskAndBench(`${room.id}-read-1`, room.cx - 5.2, room.cz - 2.0, 0);
+    buildDeskAndBench(`${room.id}-read-2`, room.cx + 5.2, room.cz - 2.0, 0);
     buildChalkboard(
       `${room.id}-board`,
       'Biblioteca Arcoíris',
       room.cx,
-      room.cz + room.depth / 2 - 0.32,
+      room.cz + room.depth / 2 - 0.42,
       Math.PI
     );
   };
 
   // Helper: Populate Bathroom Interior
   const populateRestroom = (room: RoomSpec) => {
-    [-2.2, 2.2].forEach((oz, idx) => {
-      const sx = room.cx - room.width / 2 + 1.25;
+    [-4.2, 4.2].forEach((oz, idx) => {
+      const sx = room.cx - room.width / 2 + 1.4;
       const sz = room.cz + oz;
       const sinkG = new THREE.Group();
       sinkG.position.set(sx, 0, sz);
@@ -1532,16 +1609,16 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
 
       // Mirror on wall behind sink with dark frame contrast
       const mirror = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.06, 1.15, 0.9)),
+        trackGeo(new THREE.BoxGeometry(0.06, 1.4, 1.1)),
         mirrorMat
       );
-      mirror.position.set(-0.62, 1.75, 0);
+      mirror.position.set(-0.72, 1.85, 0);
       addDarkEdges(mirror);
       const mirrorBacking = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.05, 1.25, 1.0)),
+        trackGeo(new THREE.BoxGeometry(0.05, 1.52, 1.22)),
         darkTrimMat
       );
-      mirrorBacking.position.set(-0.64, 1.75, 0);
+      mirrorBacking.position.set(-0.74, 1.85, 0);
       sinkG.add(mirrorBacking);
 
       // Chrome Faucet Spout + Handle
@@ -1601,7 +1678,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
           actionLabel: 'Abrir Grifo',
           mesh: sinkG,
           worldPos: new THREE.Vector3(sx, 1.15, sz),
-          radius: 2.2,
+          radius: 2.4,
           isOpen: false,
           leverMesh: handle,
           waterMesh: waterStream,
@@ -1612,50 +1689,50 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     });
 
     // 3 Spacious Bathroom Stalls with Doors & Interactive Toilets along East/South wall
-    [-1.4, 2.2, 5.8].forEach((ox, idx) => {
+    [-3.2, 3.4, 10.0].forEach((ox, idx) => {
       const tx = room.cx + ox;
-      const tz = room.cz + room.depth / 2 - 1.55;
+      const tz = room.cz + room.depth / 2 - 2.6;
 
       // Left stall divider wall
       const divLeft = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.14, 2.5, 2.6)),
+        trackGeo(new THREE.BoxGeometry(0.18, 3.6, 3.8)),
         stallMat
       );
-      divLeft.position.set(tx - 1.75, 1.25, tz);
+      divLeft.position.set(tx - 3.2, 1.8, tz);
       addDarkEdges(divLeft);
       group.add(divLeft);
       colliders.push({
-        minX: tx - 1.85,
-        maxX: tx - 1.65,
-        minZ: tz - 1.3,
-        maxZ: tz + 1.3,
+        minX: tx - 3.3,
+        maxX: tx - 3.1,
+        minZ: tz - 1.9,
+        maxZ: tz + 1.9,
       });
 
       if (idx === 2) {
         const divRight = new THREE.Mesh(
-          trackGeo(new THREE.BoxGeometry(0.14, 2.5, 2.6)),
+          trackGeo(new THREE.BoxGeometry(0.18, 3.6, 3.8)),
           stallMat
         );
-        divRight.position.set(tx + 1.75, 1.25, tz);
+        divRight.position.set(tx + 3.2, 1.8, tz);
         addDarkEdges(divRight);
         group.add(divRight);
         colliders.push({
-          minX: tx + 1.65,
-          maxX: tx + 1.85,
-          minZ: tz - 1.3,
-          maxZ: tz + 1.3,
+          minX: tx + 3.1,
+          maxX: tx + 3.3,
+          minZ: tz - 1.9,
+          maxZ: tz + 1.9,
         });
       }
 
-      // Stall Door (hinged)
+      // Stall Door (hinged & breakable)
       buildDoorWithPivot(
         `${room.id}-stall-door-${idx}`,
         `Puerta Cubículo ${idx + 1}`,
         tx,
-        tz - 1.3,
+        tz - 1.9,
         0,
-        2.6,
-        2.35
+        3.2,
+        3.4
       );
 
       // Detailed Interactive Toilet (Escusado)
@@ -1768,51 +1845,51 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     // Overhanging Cartoon Roof with dark eave trim & edges (fades/hides when Nubelle walks inside!)
     const roofGroup = new THREE.Group();
     const roofEaveTrim = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(room.width + 0.98, 0.1, room.depth + 0.98)),
+      trackGeo(new THREE.BoxGeometry(room.width + 1.5, 0.16, room.depth + 1.5)),
       darkTrimMat
     );
-    roofEaveTrim.position.set(room.cx, room.height + 0.02, room.cz);
+    roofEaveTrim.position.set(room.cx, room.height + 0.04, room.cz);
     const roofSlab = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(room.width + 0.9, 0.38, room.depth + 0.9)),
+      trackGeo(new THREE.BoxGeometry(room.width + 1.4, 0.56, room.depth + 1.4)),
       roofMat
     );
-    roofSlab.position.set(room.cx, room.height + 0.18, room.cz);
+    roofSlab.position.set(room.cx, room.height + 0.28, room.cz);
     roofSlab.castShadow = true;
     addDarkEdges(roofSlab);
     const roofTop = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(room.width - 0.6, 0.34, room.depth - 0.6)),
+      trackGeo(new THREE.BoxGeometry(room.width - 0.8, 0.52, room.depth - 0.8)),
       whiteMat
     );
-    roofTop.position.set(room.cx, room.height + 0.52, room.cz);
+    roofTop.position.set(room.cx, room.height + 0.78, room.cz);
     addDarkEdges(roofTop);
     roofGroup.add(roofEaveTrim, roofSlab, roofTop);
     group.add(roofGroup);
 
-    // Building Facade Signboard
+    // Building Facade Signboard (2x scale)
     if (room.signText) {
       const isMain = room.kind === 'main_hall' || room.kind === 'library';
       const signTex = trackTex(
         createSignTexture(room.signText, '#fff9fc', isMain, maxAnisotropy)
       );
-      const signW = Math.min(room.width * 0.72, 6.2);
+      const signW = Math.min(room.width * 0.68, 11.5);
       const signMesh = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(signW, 1.05, 0.14)),
+        trackGeo(new THREE.BoxGeometry(signW, 1.9, 0.22)),
         trackMat(new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.4 }))
       );
       const isNS = room.doorSide === 'north' || room.doorSide === 'south';
       const signX =
         room.doorSide === 'east'
-          ? room.cx + room.width / 2 + 0.22
+          ? room.cx + room.width / 2 + 0.34
           : room.doorSide === 'west'
-            ? room.cx - room.width / 2 - 0.22
+            ? room.cx - room.width / 2 - 0.34
             : room.cx;
       const signZ =
         room.doorSide === 'south'
-          ? room.cz + room.depth / 2 + 0.22
+          ? room.cz + room.depth / 2 + 0.34
           : room.doorSide === 'north'
-            ? room.cz - room.depth / 2 - 0.22
+            ? room.cz - room.depth / 2 - 0.34
             : room.cz;
-      signMesh.position.set(signX, room.height - 0.72, signZ);
+      signMesh.position.set(signX, room.height - 1.35, signZ);
       if (!isNS) {
         signMesh.rotation.y =
           room.doorSide === 'east' ? Math.PI / 2 : -Math.PI / 2;
@@ -1823,12 +1900,12 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       group.add(signMesh);
       pushFadeOccluder(
         {
-          minX: signX - (isNS ? signW / 2 : 0.25),
-          maxX: signX + (isNS ? signW / 2 : 0.25),
-          minY: room.height - 1.3,
-          maxY: room.height - 0.15,
-          minZ: signZ - (isNS ? 0.25 : signW / 2),
-          maxZ: signZ + (isNS ? 0.25 : signW / 2),
+          minX: signX - (isNS ? signW / 2 : 0.35),
+          maxX: signX + (isNS ? signW / 2 : 0.35),
+          minY: room.height - 2.4,
+          maxY: room.height - 0.3,
+          minZ: signZ - (isNS ? 0.35 : signW / 2),
+          maxZ: signZ + (isNS ? 0.35 : signW / 2),
         },
         [signMesh]
       );
@@ -1842,17 +1919,17 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     } else if (room.kind === 'restroom') {
       populateRestroom(room);
     } else if (room.kind === 'booth') {
-      buildDeskAndBench(`${room.id}-booth`, room.cx, room.cz - 0.5, 0);
+      buildDeskAndBench(`${room.id}-booth`, room.cx, room.cz - 0.8, 0);
     }
 
     buildings.push({
       spec: room,
       roofGroup,
       interiorBounds: {
-        minX: room.cx - room.width / 2 + 0.2,
-        maxX: room.cx + room.width / 2 - 0.2,
-        minZ: room.cz - room.depth / 2 + 0.2,
-        maxZ: room.cz + room.depth / 2 - 0.2,
+        minX: room.cx - room.width / 2 + 0.25,
+        maxX: room.cx + room.width / 2 - 0.25,
+        minZ: room.cz - room.depth / 2 + 0.25,
+        maxZ: room.cz + room.depth / 2 - 0.25,
       },
     });
   });
@@ -1867,6 +1944,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     fadeOccluders,
     getFadeMat,
     registerInteractive,
+    registerBreakable,
     buildDoorWithPivot,
     trackGeo,
     trackMat,
@@ -1890,6 +1968,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     elevatedSurfaces,
     interactives,
     registerInteractive,
+    registerBreakable,
     trackGeo,
     trackMat,
     trackTex,
@@ -1930,6 +2009,30 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     maxAnisotropy,
   });
 
+  const repairAllBreakables = () => {
+    for (let i = 0; i < breakables.length; i++) {
+      const b = breakables[i];
+      b.broken = false;
+      b.hp = b.maxHp;
+      b.shakeTimer = 0;
+      if (b.shakeTarget) {
+        b.shakeTarget.rotation.z = 0;
+      }
+      for (let m = 0; m < b.meshes.length; m++) {
+        b.meshes[m].visible = true;
+      }
+      if (b.linkedInteractiveId) {
+        const linked = interactives.find((item) => item.id === b.linkedInteractiveId);
+        if (linked) {
+          linked.broken = false;
+          linked.isOpen = false;
+          if (linked.kind === 'door') linked.actionLabel = 'Abrir Puerta';
+          else if (linked.kind === 'window') linked.actionLabel = 'Abrir Ventana';
+        }
+      }
+    }
+  };
+
   return {
     group,
     colliders,
@@ -1937,8 +2040,10 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     elevatedSurfaces,
     buildings,
     interactives,
+    breakables,
     clickableMeshes,
     coins: collectiblesAndShop.coins,
+    repairAllBreakables,
     updateNPCs: npcSystem.update,
     updateDynamicProps: (
       dt: number,
@@ -1946,6 +2051,16 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       activeSeesawId?: string | null,
       seesawBoostPhase = 0
     ) => {
+      for (let i = 0; i < breakables.length; i++) {
+        const b = breakables[i];
+        if (b.shakeTimer > 0 && b.shakeTarget) {
+          b.shakeTimer = Math.max(0, b.shakeTimer - dt);
+          b.shakeTarget.rotation.z =
+            b.shakeTimer > 0
+              ? Math.sin(b.shakeTimer * 52) * 0.085 * (b.shakeTimer / 0.28)
+              : 0;
+        }
+      }
       parkSystem.update(dt, elapsed, activeSeesawId, seesawBoostPhase);
       collectiblesAndShop.update(dt, elapsed);
     },
