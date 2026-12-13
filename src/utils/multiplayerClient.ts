@@ -287,6 +287,8 @@ export class OnlineRoomClient {
   private wsUrl: string;
   public selfId = '';
   public roomCode = '';
+  private pollTimer = 0;
+  private lastPlayerState: Omit<RemotePlayerState, 'id'> | null = null;
 
   constructor(
     wsUrl: string,
@@ -297,6 +299,76 @@ export class OnlineRoomClient {
     this.joinPayload = joinPayload;
     this.callbacks = callbacks;
     this.connect();
+    this.startPollingFallback();
+  }
+
+  private startPollingFallback() {
+    window.clearTimeout(this.pollTimer);
+    this.pollTimer = window.setTimeout(async () => {
+      if (this.closedByUser) return;
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+        await this.pollSync(this.lastPlayerState);
+      }
+      this.startPollingFallback();
+    }, 1200);
+  }
+
+  private async pollSync(st?: Omit<RemotePlayerState, 'id'> | null) {
+    const apiBase = getApiBaseUrl(this.wsUrl);
+    if (!apiBase) return;
+    try {
+      const payload = {
+        code: this.roomCode || this.joinPayload.code || 'SOL1',
+        clientId: this.selfId || undefined,
+        name: this.joinPayload.name,
+        character: this.joinPayload.character,
+        ...(st || {
+          x: this.joinPayload.x,
+          y: this.joinPayload.y,
+          z: this.joinPayload.z,
+          yaw: this.joinPayload.yaw,
+          isMoving: false,
+          isSitting: false,
+          isSliding: false,
+          punchTimer: 0,
+          equipped: this.joinPayload.equipped,
+        }),
+      };
+      const res = await fetch(`${apiBase}/api/room/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          selfId: string;
+          code: string;
+          players: RemotePlayerState[];
+          doors: Record<string, boolean>;
+          broken: Record<string, boolean>;
+          chalkboards: Record<string, number>;
+        };
+        if (!this.selfId) {
+          this.selfId = data.selfId;
+          this.roomCode = data.code;
+          this.callbacks.onStatusChange?.('connected');
+          this.callbacks.onInit?.({
+            selfId: data.selfId,
+            code: data.code,
+            players: data.players || [],
+            doors: data.doors || {},
+            broken: data.broken || {},
+            chalkboards: data.chalkboards || {},
+          });
+        } else if (Array.isArray(data.players)) {
+          data.players.forEach((rp) => {
+            this.callbacks.onPlayerState?.(rp);
+          });
+        }
+      }
+    } catch {
+      // Ignore polling network failures
+    }
   }
 
   private connect() {
@@ -673,6 +745,7 @@ export class OnlineRoomClient {
   }
 
   public sendPlayerUpdate(state: Omit<RemotePlayerState, 'id'>) {
+    this.lastPlayerState = state;
     this.send({ type: 'player:update', ...state });
   }
 

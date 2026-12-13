@@ -269,6 +269,60 @@ async function startServer() {
     res.json({ rooms: list });
   });
 
+  app.post('/api/room/sync', (req, res) => {
+    const { code, clientId, name, character, x, y, z, yaw, isMoving, isSitting, isSliding, punchTimer, equipped, action } = req.body || {};
+    const roomCode = sanitizeCode(code);
+    const id = String(clientId || '').slice(0, 40) || `hp-${Math.random().toString(36).slice(2, 8)}`;
+    const room = getOrCreateRoom(roomCode);
+
+    let entry = room.players.get(id);
+    const playerState: PlayerState = {
+      id,
+      name: sanitizeName(name),
+      character: sanitizeCharacter(character),
+      x: typeof x === 'number' ? x : -19.0,
+      y: typeof y === 'number' ? y : 0,
+      z: typeof z === 'number' ? z : 4.2,
+      yaw: typeof yaw === 'number' ? yaw : Math.PI / 2,
+      isMoving: Boolean(isMoving),
+      isSitting: Boolean(isSitting),
+      isSliding: Boolean(isSliding),
+      punchTimer: typeof punchTimer === 'number' ? punchTimer : 0,
+      equipped: equipped && typeof equipped === 'object' ? equipped : {},
+    };
+
+    if (!entry) {
+      room.players.set(id, { ws: null as any, state: playerState });
+    } else {
+      entry.state = playerState;
+    }
+
+    if (action) {
+      if (action.type === 'door') {
+        room.doors[action.id] = Boolean(action.isOpen);
+      } else if (action.type === 'break') {
+        if (action.destroyed) room.broken[action.id] = true;
+      } else if (action.type === 'repair') {
+        room.broken = {};
+        room.doors = {};
+      }
+    }
+
+    const otherPlayers: PlayerState[] = [];
+    room.players.forEach((p, pid) => {
+      if (pid !== id) otherPlayers.push(p.state);
+    });
+
+    res.json({
+      selfId: id,
+      code: room.code,
+      players: otherPlayers,
+      doors: room.doors,
+      broken: room.broken,
+      chalkboards: room.chalkboards,
+    });
+  });
+
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws' });
 
