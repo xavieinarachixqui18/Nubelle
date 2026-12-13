@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import {
   buildCollectiblesAndShop,
+  PowerUpQuestInfo,
+  PowerUpQuestKind,
   RainbowCoin,
 } from './buildCollectiblesAndShop';
 import { buildParkZone } from './buildParkZone';
@@ -131,6 +133,10 @@ export interface SchoolWorld {
   breakables: BreakableObject[];
   clickableMeshes: THREE.Object3D[];
   coins: RainbowCoin[];
+  questCoins: RainbowCoin[];
+  activatePowerUpQuest: (kind: PowerUpQuestKind) => void;
+  clearPowerUpQuest: () => void;
+  getPowerUpQuestInfo: () => PowerUpQuestInfo;
   repairAllBreakables: () => void;
   getPrefects: () => PrefectSnapshot[];
   updateNPCs: (dt: number, elapsed: number) => void;
@@ -175,6 +181,90 @@ function createSignTexture(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, 256, accentRainbow ? 78 : 66);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(1, maxAniso);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createDoorPlaqueTexture(
+  room: RoomSpec,
+  maxAniso: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 144;
+  const ctx = canvas.getContext('2d')!;
+
+  let bg = '#fff7fb';
+  let bar = '#e68cb0';
+  let fg = '#7a2550';
+  let mainTitle = room.name.toUpperCase();
+  let subtitle = 'SALÓN ESCOLAR';
+
+  if (room.subject === 'math') {
+    bg = '#e9fff1';
+    bar = '#38a162';
+    fg = '#12542b';
+    mainTitle = 'MATEMÁTICAS';
+    subtitle = room.name;
+  } else if (room.subject === 'drawing') {
+    bg = '#fff0f8';
+    bar = '#d94884';
+    fg = '#8c1e50';
+    mainTitle = 'DIBUJO';
+    subtitle = room.name;
+  } else if (room.subject === 'english') {
+    bg = '#eaf5ff';
+    bar = '#2e7ec2';
+    fg = '#134778';
+    mainTitle = 'INGLÉS';
+    subtitle = room.name;
+  } else if (room.kind === 'detention') {
+    bg = '#ffe8ee';
+    bar = '#d64560';
+    fg = '#7a1628';
+    mainTitle = 'DETENCIÓN';
+    subtitle = 'No pelear en el campus';
+  } else if (room.kind === 'library') {
+    bg = '#eef8ff';
+    bar = '#4da6e8';
+    fg = '#194f7a';
+    mainTitle = 'BIBLIOTECA';
+    subtitle = room.name;
+  } else if (room.kind === 'restroom') {
+    bg = '#f3efff';
+    bar = '#8874e8';
+    fg = '#3b2c7d';
+    mainTitle = 'BAÑOS';
+    subtitle = 'Lavabos y WC';
+  } else if (room.kind === 'booth') {
+    bg = '#fff4e6';
+    bar = '#e8963a';
+    fg = '#784107';
+    mainTitle = 'CASETA';
+    subtitle = 'Entrada Principal';
+  }
+
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 144);
+  ctx.fillStyle = bar;
+  ctx.fillRect(0, 0, 512, 22);
+  ctx.strokeStyle = '#24192e';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 502, 134);
+
+  ctx.fillStyle = fg;
+  ctx.font = 'bold 42px "Pixelify Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(mainTitle, 256, 68);
+
+  ctx.fillStyle = '#4a3d52';
+  ctx.font = 'bold 22px sans-serif';
+  ctx.fillText(subtitle, 256, 112);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1323,6 +1413,31 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
         doorW,
         doorH
       );
+
+      // Doorway Class/Room Sign directly above every door (visible from outside & inside)
+      const plaqueTex = trackTex(createDoorPlaqueTexture(room, maxAnisotropy));
+      const plaqueMat = trackMat(
+        new THREE.MeshStandardMaterial({ map: plaqueTex, roughness: 0.42 })
+      );
+      const plaqueMesh = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(doorW + 0.15, 1.24, 0.56)),
+        plaqueMat
+      );
+      plaqueMesh.position.set(doorFrameCenterX, doorH + 0.88, doorFrameCenterZ);
+      plaqueMesh.rotation.y = rotY;
+      addDarkEdges(plaqueMesh);
+      group.add(plaqueMesh);
+      pushFadeOccluder(
+        {
+          minX: doorFrameCenterX - (isNS ? doorW / 2 + 0.2 : 0.35),
+          maxX: doorFrameCenterX + (isNS ? doorW / 2 + 0.2 : 0.35),
+          minY: doorH + 0.2,
+          maxY: doorH + 1.55,
+          minZ: doorFrameCenterZ - (isNS ? 0.35 : doorW / 2 + 0.2),
+          maxZ: doorFrameCenterZ + (isNS ? 0.35 : doorW / 2 + 0.2),
+        },
+        [plaqueMesh]
+      );
     } else if (len >= 18.0) {
       // Wall with 1 or 2 wide see-through windows (2x scale)
       const numWin = len >= 36 ? 2 : 1;
@@ -2094,6 +2209,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   const collectiblesAndShop = buildCollectiblesAndShop({
     group,
     colliders,
+    elevatedSurfaces,
     registerInteractive,
     trackGeo,
     trackMat,
@@ -2138,6 +2254,10 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     breakables,
     clickableMeshes,
     coins: collectiblesAndShop.coins,
+    questCoins: collectiblesAndShop.questCoins,
+    activatePowerUpQuest: collectiblesAndShop.activateQuest,
+    clearPowerUpQuest: collectiblesAndShop.clearQuest,
+    getPowerUpQuestInfo: collectiblesAndShop.getQuestInfo,
     repairAllBreakables,
     getPrefects: npcSystem.getPrefects,
     updateNPCs: npcSystem.update,

@@ -25,7 +25,7 @@ import {
   CharacterId,
   createCharacterRig,
 } from '../three/buildBlackDogModel';
-import { SHOP_POSITION } from '../three/buildCollectiblesAndShop';
+import { PowerUpQuestKind, SHOP_POSITION } from '../three/buildCollectiblesAndShop';
 import {
   BreakableMaterialKind,
   BreakableObject,
@@ -138,17 +138,35 @@ interface EconomyState {
   collectedIds: string[];
   owned: ShopItemId[];
   equipped: Partial<Record<ShopItemId, boolean>>;
+  classesPassed: number;
+  classesFailed: number;
 }
 
 const ECONOMY_STORAGE_KEY = 'pixel-heart-economy-v1';
 
 function loadEconomyState(): EconomyState {
   if (typeof window === 'undefined') {
-    return { coins: 0, collectedIds: [], owned: [], equipped: {} };
+    return {
+      coins: 0,
+      collectedIds: [],
+      owned: [],
+      equipped: {},
+      classesPassed: 0,
+      classesFailed: 0,
+    };
   }
   try {
     const raw = window.localStorage.getItem(ECONOMY_STORAGE_KEY);
-    if (!raw) return { coins: 0, collectedIds: [], owned: [], equipped: {} };
+    if (!raw) {
+      return {
+        coins: 0,
+        collectedIds: [],
+        owned: [],
+        equipped: {},
+        classesPassed: 0,
+        classesFailed: 0,
+      };
+    }
     const parsed = JSON.parse(raw) as Partial<EconomyState>;
     return {
       coins: typeof parsed.coins === 'number' ? Math.max(0, parsed.coins) : 0,
@@ -156,9 +174,20 @@ function loadEconomyState(): EconomyState {
       owned: Array.isArray(parsed.owned) ? (parsed.owned as ShopItemId[]) : [],
       equipped:
         parsed.equipped && typeof parsed.equipped === 'object' ? parsed.equipped : {},
+      classesPassed:
+        typeof parsed.classesPassed === 'number' ? Math.max(0, parsed.classesPassed) : 0,
+      classesFailed:
+        typeof parsed.classesFailed === 'number' ? Math.max(0, parsed.classesFailed) : 0,
     };
   } catch {
-    return { coins: 0, collectedIds: [], owned: [], equipped: {} };
+    return {
+      coins: 0,
+      collectedIds: [],
+      owned: [],
+      equipped: {},
+      classesPassed: 0,
+      classesFailed: 0,
+    };
   }
 }
 
@@ -524,6 +553,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     pendingFine: boolean;
     actorIsP1: boolean;
   }>({ active: false, lockedTimer: 0, pendingFine: false, actorIsP1: true });
+
+  const [questHud, setQuestHud] = useState<{
+    active: boolean;
+    collected: number;
+    total: number;
+    distMeters: number;
+  }>({ active: false, collected: 0, total: 20, distMeters: 0 });
+  const questStartQueueRef = useRef<PowerUpQuestKind | null>(null);
 
   // Online room live HUD state
   const [onlineStatus, setOnlineStatus] = useState<OnlineStatus>('disconnected');
@@ -1105,9 +1142,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     // Collision check helper (circle vs AABB) + Walkable bridge elevation lookup
     const collidesAt = (nx: number, nz: number, r = 0.42): boolean => {
       if (nx < -185 || nx > 185 || nz < -165 || nz > 165) return true;
+      const activeQKind = world.getPowerUpQuestInfo().kind;
       for (let i = 0; i < world.colliders.length; i++) {
         if (openDoorsSet.has(i) || brokenCollidersSet.has(i)) continue;
         const c = world.colliders[i];
+        if (c.questTag === 'tinyMode' && activeQKind !== 'tinyMode') continue;
         if (
           nx + r > c.minX &&
           nx - r < c.maxX &&
@@ -1122,9 +1161,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
     const overlapScoreAt = (nx: number, nz: number, r: number): number => {
       let score = 0;
+      const activeQKind = world.getPowerUpQuestInfo().kind;
       for (let i = 0; i < world.colliders.length; i++) {
         if (openDoorsSet.has(i) || brokenCollidersSet.has(i)) continue;
         const c = world.colliders[i];
+        if (c.questTag === 'tinyMode' && activeQKind !== 'tinyMode') continue;
         const ox = Math.min(nx + r, c.maxX) - Math.max(nx - r, c.minX);
         const oz = Math.min(nz + r, c.maxZ) - Math.max(nz - r, c.minZ);
         if (ox > 0 && oz > 0) {
@@ -2220,12 +2261,34 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
+      // Activate Power-Up 20-Coin Quest Route when bought
+      if (questStartQueueRef.current) {
+        const qk = questStartQueueRef.current;
+        questStartQueueRef.current = null;
+        world.activatePowerUpQuest(qk);
+        const qInfo = world.getPowerUpQuestInfo();
+        setQuestHud({
+          active: qInfo.active,
+          collected: 0,
+          total: qInfo.totalCoins,
+          distMeters: Math.round(Math.hypot(qInfo.targetX - player.x, qInfo.targetZ - player.z)),
+        });
+      }
+
       // Tick Timed Power-Ups
       const pu = powerUpsRef.current;
       const wasTiny = pu.tinyMode > 0;
       if (pu.highJump > 0) pu.highJump = Math.max(0, pu.highJump - delta);
       if (pu.superSpeed > 0) pu.superSpeed = Math.max(0, pu.superSpeed - delta);
       if (pu.tinyMode > 0) pu.tinyMode = Math.max(0, pu.tinyMode - delta);
+
+      const curQuestInfo = world.getPowerUpQuestInfo();
+      if (curQuestInfo.active && curQuestInfo.kind && pu[curQuestInfo.kind] <= 0) {
+        world.clearPowerUpQuest();
+        setQuestHud({ active: false, collected: 0, total: 20, distMeters: 0 });
+        showToast('Se acabó el tiempo de la ruta bonus');
+      }
+
       if (wasTiny && pu.tinyMode <= 0) {
         // Ensure returning to full 1x size doesn't trap player inside furniture/walls
         if (collidesAt(player.x, player.z, 0.42)) {
@@ -2582,6 +2645,53 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
+      // Auto-collect Power-Up 20-Coin Cluster
+      const qInfoNow = world.getPowerUpQuestInfo();
+      if (qInfoNow.active) {
+        let collectedNow = 0;
+        for (let i = 0; i < world.questCoins.length; i++) {
+          const qc = world.questCoins[i];
+          if (qc.collected) continue;
+          const p1Hit =
+            Math.hypot(qc.x - player.x, qc.z - player.z) < 1.48 &&
+            Math.abs(qc.baseY - (player.y + 0.68)) < 1.95;
+          const p2Hit =
+            isLocalSplit &&
+            Math.hypot(qc.x - player2.x, qc.z - player2.z) < 1.48 &&
+            Math.abs(qc.baseY - (player2.y + 0.68)) < 1.95;
+          if (p1Hit || p2Hit) {
+            qc.collected = true;
+            qc.mesh.visible = false;
+            collectedNow++;
+          }
+        }
+        if (collectedNow > 0) {
+          retroAudio.playCoin(
+            settingsRef.current.sfxEnabled,
+            settingsRef.current.volume
+          );
+          triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 18);
+          setEconomy((prev) => ({
+            ...prev,
+            coins: prev.coins + collectedNow,
+          }));
+          const updatedInfo = world.getPowerUpQuestInfo();
+          if (updatedInfo.remainingCoins === 0) {
+            world.clearPowerUpQuest();
+            setQuestHud({ active: false, collected: 20, total: 20, distMeters: 0 });
+            retroAudio.playSuccess(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast('¡Completaste la ruta y recogiste las 20 monedas!');
+          } else {
+            showToast(
+              `+${collectedNow} moneda(s) bonus (${updatedInfo.totalCoins - updatedInfo.remainingCoins}/20)`
+            );
+          }
+        }
+      }
+
       // 5. Roof Cutaway & Current Zone Detection
       let activeZone = 'Patio Central';
       if (
@@ -2698,6 +2808,19 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           superSpeed: Math.ceil(powerUpsRef.current.superSpeed),
           tinyMode: Math.ceil(powerUpsRef.current.tinyMode),
         });
+        const qStatus = world.getPowerUpQuestInfo();
+        if (qStatus.active) {
+          setQuestHud({
+            active: true,
+            collected: qStatus.totalCoins - qStatus.remainingCoins,
+            total: qStatus.totalCoins,
+            distMeters: Math.round(
+              Math.hypot(qStatus.targetX - player.x, qStatus.targetZ - player.z)
+            ),
+          });
+        } else {
+          setQuestHud((prev) => (prev.active ? { ...prev, active: false } : prev));
+        }
       }
 
       // Render Single or Split-Screen Dual Viewports
@@ -2867,13 +2990,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         coins: prev.coins - item.price,
       }));
       powerUpsRef.current[item.id] = item.durationSec;
+      questStartQueueRef.current = item.id;
       setPowerUpHud({
         highJump: Math.ceil(powerUpsRef.current.highJump),
         superSpeed: Math.ceil(powerUpsRef.current.superSpeed),
         tinyMode: Math.ceil(powerUpsRef.current.tinyMode),
       });
       setShopOpen(false);
-      showToast(`¡${item.name} activado por ${item.durationSec}s!`);
+      showToast(
+        `¡${item.name} activado (${item.durationSec}s)! Sigue las flechas por 20 monedas`
+      );
       return;
     }
 
@@ -3145,13 +3271,36 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
-      {/* Active Power-Up Countdown Badges + Detention / Locked Class Status */}
+      {/* Class Score Badge (Passed / Failed Subjects) */}
+      <div
+        className={`pointer-events-none absolute left-3 z-20 ${
+          isLocalSplit ? 'top-23' : isOnline ? 'top-22' : 'top-15'
+        }`}
+      >
+        <div className="px-2.5 py-1 bg-[#fff9fc]/95 border-2 border-[#e68cb0] shadow-[2px_2px_0_rgba(227,131,173,0.4)] font-pixel text-[11px] text-[#7a2c53] flex items-center gap-2">
+          <span title="Materias aprobadas">✅ {economy.classesPassed}</span>
+          <span className="text-[#d6a3bc]">|</span>
+          <span title="Materias reprobadas">❌ {economy.classesFailed}</span>
+        </div>
+      </div>
+
+      {/* Active Power-Up Countdown Badges + Bonus Route + Detention / Locked Class Status */}
       {(powerUpHud.highJump > 0 ||
         powerUpHud.superSpeed > 0 ||
         powerUpHud.tinyMode > 0 ||
+        questHud.active ||
         detentionHud.active ||
         (lockedClassRoom && !classModalOpen)) && (
-        <div className="pointer-events-none absolute top-16 right-3 z-20 flex flex-col items-end gap-1.5">
+        <div
+          className={`pointer-events-none absolute right-3 z-20 flex flex-col items-end gap-1.5 ${
+            isLocalSplit ? 'top-23' : 'top-15'
+          }`}
+        >
+          {questHud.active && (
+            <div className="px-2.5 py-1 bg-[#fff9d6]/95 border-2 border-[#d49e1c] font-pixel text-[11px] text-[#664602] shadow-sm">
+              🌟 Ruta 20♡: {questHud.collected}/{questHud.total} · {questHud.distMeters}m
+            </div>
+          )}
           {powerUpHud.highJump > 0 && (
             <div className="px-2.5 py-1 bg-[#e8fff0]/95 border-2 border-[#38a162] font-pixel text-[11px] text-[#114a28] shadow-sm">
               🦘 Brinco 4x: {powerUpHud.highJump}s
@@ -3191,7 +3340,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
       {/* Interaction Feedback Toast */}
       {toastMsg && (
-        <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-20 px-4 py-2 bg-[#fff9fc]/95 border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] max-w-[88%]">
+        <div className="pointer-events-none absolute top-24 left-1/2 -translate-x-1/2 z-20 px-4 py-2 bg-[#fff9fc]/95 border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] max-w-[88%]">
           <p className="font-pixel text-xs text-[#c85e8c] text-center whitespace-nowrap truncate">
             {toastMsg}
           </p>
@@ -3720,6 +3869,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         hapticsEnabled={hapticsEnabled}
         volume={volume}
         onMinimize={() => setClassModalOpen(false)}
+        onFail={() => {
+          setEconomy((prev) => ({
+            ...prev,
+            classesFailed: prev.classesFailed + 1,
+          }));
+        }}
         onPass={() => {
           if (lockedClassRoom) {
             justPassedRoomRef.current = lockedClassRoom.roomId;
@@ -3728,7 +3883,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           setLockedClassRoom(null);
           setClassModalOpen(false);
           standUpP1QueuedRef.current = true;
-          showToast('¡Aprobaste la clase! Ya puedes salir del salón');
+          retroAudio.playCoin(sfxEnabled, volume);
+          triggerAndroidHaptic(hapticsEnabled, 24);
+          setEconomy((prev) => ({
+            ...prev,
+            coins: prev.coins + 10,
+            classesPassed: prev.classesPassed + 1,
+          }));
+          showToast('¡Aprobaste la clase! +10 monedas corazón');
         }}
       />
 

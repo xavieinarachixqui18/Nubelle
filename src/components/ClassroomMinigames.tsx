@@ -8,6 +8,7 @@ interface ClassroomMinigamesModalProps {
   subject: ClassSubject | null;
   roomName: string;
   onPass: () => void;
+  onFail?: () => void;
   onMinimize: () => void;
   sfxEnabled: boolean;
   hapticsEnabled: boolean;
@@ -318,6 +319,7 @@ export const ClassroomMinigamesModal: React.FC<ClassroomMinigamesModalProps> = (
   subject,
   roomName,
   onPass,
+  onFail,
   onMinimize,
   sfxEnabled,
   hapticsEnabled,
@@ -476,6 +478,7 @@ export const ClassroomMinigamesModal: React.FC<ClassroomMinigamesModalProps> = (
       setDrawResultMsg(
         `Obtuviste ${similarity}%. Necesitas más de 80% de similitud para salir.`
       );
+      onFail?.();
     }
   };
 
@@ -502,6 +505,7 @@ export const ClassroomMinigamesModal: React.FC<ClassroomMinigamesModalProps> = (
           triggerAndroidHaptic(hapticsEnabled, 24);
         } else {
           retroAudio.playFail(sfxEnabled, volume);
+          onFail?.();
         }
       } else {
         setMathIdx((i) => i + 1);
@@ -535,6 +539,7 @@ export const ClassroomMinigamesModal: React.FC<ClassroomMinigamesModalProps> = (
           triggerAndroidHaptic(hapticsEnabled, 24);
         } else {
           retroAudio.playFail(sfxEnabled, volume);
+          onFail?.();
         }
       } else {
         setEngIdx((i) => i + 1);

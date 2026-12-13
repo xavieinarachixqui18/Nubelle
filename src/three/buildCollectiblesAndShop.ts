@@ -1,6 +1,17 @@
 import * as THREE from 'three';
 import { AABB } from './schoolMapData';
-import type { InteractiveObject } from './buildSchoolWorld';
+import type { ElevatedSurface, InteractiveObject } from './buildSchoolWorld';
+
+export type PowerUpQuestKind = 'highJump' | 'superSpeed' | 'tinyMode';
+
+export interface PowerUpQuestInfo {
+  active: boolean;
+  kind: PowerUpQuestKind | null;
+  targetX: number;
+  targetZ: number;
+  remainingCoins: number;
+  totalCoins: number;
+}
 
 export interface RainbowCoin {
   id: string;
@@ -18,6 +29,7 @@ export interface RainbowCoin {
 export interface CollectiblesAndShopDeps {
   group: THREE.Group;
   colliders: AABB[];
+  elevatedSurfaces: ElevatedSurface[];
   registerInteractive: (item: InteractiveObject, targetMesh: THREE.Object3D) => void;
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T;
   trackMat: <T extends THREE.Material>(m: T) => T;
@@ -30,6 +42,10 @@ export interface CollectiblesAndShopDeps {
 
 export interface CollectiblesAndShopRuntime {
   coins: RainbowCoin[];
+  questCoins: RainbowCoin[];
+  activateQuest: (kind: PowerUpQuestKind) => void;
+  clearQuest: () => void;
+  getQuestInfo: () => PowerUpQuestInfo;
   update: (dt: number, elapsed: number) => void;
 }
 
@@ -224,6 +240,7 @@ export function buildCollectiblesAndShop(
   const {
     group,
     colliders,
+    elevatedSurfaces,
     registerInteractive,
     trackGeo,
     trackMat,
@@ -482,7 +499,339 @@ export function buildCollectiblesAndShop(
     shopG
   );
 
-  // Animation loop for coins & shopkeeper
+  // =========================================================================
+  // 3. POWER-UP BONUS ROUTE + 20-COIN TREASURE CLUSTER (Pre-allocated Pool)
+  // =========================================================================
+  let activeQuestKind: PowerUpQuestKind | null = null;
+  let activeTargetX = 0;
+  let activeTargetZ = 0;
+
+  const questGroup = new THREE.Group();
+  questGroup.visible = false;
+  group.add(questGroup);
+
+  const chevronGeo = trackGeo(new THREE.ConeGeometry(0.68, 1.35, 4));
+  chevronGeo.rotateX(Math.PI / 2);
+  const routeMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffdf5e,
+      emissive: 0xffaa2b,
+      emissiveIntensity: 0.72,
+      roughness: 0.25,
+    })
+  );
+  const routeRingGeo = trackGeo(new THREE.RingGeometry(0.75, 1.05, 18));
+  routeRingGeo.rotateX(-Math.PI / 2);
+  const routeRingMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x6ce3ff,
+      transparent: true,
+      opacity: 0.75,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  const ROUTE_MARKER_COUNT = 24;
+  const routeMarkers: { group: THREE.Group; arrow: THREE.Mesh; phase: number }[] = [];
+  for (let i = 0; i < ROUTE_MARKER_COUNT; i++) {
+    const mg = new THREE.Group();
+    const arrow = new THREE.Mesh(chevronGeo, routeMat);
+    arrow.position.y = 0.72;
+    addDarkEdges(arrow);
+    const ring = new THREE.Mesh(routeRingGeo, routeRingMat);
+    ring.position.y = 0.08;
+    mg.add(arrow, ring);
+    mg.visible = false;
+    questGroup.add(mg);
+    routeMarkers.push({ group: mg, arrow, phase: i * 0.45 });
+  }
+
+  // Tall glowing sky beacon at the 20-coin treasure destination
+  const skyBeamGeo = trackGeo(new THREE.CylinderGeometry(1.1, 2.2, 34, 16, 1, true));
+  const skyBeamMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xffe678,
+      transparent: true,
+      opacity: 0.26,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  const skyBeam = new THREE.Mesh(skyBeamGeo, skyBeamMat);
+  skyBeam.position.set(0, 17, 0);
+  questGroup.add(skyBeam);
+
+  // High-Jump Sky Cloud Platform at (88, 4.6, -46) — reachable ONLY with 4x Brinco Alto
+  const CLOUD_PLAT = { x: 88, y: 4.6, z: -46, w: 13.0, d: 13.0 };
+  const cloudPlatGroup = new THREE.Group();
+  cloudPlatGroup.position.set(CLOUD_PLAT.x, CLOUD_PLAT.y, CLOUD_PLAT.z);
+  cloudPlatGroup.visible = false;
+  const cloudDeckMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xfff7fc,
+      emissive: 0xffd6ec,
+      emissiveIntensity: 0.28,
+      roughness: 0.38,
+    })
+  );
+  const cloudDeck = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(CLOUD_PLAT.w, 0.7, CLOUD_PLAT.d)),
+    cloudDeckMat
+  );
+  cloudDeck.position.y = -0.35;
+  cloudDeck.castShadow = true;
+  cloudDeck.receiveShadow = true;
+  addDarkEdges(cloudDeck);
+  const cloudTrim = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(CLOUD_PLAT.w + 0.5, 0.22, CLOUD_PLAT.d + 0.5)),
+    awningMat
+  );
+  cloudTrim.position.y = -0.05;
+  addDarkEdges(cloudTrim);
+  cloudPlatGroup.add(cloudDeck, cloudTrim);
+  questGroup.add(cloudPlatGroup);
+
+  elevatedSurfaces.push({
+    minX: CLOUD_PLAT.x - CLOUD_PLAT.w / 2,
+    maxX: CLOUD_PLAT.x + CLOUD_PLAT.w / 2,
+    minZ: CLOUD_PLAT.z - CLOUD_PLAT.d / 2,
+    maxZ: CLOUD_PLAT.z + CLOUD_PLAT.d / 2,
+    getHeight: () => (activeQuestKind === 'highJump' ? CLOUD_PLAT.y : 0),
+  });
+
+  // Tiny-Mode Secret Enclosure at (33.8, -14) with 0.68m mousehole entrance on North wall
+  const TINY_PEN = { cx: 33.8, cz: -14.0, half: 3.6 };
+  const tinyPenGroup = new THREE.Group();
+  tinyPenGroup.visible = false;
+  const tinyWallMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xc299ff,
+      emissive: 0x7a48c7,
+      emissiveIntensity: 0.2,
+      roughness: 0.45,
+    })
+  );
+  const wallH = 2.6;
+  const wallSpecs: Array<{ x: number; z: number; w: number; d: number; y?: number; h?: number; collider: boolean }> = [
+    // South, West, East full enclosure walls
+    { x: TINY_PEN.cx, z: TINY_PEN.cz + TINY_PEN.half, w: TINY_PEN.half * 2 + 0.3, d: 0.36, collider: true },
+    { x: TINY_PEN.cx - TINY_PEN.half, z: TINY_PEN.cz, w: 0.36, d: TINY_PEN.half * 2, collider: true },
+    { x: TINY_PEN.cx + TINY_PEN.half, z: TINY_PEN.cz, w: 0.36, d: TINY_PEN.half * 2, collider: true },
+    // North wall split by 0.68m gap (from x=33.46 to x=34.14) — normal player r=0.42 cannot fit, tiny r=0.08 fits!
+    { x: TINY_PEN.cx - 1.97, z: TINY_PEN.cz - TINY_PEN.half, w: 3.26, d: 0.36, collider: true },
+    { x: TINY_PEN.cx + 1.97, z: TINY_PEN.cz - TINY_PEN.half, w: 3.26, d: 0.36, collider: true },
+    // Low arch lintel above the 0.68m gap (0.65m floor clearance!)
+    { x: TINY_PEN.cx, z: TINY_PEN.cz - TINY_PEN.half, w: 0.72, d: 0.36, y: 1.62, h: 1.95, collider: false },
+  ];
+  wallSpecs.forEach((ws) => {
+    const h = ws.h ?? wallH;
+    const y = ws.y ?? h / 2;
+    const m = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(ws.w, h, ws.d)), tinyWallMat);
+    m.position.set(ws.x, y, ws.z);
+    m.castShadow = true;
+    addDarkEdges(m);
+    tinyPenGroup.add(m);
+    if (ws.collider) {
+      colliders.push({
+        minX: ws.x - ws.w / 2,
+        maxX: ws.x + ws.w / 2,
+        minZ: ws.z - ws.d / 2,
+        maxZ: ws.z + ws.d / 2,
+        questTag: 'tinyMode',
+      });
+    }
+  });
+  questGroup.add(tinyPenGroup);
+
+  // 20-Coin Bonus Cluster Pool
+  const questCoins: RainbowCoin[] = [];
+  for (let i = 0; i < 20; i++) {
+    const cg = new THREE.Group();
+    const heartMesh = new THREE.Mesh(heartGeo, coinMat);
+    heartMesh.castShadow = true;
+    const outlineHull = new THREE.Mesh(heartGeo, coinOutlineMat);
+    outlineHull.scale.set(1.09, 1.09, 1.24);
+    heartMesh.add(outlineHull);
+    const sparkle = new THREE.Mesh(sparkleGeo, coinGoldMat);
+    sparkle.position.set(0.28, 0.32, 0.05);
+    cg.add(heartMesh, sparkle);
+
+    const localAura = new THREE.Mesh(auraGeo, shadowAuraMat);
+    localAura.rotation.x = -Math.PI / 2;
+    localAura.name = 'coinAura';
+    cg.add(localAura);
+    cg.visible = false;
+    questGroup.add(cg);
+
+    questCoins.push({
+      id: `quest-coin-${i}`,
+      label: 'Ruta Power-Up',
+      x: 0,
+      baseY: 0.85,
+      floorY: 0.06,
+      z: 0,
+      value: 1,
+      collected: true,
+      mesh: cg,
+      phase: i * 0.35,
+    });
+  }
+
+  const QUEST_ROUTES: Record<
+    PowerUpQuestKind,
+    {
+      waypoints: [number, number][];
+      target: [number, number];
+      floorY: number;
+      coinOffsetY: number;
+      spread: number;
+    }
+  > = {
+    // 15s @ 3x speed (31.5 m/s): ~300m open road route through West Gate onto Vía Láctea & Diamante
+    superSpeed: {
+      waypoints: [
+        [-49, 4.2],
+        [-76, 4.2],
+        [-102, 4.2],
+        [-121, 14],
+        [-121, 98],
+        [-45, 98],
+        [25, 98],
+      ],
+      target: [25, 98],
+      floorY: 0.05,
+      coinOffsetY: 0.82,
+      spread: 1.55,
+    },
+    // 30s @ 4x high jump: route across north corridor to East Yard sky cloud platform at y=4.6m
+    highJump: {
+      waypoints: [
+        [-49, 4.2],
+        [-10.3, 4.2],
+        [-10.3, -35.6],
+        [46, -35.6],
+        [88, -35.6],
+        [88, -39.5],
+      ],
+      target: [CLOUD_PLAT.x, CLOUD_PLAT.z],
+      floorY: CLOUD_PLAT.y + 0.04,
+      coinOffsetY: 0.82,
+      spread: 1.55,
+    },
+    // 20s @ 10x smaller: route to secret tiny 0.68m archway pen at (33.8, -14)
+    tinyMode: {
+      waypoints: [
+        [-49, 4.2],
+        [-10.3, 4.2],
+        [-10.3, -35.6],
+        [33.8, -35.6],
+        [33.8, -18.8],
+        [33.8, -14.0],
+      ],
+      target: [TINY_PEN.cx, TINY_PEN.cz],
+      floorY: 0.05,
+      coinOffsetY: 0.52,
+      spread: 0.92,
+    },
+  };
+
+  const activateQuest = (kind: PowerUpQuestKind) => {
+    activeQuestKind = kind;
+    const cfg = QUEST_ROUTES[kind];
+    activeTargetX = cfg.target[0];
+    activeTargetZ = cfg.target[1];
+
+    questGroup.visible = true;
+    cloudPlatGroup.visible = kind === 'highJump';
+    tinyPenGroup.visible = kind === 'tinyMode';
+    skyBeam.position.set(activeTargetX, cfg.floorY + 17, activeTargetZ);
+
+    // Sample polyline evenly for 24 glowing directional arrow beacons
+    const pts = cfg.waypoints;
+    const segLens: number[] = [];
+    let totalLen = 0;
+    for (let s = 0; s < pts.length - 1; s++) {
+      const len = Math.hypot(pts[s + 1][0] - pts[s][0], pts[s + 1][1] - pts[s][1]);
+      segLens.push(len);
+      totalLen += len;
+    }
+
+    for (let m = 0; m < routeMarkers.length; m++) {
+      const u = (m + 0.5) / routeMarkers.length;
+      const targetDist = u * totalLen;
+      let acc = 0;
+      let segIdx = 0;
+      while (segIdx < segLens.length - 1 && acc + segLens[segIdx] < targetDist) {
+        acc += segLens[segIdx];
+        segIdx++;
+      }
+      const segT = segLens[segIdx] > 0.01 ? (targetDist - acc) / segLens[segIdx] : 0;
+      const ax = THREE.MathUtils.lerp(pts[segIdx][0], pts[segIdx + 1][0], segT);
+      const az = THREE.MathUtils.lerp(pts[segIdx][1], pts[segIdx + 1][1], segT);
+      const yaw = Math.atan2(
+        pts[segIdx + 1][0] - pts[segIdx][0],
+        pts[segIdx + 1][1] - pts[segIdx][1]
+      );
+      const mk = routeMarkers[m];
+      mk.group.position.set(ax, 0, az);
+      mk.group.rotation.y = yaw;
+      mk.group.visible = true;
+    }
+
+    // Place 20 coins tightly clustered together (4 rows x 5 columns) at destination
+    for (let i = 0; i < questCoins.length; i++) {
+      const col = i % 5;
+      const row = Math.floor(i / 5);
+      const cx = activeTargetX + (col - 2) * cfg.spread;
+      const cz = activeTargetZ + (row - 1.5) * cfg.spread;
+      const c = questCoins[i];
+      c.x = cx;
+      c.z = cz;
+      c.floorY = cfg.floorY;
+      c.baseY = cfg.floorY + cfg.coinOffsetY;
+      c.collected = false;
+      c.mesh.position.set(cx, c.baseY, cz);
+      c.mesh.scale.setScalar(kind === 'tinyMode' ? 0.65 : 1.0);
+      c.mesh.visible = true;
+      const auraChild = c.mesh.children[2];
+      if (auraChild) {
+        auraChild.position.y = -(c.baseY - c.floorY);
+      }
+    }
+  };
+
+  const clearQuest = () => {
+    activeQuestKind = null;
+    questGroup.visible = false;
+    cloudPlatGroup.visible = false;
+    tinyPenGroup.visible = false;
+    for (let i = 0; i < routeMarkers.length; i++) {
+      routeMarkers[i].group.visible = false;
+    }
+    for (let i = 0; i < questCoins.length; i++) {
+      questCoins[i].collected = true;
+      questCoins[i].mesh.visible = false;
+    }
+  };
+
+  const getQuestInfo = (): PowerUpQuestInfo => {
+    let remaining = 0;
+    if (activeQuestKind) {
+      for (let i = 0; i < questCoins.length; i++) {
+        if (!questCoins[i].collected) remaining++;
+      }
+    }
+    return {
+      active: Boolean(activeQuestKind),
+      kind: activeQuestKind,
+      targetX: activeTargetX,
+      targetZ: activeTargetZ,
+      remainingCoins: remaining,
+      totalCoins: questCoins.length,
+    };
+  };
+
+  // Animation loop for coins, route beacons & shopkeeper
   const update = (_dt: number, elapsed: number) => {
     for (let i = 0; i < coins.length; i++) {
       const c = coins[i];
@@ -490,12 +839,33 @@ export function buildCollectiblesAndShop(
       const bob = Math.sin(elapsed * 3.1 + c.phase) * 0.11;
       c.mesh.position.y = c.baseY + bob;
       c.mesh.rotation.y = elapsed * 2.1 + c.phase;
-      // Keep ground aura ring steady on the floor despite bobbing
       const auraChild = c.mesh.children[2];
       if (auraChild) {
         auraChild.position.y = -(c.baseY - c.floorY + bob);
         auraChild.rotation.z = -c.mesh.rotation.y;
       }
+    }
+    if (activeQuestKind) {
+      for (let i = 0; i < questCoins.length; i++) {
+        const c = questCoins[i];
+        if (c.collected) continue;
+        const bob = Math.sin(elapsed * 3.5 + c.phase) * 0.1;
+        c.mesh.position.y = c.baseY + bob;
+        c.mesh.rotation.y = elapsed * 2.5 + c.phase;
+        const auraChild = c.mesh.children[2];
+        if (auraChild) {
+          auraChild.position.y = -(c.baseY - c.floorY + bob);
+          auraChild.rotation.z = -c.mesh.rotation.y;
+        }
+      }
+      for (let m = 0; m < routeMarkers.length; m++) {
+        const mk = routeMarkers[m];
+        const wave = 0.5 + 0.5 * Math.sin(elapsed * 5.2 - mk.phase);
+        mk.arrow.position.y = 0.65 + wave * 0.35;
+        mk.arrow.scale.setScalar(0.85 + wave * 0.25);
+      }
+      skyBeam.rotation.y = elapsed * 0.8;
+      skyBeamMat.opacity = 0.2 + Math.sin(elapsed * 3.2) * 0.08;
     }
     displayHeart.rotation.y = elapsed * 1.8;
     displayGem.rotation.y = -elapsed * 1.6;
@@ -503,5 +873,12 @@ export function buildCollectiblesAndShop(
     mochiG.position.y = 0.14 + Math.sin(elapsed * 2.5) * 0.025;
   };
 
-  return { coins, update };
+  return {
+    coins,
+    questCoins,
+    activateQuest,
+    clearQuest,
+    getQuestInfo,
+    update,
+  };
 }

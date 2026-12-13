@@ -8,6 +8,7 @@ export interface AABB {
   minZ: number;
   maxZ: number;
   id?: string;
+  questTag?: 'tinyMode';
 }
 
 export type BuildingKind =
