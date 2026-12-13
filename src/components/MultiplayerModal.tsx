@@ -469,23 +469,32 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-2 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => launchSession(true)}
-                  className="min-h-[40px] px-2 bg-[#ffe678] hover:bg-[#ffdf52] border-2 border-[#d49e1c] font-pixel text-[11px] text-[#5e4104] flex items-center justify-center gap-1 active:scale-95 transition-transform"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Crear Sala</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => launchSession(false)}
-                  className="min-h-[40px] px-2 bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-[11px] text-[#114a28] flex items-center justify-center gap-1 active:scale-95 transition-transform"
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  <span>Unirse ({roomCode || 'SOL1'})</span>
-                </button>
+              <div className="space-y-1">
+                <span className="block font-pixel text-[10px] text-[#1c5182]">
+                  1. El Anfitrión crea la sala, el Invitado se une:
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => launchSession(true)}
+                    className="min-h-[44px] px-2 bg-[#ffe678] hover:bg-[#ffdf52] border-2 border-[#d49e1c] font-pixel text-[11px] text-[#5e4104] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform"
+                  >
+                    <span className="flex items-center gap-1 font-bold">
+                      <Plus className="w-3 h-3" /> Crear Sala
+                    </span>
+                    <span className="text-[9px] text-[#7a5408]">Soy Anfitrión (Host)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => launchSession(false)}
+                    className="min-h-[44px] px-2 bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-[11px] text-[#114a28] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform"
+                  >
+                    <span className="flex items-center gap-1 font-bold">
+                      <Play className="w-3 h-3" /> Unirse
+                    </span>
+                    <span className="text-[9px] text-[#114a28]">Soy Invitado ({roomCode || 'SOL1'})</span>
+                  </button>
+                </div>
               </div>
 
               <div className="pt-1">
