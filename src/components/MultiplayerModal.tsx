@@ -125,6 +125,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   const [serverUrl, setServerUrl] = useState(
     initialConfig.serverUrl || getDefaultWsUrl()
   );
+  const [localIpInput, setLocalIpInput] = useState('');
   const [showAdvancedUrl, setShowAdvancedUrl] = useState(false);
   const [activeRooms, setActiveRooms] = useState<
     Array<{ code: string; players: number }>
@@ -501,6 +502,39 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                 >
                   <span>🔗 Copiar Link de Sala ({roomCode || 'SOL1'})</span>
                 </button>
+              </div>
+
+              <div className="pt-2 border-t border-[#b3d9ff] space-y-1.5">
+                <span className="block font-pixel text-[10px] text-[#1c5182]">
+                  📶 Red Local (Misma Red Wi-Fi / IP):
+                </span>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    placeholder="Ej. 192.168.1.50"
+                    value={localIpInput}
+                    onChange={(e) => setLocalIpInput(e.target.value)}
+                    className="flex-1 px-2 py-1 border border-[#8bc5f5] bg-white font-body text-xs text-[#164169]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      tapFeedback();
+                      const ip = localIpInput.trim();
+                      if (ip) {
+                        const customWs = `ws://${ip}:3000/ws`;
+                        setServerUrl(customWs);
+                        alert(`¡IP local aplicada!\nServidor: ${customWs}`);
+                      }
+                    }}
+                    className="px-2.5 py-1 bg-[#8ee8ad] border border-[#38a162] font-pixel text-[10px] text-[#114a28]"
+                  >
+                    Usar IP
+                  </button>
+                </div>
+                <p className="font-body text-[9px] text-[#3a6c9e] leading-tight">
+                  Introduce la IP local de la computadora anfitriona en tu red Wi-Fi.
+                </p>
               </div>
 
               <div>
