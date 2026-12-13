@@ -1,0 +1,257 @@
+import type { CharacterId } from '../three/buildBlackDogModel';
+
+export type MultiplayerMode = 'solo' | 'local' | 'online';
+
+export interface GameSessionConfig {
+  mode: MultiplayerMode;
+  p1Name: string;
+  p1Character: CharacterId;
+  p2Name: string;
+  p2Character: CharacterId;
+  roomCode: string;
+  createNewRoom?: boolean;
+  serverUrl?: string;
+}
+
+export const DEFAULT_GAME_SESSION: GameSessionConfig = {
+  mode: 'solo',
+  p1Name: 'Nubelle',
+  p1Character: 'nubelle',
+  p2Name: 'Perrito',
+  p2Character: 'perrito',
+  roomCode: 'SOL1',
+};
+
+export interface RemotePlayerState {
+  id: string;
+  name: string;
+  character: CharacterId;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  isMoving: boolean;
+  isSitting: boolean;
+  isSliding: boolean;
+  punchTimer: number;
+  equipped: Record<string, boolean>;
+}
+
+export type OnlineStatus = 'connecting' | 'connected' | 'disconnected' | 'error';
+
+export const FALLBACK_REMOTE_WS_URL =
+  'wss://ais-pre-zhcgu4wcrchm27kpear43c-583892127829.us-west1.run.app/ws';
+
+export function getDefaultWsUrl(): string {
+  if (typeof window === 'undefined') return FALLBACK_REMOTE_WS_URL;
+  const { protocol, hostname, host } = window.location;
+  // Capacitor Android WebView runs under capacitor:// or http://localhost (no port 3000)
+  if (
+    protocol === 'capacitor:' ||
+    protocol === 'file:' ||
+    (hostname === 'localhost' && !host.includes(':3000'))
+  ) {
+    return FALLBACK_REMOTE_WS_URL;
+  }
+  const wsProto = protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${wsProto}//${host}/ws`;
+}
+
+export function getApiBaseUrl(wsUrl?: string): string {
+  const target = (wsUrl || getDefaultWsUrl()).trim();
+  if (target.startsWith('wss://')) {
+    return 'https://' + target.slice(6).replace(/\/ws\/?$/, '');
+  }
+  if (target.startsWith('ws://')) {
+    return 'http://' + target.slice(5).replace(/\/ws\/?$/, '');
+  }
+  return '';
+}
+
+export interface OnlineClientCallbacks {
+  onStatusChange?: (status: OnlineStatus) => void;
+  onInit?: (payload: {
+    selfId: string;
+    code: string;
+    players: RemotePlayerState[];
+    doors: Record<string, boolean>;
+    broken: Record<string, boolean>;
+    chalkboards: Record<string, number>;
+  }) => void;
+  onPlayerJoined?: (player: RemotePlayerState) => void;
+  onPlayerState?: (player: RemotePlayerState) => void;
+  onPlayerLeft?: (id: string) => void;
+  onWorldDoor?: (id: string, isOpen: boolean) => void;
+  onWorldChalkboard?: (id: string, chalkIndex: number) => void;
+  onWorldBreak?: (id: string, destroyed: boolean) => void;
+  onWorldRepair?: () => void;
+  onChatMsg?: (msg: { id: string; name: string; text: string }) => void;
+}
+
+export class OnlineRoomClient {
+  private ws: WebSocket | null = null;
+  private closedByUser = false;
+  private reconnectTimer = 0;
+  private callbacks: OnlineClientCallbacks;
+  private joinPayload: {
+    createNewRoom?: boolean;
+    code?: string;
+    name: string;
+    character: CharacterId;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    equipped: Record<string, boolean>;
+  };
+  private wsUrl: string;
+  public selfId = '';
+  public roomCode = '';
+
+  constructor(
+    wsUrl: string,
+    joinPayload: OnlineRoomClient['joinPayload'],
+    callbacks: OnlineClientCallbacks
+  ) {
+    this.wsUrl = wsUrl || getDefaultWsUrl();
+    this.joinPayload = joinPayload;
+    this.callbacks = callbacks;
+    this.connect();
+  }
+
+  private connect() {
+    if (this.closedByUser) return;
+    this.callbacks.onStatusChange?.('connecting');
+    try {
+      const ws = new WebSocket(this.wsUrl);
+      this.ws = ws;
+
+      ws.onopen = () => {
+        if (this.closedByUser) {
+          ws.close();
+          return;
+        }
+        this.callbacks.onStatusChange?.('connected');
+        const useCreate = Boolean(this.joinPayload.createNewRoom && !this.roomCode);
+        ws.send(
+          JSON.stringify({
+            type: useCreate ? 'room:create' : 'room:join',
+            code: this.roomCode || (useCreate ? '' : this.joinPayload.code || 'SOL1'),
+            name: this.joinPayload.name,
+            character: this.joinPayload.character,
+            x: this.joinPayload.x,
+            y: this.joinPayload.y,
+            z: this.joinPayload.z,
+            yaw: this.joinPayload.yaw,
+            equipped: this.joinPayload.equipped,
+          })
+        );
+      };
+
+      ws.onmessage = (ev) => {
+        let msg: Record<string, unknown>;
+        try {
+          msg = JSON.parse(String(ev.data));
+        } catch {
+          return;
+        }
+        const type = String(msg.type || '');
+        if (type === 'room:init') {
+          this.selfId = String(msg.selfId || '');
+          this.roomCode = String(msg.code || 'SOL1');
+          this.callbacks.onInit?.({
+            selfId: this.selfId,
+            code: this.roomCode,
+            players: Array.isArray(msg.players)
+              ? (msg.players as RemotePlayerState[])
+              : [],
+            doors: (msg.doors as Record<string, boolean>) || {},
+            broken: (msg.broken as Record<string, boolean>) || {},
+            chalkboards: (msg.chalkboards as Record<string, number>) || {},
+          });
+        } else if (type === 'player:joined' && msg.player) {
+          this.callbacks.onPlayerJoined?.(msg.player as RemotePlayerState);
+        } else if (type === 'player:state' && msg.player) {
+          this.callbacks.onPlayerState?.(msg.player as RemotePlayerState);
+        } else if (type === 'player:left' && msg.id) {
+          this.callbacks.onPlayerLeft?.(String(msg.id));
+        } else if (type === 'world:door' && msg.id) {
+          this.callbacks.onWorldDoor?.(String(msg.id), Boolean(msg.isOpen));
+        } else if (type === 'world:chalkboard' && msg.id) {
+          this.callbacks.onWorldChalkboard?.(
+            String(msg.id),
+            Number(msg.chalkIndex || 0)
+          );
+        } else if (type === 'world:break' && msg.id) {
+          this.callbacks.onWorldBreak?.(String(msg.id), Boolean(msg.destroyed));
+        } else if (type === 'world:repair') {
+          this.callbacks.onWorldRepair?.();
+        } else if (type === 'chat:msg' && msg.text) {
+          this.callbacks.onChatMsg?.({
+            id: String(msg.id || ''),
+            name: String(msg.name || 'Jugador'),
+            text: String(msg.text),
+          });
+        }
+      };
+
+      ws.onerror = () => {
+        this.callbacks.onStatusChange?.('error');
+      };
+
+      ws.onclose = () => {
+        if (this.closedByUser) return;
+        this.callbacks.onStatusChange?.('disconnected');
+        window.clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = window.setTimeout(() => {
+          this.connect();
+        }, 2500);
+      };
+    } catch {
+      this.callbacks.onStatusChange?.('error');
+    }
+  }
+
+  private send(payload: Record<string, unknown>) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(payload));
+    }
+  }
+
+  public sendPlayerUpdate(state: Omit<RemotePlayerState, 'id'>) {
+    this.send({ type: 'player:update', ...state });
+  }
+
+  public sendDoor(id: string, isOpen: boolean) {
+    this.send({ type: 'world:door', id, isOpen });
+  }
+
+  public sendChalkboard(id: string, chalkIndex: number) {
+    this.send({ type: 'world:chalkboard', id, chalkIndex });
+  }
+
+  public sendBreak(id: string, destroyed: boolean) {
+    this.send({ type: 'world:break', id, destroyed });
+  }
+
+  public sendRepair() {
+    this.send({ type: 'world:repair' });
+  }
+
+  public sendChat(text: string) {
+    this.send({ type: 'chat:send', text });
+  }
+
+  public close() {
+    this.closedByUser = true;
+    window.clearTimeout(this.reconnectTimer);
+    if (this.ws) {
+      try {
+        this.ws.close();
+      } catch {
+        // Ignore close errors
+      }
+      this.ws = null;
+    }
+  }
+}

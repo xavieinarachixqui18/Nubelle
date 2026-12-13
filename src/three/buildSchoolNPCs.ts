@@ -466,7 +466,7 @@ export function buildSchoolNPCs(deps: BuildNPCsDeps): SchoolNPCSystem {
         studentSayings.map((line) => `${name}: ${line}`)
       );
       rig.seated = true;
-      rig.root.position.set(bench.seatPos.x, 0.14, bench.seatPos.z);
+      rig.root.position.set(bench.seatPos.x, (bench.seatPos.y ?? 0.78) - 0.42, bench.seatPos.z);
       rig.root.rotation.y = bench.seatYaw ?? 0;
       rig.homePos.copy(rig.root.position);
       rig.leftLeg.rotation.x = -Math.PI * 0.44;

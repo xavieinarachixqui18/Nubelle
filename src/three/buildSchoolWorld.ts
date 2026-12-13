@@ -238,6 +238,74 @@ export function drawChalkboardSlide(
   ctx.fillText(slide.line2, 256, 192);
 }
 
+function createRedBrickTexture(maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  // Raw unplastered mortar background
+  ctx.fillStyle = '#b6ada2';
+  ctx.fillRect(0, 0, 256, 256);
+
+  const brickColors = ['#9c392b', '#b14737', '#8b3024', '#bc513e', '#a43e2e', '#943528'];
+  const rows = 8;
+  const cols = 4;
+  const brickH = 256 / rows;
+  const brickW = 256 / cols;
+  const mortar = 4;
+
+  // Deterministic pseudo-random helper so texture renders crisply without flicker
+  let seed = 42;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  for (let r = 0; r < rows; r++) {
+    const offset = r % 2 === 1 ? brickW * 0.5 : 0;
+    for (let c = -1; c <= cols; c++) {
+      const bx = c * brickW + offset + mortar * 0.5;
+      const by = r * brickH + mortar * 0.5;
+      const bw = brickW - mortar;
+      const bh = brickH - mortar;
+      const baseColor = brickColors[(r * 5 + c + 12) % brickColors.length];
+
+      ctx.fillStyle = baseColor;
+      ctx.fillRect(bx, by, bw, bh);
+
+      // Top light bevel & bottom shadow bevel for rough raw brick depth
+      ctx.fillStyle = 'rgba(255, 220, 195, 0.14)';
+      ctx.fillRect(bx, by, bw, 3);
+      ctx.fillStyle = 'rgba(40, 10, 6, 0.24)';
+      ctx.fillRect(bx, by + bh - 3, bw, 3);
+
+      // Rough clay/sand speckles across each brick
+      for (let s = 0; s < 14; s++) {
+        const sx = bx + 2 + rand() * (bw - 4);
+        const sy = by + 2 + rand() * (bh - 4);
+        ctx.fillStyle = rand() > 0.5 ? 'rgba(45, 14, 10, 0.22)' : 'rgba(235, 165, 130, 0.16)';
+        ctx.fillRect(sx, sy, 2, 2);
+      }
+    }
+  }
+
+  // Subtle gritty mortar speckles
+  for (let m = 0; m < 180; m++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(80, 72, 65, 0.18)' : 'rgba(235, 228, 218, 0.18)';
+    ctx.fillRect(rand() * 256, rand() * 256, 2, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3.2, 2.2);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(1, maxAniso);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   const group = new THREE.Group();
   const colliders: AABB[] = [];
@@ -406,6 +474,14 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   );
   const bathFloorMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xe6f2ff, roughness: 0.45, metalness: 0.05 })
+  );
+  const redBrickTex = trackTex(createRedBrickTexture(maxAnisotropy));
+  const classroomBrickMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: redBrickTex,
+      roughness: 0.9,
+      metalness: 0.02,
+    })
   );
 
   // =========================================================================
@@ -1371,8 +1447,8 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       linkedInteractiveId: `${prefix}-desk`,
     });
 
-    // Bench / Chair behind the desk (offset along -local Z)
-    const seatDist = 0.74;
+    // Bench / Chair behind the desk (+40% larger proportions)
+    const seatDist = 0.92;
     const bx = dx - Math.sin(facingYaw) * seatDist;
     const bz = dz - Math.cos(facingYaw) * seatDist;
     const benchG = new THREE.Group();
@@ -1380,30 +1456,30 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     benchG.rotation.y = facingYaw;
 
     const seat = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.84, 0.08, 0.52)),
+      trackGeo(new THREE.BoxGeometry(1.18, 0.11, 0.73)),
       benchSeatMat
     );
-    seat.position.y = 0.52;
+    seat.position.y = 0.73;
     seat.castShadow = true;
     addDarkEdges(seat);
     const backRest = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.84, 0.46, 0.08)),
+      trackGeo(new THREE.BoxGeometry(1.18, 0.64, 0.11)),
       benchSeatMat
     );
-    backRest.position.set(0, 0.8, -0.22);
+    backRest.position.set(0, 1.12, -0.31);
     backRest.castShadow = true;
     addDarkEdges(backRest);
     benchG.add(seat, backRest);
 
-    const bLegGeo = trackGeo(new THREE.CylinderGeometry(0.035, 0.035, 0.52, 8));
+    const bLegGeo = trackGeo(new THREE.CylinderGeometry(0.049, 0.049, 0.73, 8));
     [
-      [-0.36, -0.2],
-      [0.36, -0.2],
-      [-0.36, 0.2],
-      [0.36, 0.2],
+      [-0.5, -0.28],
+      [0.5, -0.28],
+      [-0.5, 0.28],
+      [0.5, 0.28],
     ].forEach(([lx, lz]) => {
       const bl = new THREE.Mesh(bLegGeo, deskFrameMat);
-      bl.position.set(lx, 0.26, lz);
+      bl.position.set(lx, 0.365, lz);
       benchG.add(bl);
     });
     group.add(benchG);
@@ -1415,9 +1491,9 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
         label: 'Banca',
         actionLabel: 'Sentarse',
         mesh: benchG,
-        worldPos: new THREE.Vector3(bx, 0.55, bz),
-        radius: 1.9,
-        seatPos: new THREE.Vector3(bx, 0.56, bz),
+        worldPos: new THREE.Vector3(bx, 0.75, bz),
+        radius: 2.2,
+        seatPos: new THREE.Vector3(bx, 0.78, bz),
         seatYaw: facingYaw,
       },
       benchG
@@ -1803,13 +1879,16 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
 
   // Build every building from SCHOOL_BUILDINGS
   SCHOOL_BUILDINGS.forEach((room) => {
-    const wallMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: room.wallColor,
-        roughness: 0.72,
-        metalness: 0.02,
-      })
-    );
+    const wallMat =
+      room.kind === 'classroom'
+        ? classroomBrickMat
+        : trackMat(
+            new THREE.MeshStandardMaterial({
+              color: room.wallColor,
+              roughness: 0.72,
+              metalness: 0.02,
+            })
+          );
     const roofMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: room.roofColor,

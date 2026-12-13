@@ -16,7 +16,12 @@ import {
 } from './components/RetroModals';
 import { Nubelle3DViewer } from './components/Nubelle3DViewer';
 import { AcademyGame3D } from './components/AcademyGame3D';
+import { MultiplayerModal } from './components/MultiplayerModal';
 import { checkForAppUpdate, UpdateCheckResult } from './config/appVersion';
+import {
+  DEFAULT_GAME_SESSION,
+  GameSessionConfig,
+} from './utils/multiplayerClient';
 import { retroAudio, triggerAndroidHaptic } from './utils/retroAudio';
 
 type ScreenPhase = 'HOME' | 'MOSAIC_TRANSITION' | 'ACADEMY_3D' | 'NUBELLE_3D' | 'SLEEP';
@@ -73,6 +78,10 @@ export default function App() {
   const [showHeartSparks, setShowHeartSparks] = useState(false);
   const [hasInteracted, setHasInteracted] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [mpOpen, setMpOpen] = useState(false);
+  const [sessionConfig, setSessionConfig] = useState<GameSessionConfig>(
+    DEFAULT_GAME_SESSION
+  );
 
   // Silently check GitHub Releases for a newer APK version on launch
   useEffect(() => {
@@ -96,10 +105,10 @@ export default function App() {
     }
   }, [settings]);
 
-  // Manage BGM playback after first user gesture
+  // Manage Christmas BGM playback after first user gesture (Home & 3D Academy)
   useEffect(() => {
     if (!hasInteracted) return;
-    if (settings.music && phase === 'HOME') {
+    if (settings.music && (phase === 'HOME' || phase === 'ACADEMY_3D')) {
       retroAudio.startBgm(settings.volume);
     } else {
       retroAudio.stopBgm();
@@ -448,8 +457,21 @@ export default function App() {
               </div>
             </div>
 
-            {/* Quick access button to inspect 3D Nubelle model */}
-            <div className="relative z-20 pb-4 px-4 flex justify-end">
+            {/* Quick access buttons for Multiplayer/Character Picker & 3D Nubelle model */}
+            <div className="relative z-20 pb-4 px-4 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  registerGesture();
+                  retroAudio.playClick(settings.sfx, settings.volume);
+                  triggerAndroidHaptic(settings.haptics, 14);
+                  setMpOpen(true);
+                }}
+                className="min-h-[44px] px-3.5 bg-[#e6f5ff]/95 hover:bg-white border-2 border-[#6cb0e8] shadow-[3px_3px_0_rgba(108,176,232,0.45)] font-pixel text-xs text-[#1c5182] tracking-wide active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#2e7ec2]"
+              >
+                Multijugador 2J/Online
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
@@ -498,6 +520,21 @@ export default function App() {
                 setPhase('SLEEP');
               }}
             />
+
+            <MultiplayerModal
+              isOpen={mpOpen}
+              initialConfig={sessionConfig}
+              sfxEnabled={settings.sfx}
+              hapticsEnabled={settings.haptics}
+              volume={settings.volume}
+              onConfirm={(nextCfg) => {
+                registerGesture();
+                setSessionConfig(nextCfg);
+                setMpOpen(false);
+                setPhase('MOSAIC_TRANSITION');
+              }}
+              onClose={() => setMpOpen(false)}
+            />
           </div>
         )}
 
@@ -535,6 +572,15 @@ export default function App() {
               retroAudio.playClick(settings.sfx, settings.volume);
               setPhase('NUBELLE_3D');
             }}
+            sessionConfig={sessionConfig}
+            onUpdateSession={(nextCfg) => {
+              registerGesture();
+              setSessionConfig(nextCfg);
+            }}
+            musicEnabled={settings.music}
+            onToggleMusic={() =>
+              handleUpdateSettings({ music: !settings.music })
+            }
             sfxEnabled={settings.sfx}
             hapticsEnabled={settings.haptics}
             volume={settings.volume}

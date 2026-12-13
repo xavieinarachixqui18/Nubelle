@@ -6,17 +6,25 @@ import {
   Check,
   Hammer,
   Map as MapIcon,
+  MessageCircle,
+  Music,
   RotateCcw,
+  Send,
   ShoppingBag,
   Sparkles,
   User,
+  Users,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
-  buildNubelleModel,
   NubelleAccessoryId,
   NubelleRig,
 } from '../three/buildNubelleModel';
+import {
+  CharacterId,
+  createCharacterRig,
+} from '../three/buildBlackDogModel';
 import { SHOP_POSITION } from '../three/buildCollectiblesAndShop';
 import {
   BreakableMaterialKind,
@@ -28,7 +36,15 @@ import {
   SchoolWorld,
 } from '../three/buildSchoolWorld';
 import { PARK_ZONE, SCHOOL_BUILDINGS } from '../three/schoolMapData';
+import {
+  GameSessionConfig,
+  getDefaultWsUrl,
+  OnlineRoomClient,
+  OnlineStatus,
+  RemotePlayerState,
+} from '../utils/multiplayerClient';
 import { retroAudio, triggerAndroidHaptic } from '../utils/retroAudio';
+import { MultiplayerModal } from './MultiplayerModal';
 
 type ShopItemId = NubelleAccessoryId | 'speedBoost';
 
@@ -58,7 +74,7 @@ const SHOP_CATALOG: ShopCatalogItem[] = [
   {
     id: 'starWand',
     name: 'Varita Estrella',
-    desc: 'Varita mágica flotante en la mano de Nubelle.',
+    desc: 'Varita mágica flotante en tu mano.',
     price: 5,
     emoji: '🪄',
   },
@@ -106,7 +122,8 @@ function loadEconomyState(): EconomyState {
       coins: typeof parsed.coins === 'number' ? Math.max(0, parsed.coins) : 0,
       collectedIds: Array.isArray(parsed.collectedIds) ? parsed.collectedIds : [],
       owned: Array.isArray(parsed.owned) ? (parsed.owned as ShopItemId[]) : [],
-      equipped: parsed.equipped && typeof parsed.equipped === 'object' ? parsed.equipped : {},
+      equipped:
+        parsed.equipped && typeof parsed.equipped === 'object' ? parsed.equipped : {},
     };
   } catch {
     return { coins: 0, collectedIds: [], owned: [], equipped: {} };
@@ -125,6 +142,10 @@ function saveEconomyState(state: EconomyState) {
 interface AcademyGame3DProps {
   onBackHome: () => void;
   onOpenModelViewer: () => void;
+  sessionConfig: GameSessionConfig;
+  onUpdateSession: (next: GameSessionConfig) => void;
+  musicEnabled: boolean;
+  onToggleMusic: () => void;
   sfxEnabled: boolean;
   hapticsEnabled: boolean;
   volume: number;
@@ -145,9 +166,265 @@ function detectSoftwareWebGL(): boolean {
   return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
 }
 
+interface NameTagRuntime {
+  sprite: THREE.Sprite;
+  texture: THREE.CanvasTexture;
+  material: THREE.SpriteMaterial;
+  dispose: () => void;
+}
+
+function createNameTagSprite(text: string, bgColor = '#fff7fb', borderColor = '#d94884'): NameTagRuntime {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = bgColor;
+  ctx.beginPath();
+  ctx.roundRect(12, 10, 232, 44, 14);
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = borderColor;
+  ctx.stroke();
+
+  ctx.fillStyle = borderColor === '#1f2029' ? '#1f2029' : '#8f2957';
+  ctx.font = 'bold 24px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text.slice(0, 14), 128, 33);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.SpriteMaterial({ map: texture, depthTest: false });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(1.75, 0.44, 1);
+  sprite.position.set(0, 2.9, 0);
+  sprite.renderOrder = 10;
+
+  return {
+    sprite,
+    texture,
+    material,
+    dispose: () => {
+      texture.dispose();
+      material.dispose();
+    },
+  };
+}
+
+function animateCharacterRig(
+  rig: NubelleRig,
+  state: {
+    isMoving: boolean;
+    isSitting: boolean;
+    isSliding: boolean;
+    isClimbing?: boolean;
+    seesawAngle?: number | null;
+    punchTimer: number;
+  },
+  t: number,
+  delta: number
+) {
+  rig.floatingHandGroup.position.y = 0.86 + Math.sin(t * 2.8) * 0.055;
+  rig.tailGroup.rotation.y = Math.sin(t * (state.isMoving ? 6 : 2.6)) * 0.16;
+  rig.starAccessory.rotation.z = Math.sin(t * 2.1) * 0.06;
+
+  if (state.isSliding) {
+    rig.leftLegGroup.rotation.x = THREE.MathUtils.damp(
+      rig.leftLegGroup.rotation.x,
+      -Math.PI * 0.46,
+      14,
+      delta
+    );
+    rig.rightLegGroup.rotation.x = THREE.MathUtils.damp(
+      rig.rightLegGroup.rotation.x,
+      -Math.PI * 0.46,
+      14,
+      delta
+    );
+    rig.leftArmGroup.rotation.x = THREE.MathUtils.damp(
+      rig.leftArmGroup.rotation.x,
+      -2.2 + Math.sin(t * 14) * 0.15,
+      14,
+      delta
+    );
+    rig.rightArmGroup.rotation.x = THREE.MathUtils.damp(
+      rig.rightArmGroup.rotation.x,
+      -2.2 - Math.sin(t * 14) * 0.15,
+      14,
+      delta
+    );
+    rig.bodyGroup.rotation.x = THREE.MathUtils.damp(
+      rig.bodyGroup.rotation.x,
+      -0.34,
+      12,
+      delta
+    );
+    rig.bodyGroup.position.y = 0;
+  } else if (state.isClimbing) {
+    const climbStride = Math.sin(t * 14) * 0.65;
+    rig.leftLegGroup.rotation.x = climbStride;
+    rig.rightLegGroup.rotation.x = -climbStride;
+    rig.rightArmGroup.rotation.x = -climbStride * 0.85 - 0.5;
+    rig.leftArmGroup.rotation.x = climbStride * 0.85 - 0.5;
+    rig.bodyGroup.rotation.x = THREE.MathUtils.damp(
+      rig.bodyGroup.rotation.x,
+      0.16,
+      12,
+      delta
+    );
+    rig.bodyGroup.position.y = Math.abs(Math.sin(t * 14)) * 0.04;
+  } else if (state.seesawAngle !== null && state.seesawAngle !== undefined) {
+    const ang = state.seesawAngle;
+    rig.leftLegGroup.rotation.x = THREE.MathUtils.damp(
+      rig.leftLegGroup.rotation.x,
+      -Math.PI * 0.45,
+      12,
+      delta
+    );
+    rig.rightLegGroup.rotation.x = THREE.MathUtils.damp(
+      rig.rightLegGroup.rotation.x,
+      -Math.PI * 0.45,
+      12,
+      delta
+    );
+    rig.leftArmGroup.rotation.x = THREE.MathUtils.damp(
+      rig.leftArmGroup.rotation.x,
+      -0.98 - ang * 0.4,
+      12,
+      delta
+    );
+    rig.rightArmGroup.rotation.x = THREE.MathUtils.damp(
+      rig.rightArmGroup.rotation.x,
+      -0.98 - ang * 0.4,
+      12,
+      delta
+    );
+    rig.bodyGroup.rotation.z = THREE.MathUtils.damp(
+      rig.bodyGroup.rotation.z,
+      -ang * 0.52,
+      10,
+      delta
+    );
+    rig.bodyGroup.rotation.x = THREE.MathUtils.damp(
+      rig.bodyGroup.rotation.x,
+      0.08,
+      10,
+      delta
+    );
+    rig.bodyGroup.position.y = Math.max(0, Math.sin(ang) * 0.04);
+  } else if (state.isSitting) {
+    rig.leftLegGroup.rotation.x = THREE.MathUtils.damp(
+      rig.leftLegGroup.rotation.x,
+      -Math.PI * 0.44 + Math.sin(t * 2.5) * 0.06,
+      12,
+      delta
+    );
+    rig.rightLegGroup.rotation.x = THREE.MathUtils.damp(
+      rig.rightLegGroup.rotation.x,
+      -Math.PI * 0.44 - Math.sin(t * 2.5) * 0.06,
+      12,
+      delta
+    );
+    rig.bodyGroup.rotation.x = THREE.MathUtils.damp(
+      rig.bodyGroup.rotation.x,
+      0,
+      10,
+      delta
+    );
+    rig.bodyGroup.rotation.z = THREE.MathUtils.damp(
+      rig.bodyGroup.rotation.z,
+      0,
+      10,
+      delta
+    );
+    rig.bodyGroup.position.y = Math.sin(t * 2.2) * 0.015;
+  } else if (state.isMoving) {
+    const stride = Math.sin(t * 11) * 0.55;
+    rig.leftLegGroup.rotation.x = stride;
+    rig.rightLegGroup.rotation.x = -stride;
+    rig.rightArmGroup.rotation.x = stride * 0.6;
+    rig.leftArmGroup.rotation.x = -stride * 0.5;
+    rig.bodyGroup.rotation.x = THREE.MathUtils.damp(
+      rig.bodyGroup.rotation.x,
+      0,
+      10,
+      delta
+    );
+    rig.bodyGroup.rotation.z = THREE.MathUtils.damp(
+      rig.bodyGroup.rotation.z,
+      0,
+      10,
+      delta
+    );
+    rig.bodyGroup.position.y = Math.abs(Math.sin(t * 11)) * 0.05;
+  } else {
+    rig.leftLegGroup.rotation.x = THREE.MathUtils.damp(
+      rig.leftLegGroup.rotation.x,
+      0,
+      10,
+      delta
+    );
+    rig.rightLegGroup.rotation.x = THREE.MathUtils.damp(
+      rig.rightLegGroup.rotation.x,
+      0,
+      10,
+      delta
+    );
+    rig.rightArmGroup.rotation.x = THREE.MathUtils.damp(
+      rig.rightArmGroup.rotation.x,
+      0,
+      10,
+      delta
+    );
+    rig.leftArmGroup.rotation.x = THREE.MathUtils.damp(
+      rig.leftArmGroup.rotation.x,
+      0,
+      10,
+      delta
+    );
+    rig.bodyGroup.rotation.x = THREE.MathUtils.damp(
+      rig.bodyGroup.rotation.x,
+      0,
+      10,
+      delta
+    );
+    rig.bodyGroup.rotation.z = THREE.MathUtils.damp(
+      rig.bodyGroup.rotation.z,
+      0,
+      10,
+      delta
+    );
+    rig.bodyGroup.position.y = Math.sin(t * 2.2) * 0.02;
+  }
+
+  if (state.punchTimer > 0) {
+    const punchSwing = Math.sin((1 - state.punchTimer / 0.28) * Math.PI);
+    rig.rightArmGroup.rotation.x = -1.78 * punchSwing;
+    rig.floatingHandGroup.position.z = 0.34 + punchSwing * 0.56;
+    rig.bodyGroup.rotation.y = -0.36 * punchSwing;
+  } else {
+    rig.floatingHandGroup.position.z = THREE.MathUtils.damp(
+      rig.floatingHandGroup.position.z,
+      0.34,
+      14,
+      delta
+    );
+    rig.bodyGroup.rotation.y = THREE.MathUtils.damp(
+      rig.bodyGroup.rotation.y,
+      0,
+      14,
+      delta
+    );
+  }
+}
+
 export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   onBackHome,
   onOpenModelViewer,
+  sessionConfig,
+  onUpdateSession,
+  musicEnabled,
+  onToggleMusic,
   sfxEnabled,
   hapticsEnabled,
   volume,
@@ -159,38 +436,64 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     id: string;
     actionLabel: string;
   } | null>(null);
+  const [nearbyInteractiveP2, setNearbyInteractiveP2] = useState<{
+    id: string;
+    actionLabel: string;
+  } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
+  const [mpModalOpen, setMpModalOpen] = useState(false);
   const [playerMapPos, setPlayerMapPos] = useState({ x: -19.0, z: 4.2 });
   const [isSitting, setIsSitting] = useState(false);
   const [ridingSeesaw, setRidingSeesaw] = useState(false);
+  const [isSittingP2, setIsSittingP2] = useState(false);
+  const [ridingSeesawP2, setRidingSeesawP2] = useState(false);
   const [brokenCount, setBrokenCount] = useState(0);
   const [economy, setEconomy] = useState<EconomyState>(() => loadEconomyState());
   const [totalMapCoins, setTotalMapCoins] = useState(34);
 
+  // Online room live HUD state
+  const [onlineStatus, setOnlineStatus] = useState<OnlineStatus>('disconnected');
+  const [activeRoomCode, setActiveRoomCode] = useState(sessionConfig.roomCode || 'SOL1');
+  const [onlinePlayerCount, setOnlinePlayerCount] = useState(1);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatInput, setChatInput] = useState('');
+  const [chatMessages, setChatMessages] = useState<
+    Array<{ id: string; name: string; text: string }>
+  >([]);
+
   // Mutable refs accessed cleanly inside Three.js animation loop
   const keysRef = useRef<Record<string, boolean>>({});
   const joyVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const joy2VecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const jumpQueuedRef = useRef(false);
+  const jump2QueuedRef = useRef(false);
   const punchQueuedRef = useRef(false);
+  const punch2QueuedRef = useRef(false);
   const repairAllRef = useRef(false);
   const interactRequestedRef = useRef<string | null>(null);
+  const interact2RequestedRef = useRef<string | null>(null);
   const teleportQueueRef = useRef<{ x: number; z: number } | null>(null);
   const respawnCoinsRef = useRef(false);
   const nubelleRigRef = useRef<NubelleRig | null>(null);
+  const onlineClientRef = useRef<OnlineRoomClient | null>(null);
   const economyRef = useRef<EconomyState>(economy);
   economyRef.current = economy;
   const settingsRef = useRef({ sfxEnabled, hapticsEnabled, volume });
   settingsRef.current = { sfxEnabled, hapticsEnabled, volume };
 
-  // Touch joystick visual state
+  // Touch joystick visual state (P1 + P2)
   const [joyKnob, setJoyKnob] = useState({ x: 0, y: 0, active: false });
   const joyOriginRef = useRef<{ x: number; y: number; pointerId: number } | null>(
     null
   );
+  const [joy2Knob, setJoy2Knob] = useState({ x: 0, y: 0, active: false });
+  const joy2OriginRef = useRef<{ x: number; y: number; pointerId: number } | null>(
+    null
+  );
 
-  // Sync equipped 3D accessories on Nubelle whenever economy state changes
+  // Sync equipped 3D accessories on P1 character whenever economy state changes
   useEffect(() => {
     saveEconomyState(economy);
     if (nubelleRigRef.current) {
@@ -218,6 +521,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const mountEl = mountRef.current;
     if (!mountEl) return;
 
+    const isLocalSplit = sessionConfig.mode === 'local';
+    const isOnline = sessionConfig.mode === 'online';
+
     const isSoftwareGl = detectSoftwareWebGL();
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xdff2ff);
@@ -226,7 +532,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const w = mountEl.clientWidth || 390;
     const h = mountEl.clientHeight || 740;
 
-    const camera = new THREE.PerspectiveCamera(48, w / h, 0.15, 420);
+    const camera = new THREE.PerspectiveCamera(
+      48,
+      isLocalSplit ? w / 2 / h : w / h,
+      0.15,
+      420
+    );
+    const camera2 = isLocalSplit
+      ? new THREE.PerspectiveCamera(48, w / 2 / h, 0.15, 420)
+      : null;
+
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
       powerPreference: 'high-performance',
@@ -345,8 +660,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }
     };
 
-    // Spawn playable Nubelle in the 2x enlarged central plaza
-    const nubelle: NubelleRig = buildNubelleModel(maxAniso);
+    // Spawn Player 1 (Nubelle or Roblox Black Dog)
+    const nubelle: NubelleRig = createCharacterRig(sessionConfig.p1Character, maxAniso);
     nubelle.root.scale.setScalar(0.84);
     nubelle.root.position.set(-19.0, 0, 4.2);
     nubelle.root.rotation.y = Math.PI / 2;
@@ -359,6 +674,105 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     });
     nubelleRigRef.current = nubelle;
     scene.add(nubelle.root);
+
+    const p1Tag =
+      isLocalSplit || isOnline
+        ? createNameTagSprite(
+            isLocalSplit ? `J1 · ${sessionConfig.p1Name}` : sessionConfig.p1Name,
+            '#fff7fb',
+            '#d94884'
+          )
+        : null;
+    if (p1Tag) nubelle.root.add(p1Tag.sprite);
+
+    // Spawn Player 2 for Local Split-Screen
+    const p2Rig: NubelleRig | null = isLocalSplit
+      ? createCharacterRig(sessionConfig.p2Character, maxAniso)
+      : null;
+    let p2Tag: NameTagRuntime | null = null;
+    if (p2Rig) {
+      p2Rig.root.scale.setScalar(0.84);
+      p2Rig.root.position.set(-15.8, 0, 4.2);
+      p2Rig.root.rotation.y = Math.PI / 2;
+      p2Tag = createNameTagSprite(`J2 · ${sessionConfig.p2Name}`, '#effff5', '#1d8a4b');
+      p2Rig.root.add(p2Tag.sprite);
+      scene.add(p2Rig.root);
+    }
+
+    // Remote Players Map (for Online WebSocket Multiplayer)
+    interface RemotePlayerRuntime {
+      state: RemotePlayerState;
+      character: CharacterId;
+      rig: NubelleRig;
+      tag: NameTagRuntime;
+      renderX: number;
+      renderY: number;
+      renderZ: number;
+      renderYaw: number;
+    }
+    const remotePlayers = new Map<string, RemotePlayerRuntime>();
+
+    const spawnOrUpdateRemotePlayer = (rp: RemotePlayerState) => {
+      let entry = remotePlayers.get(rp.id);
+      if (!entry) {
+        const rig = createCharacterRig(rp.character, maxAniso);
+        rig.root.scale.setScalar(0.84);
+        rig.root.position.set(rp.x, rp.y, rp.z);
+        rig.root.rotation.y = rp.yaw;
+        rig.setAccessories(rp.equipped || {});
+        const tag = createNameTagSprite(
+          rp.name,
+          rp.character === 'perrito' ? '#f1ecff' : '#eef8ff',
+          rp.character === 'perrito' ? '#1f2029' : '#2e7ec2'
+        );
+        rig.root.add(tag.sprite);
+        scene.add(rig.root);
+        entry = {
+          state: { ...rp },
+          character: rp.character,
+          rig,
+          tag,
+          renderX: rp.x,
+          renderY: rp.y,
+          renderZ: rp.z,
+          renderYaw: rp.yaw,
+        };
+        remotePlayers.set(rp.id, entry);
+      } else {
+        if (entry.character !== rp.character) {
+          scene.remove(entry.rig.root);
+          entry.tag.dispose();
+          entry.rig.dispose();
+          const newRig = createCharacterRig(rp.character, maxAniso);
+          newRig.root.scale.setScalar(0.84);
+          newRig.root.position.set(entry.renderX, entry.renderY, entry.renderZ);
+          newRig.root.rotation.y = entry.renderYaw;
+          const newTag = createNameTagSprite(
+            rp.name,
+            rp.character === 'perrito' ? '#f1ecff' : '#eef8ff',
+            rp.character === 'perrito' ? '#1f2029' : '#2e7ec2'
+          );
+          newRig.root.add(newTag.sprite);
+          scene.add(newRig.root);
+          entry.rig = newRig;
+          entry.tag = newTag;
+          entry.character = rp.character;
+        }
+        entry.state = { ...rp };
+        entry.rig.setAccessories(rp.equipped || {});
+      }
+      setOnlinePlayerCount(1 + remotePlayers.size);
+    };
+
+    const removeRemotePlayer = (id: string) => {
+      const entry = remotePlayers.get(id);
+      if (!entry) return;
+      scene.remove(entry.rig.root);
+      entry.tag.dispose();
+      entry.rig.dispose();
+      remotePlayers.delete(id);
+      setOnlinePlayerCount(1 + remotePlayers.size);
+    };
 
     // Sync already-collected coins from localStorage
     setTotalMapCoins(world.coins.length);
@@ -375,18 +789,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       renderer.compile(scene, camera);
     }
 
-    // Player physics & camera state
-    const player = {
-      x: -19.0,
-      y: 0,
-      z: 4.2,
-      vy: 0,
-      yaw: Math.PI / 2,
-      grounded: true,
-      punchTimer: 0,
-      sittingOn: null as InteractiveObject | null,
-      seesawBoostPhase: 0,
-      slideAnim: null as {
+    // Player physics & camera state (P1 + P2)
+    interface PlayerRuntime {
+      x: number;
+      y: number;
+      z: number;
+      vy: number;
+      yaw: number;
+      grounded: boolean;
+      punchTimer: number;
+      stepSoundAccum: number;
+      isMoving: boolean;
+      sittingOn: InteractiveObject | null;
+      seesawBoostPhase: number;
+      slideAnim: {
         stage: 'climb' | 'launch' | 'slide' | 'land';
         climb: THREE.Vector3;
         top: THREE.Vector3;
@@ -394,7 +810,37 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         end: THREE.Vector3;
         land: THREE.Vector3;
         progress: number;
-      } | null,
+      } | null;
+    }
+
+    const player: PlayerRuntime = {
+      x: -19.0,
+      y: 0,
+      z: 4.2,
+      vy: 0,
+      yaw: Math.PI / 2,
+      grounded: true,
+      punchTimer: 0,
+      stepSoundAccum: 0.22,
+      isMoving: false,
+      sittingOn: null,
+      seesawBoostPhase: 0,
+      slideAnim: null,
+    };
+
+    const player2: PlayerRuntime = {
+      x: -15.8,
+      y: 0,
+      z: 4.2,
+      vy: 0,
+      yaw: Math.PI / 2,
+      grounded: true,
+      punchTimer: 0,
+      stepSoundAccum: 0.22,
+      isMoving: false,
+      sittingOn: null,
+      seesawBoostPhase: 0,
+      slideAnim: null,
     };
 
     const camState = {
@@ -409,12 +855,162 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       pointerId: -1,
     };
 
+    const cam2State = {
+      yaw: -Math.PI * 0.52,
+      pitch: 0.38,
+      distance: 7.8,
+      dragging: false,
+      lastX: 0,
+      lastY: 0,
+      downX: 0,
+      downY: 0,
+      pointerId: -1,
+    };
+
     const openDoorsSet = new Set<number>();
     const brokenCollidersSet = new Set<number>();
 
-    const triggerInteraction = (item: InteractiveObject) => {
+    const applyRemoteBreak = (id: string, destroyed: boolean) => {
+      const b = world.breakables.find((item) => item.id === id);
+      if (!b || b.broken) return;
+      b.shakeTimer = 0.28;
+      spawnShards(
+        b.worldPos.x,
+        Math.max(0.9, b.worldPos.y),
+        b.worldPos.z,
+        b.kind,
+        destroyed ? 12 : 5
+      );
+      if (destroyed) {
+        b.hp = 0;
+        b.broken = true;
+        for (let m = 0; m < b.meshes.length; m++) {
+          b.meshes[m].visible = false;
+        }
+        if (b.colliderIndices) {
+          for (let c = 0; c < b.colliderIndices.length; c++) {
+            brokenCollidersSet.add(b.colliderIndices[c]);
+          }
+        }
+        if (b.linkedInteractiveId) {
+          const linked = world.interactives.find(
+            (it) => it.id === b.linkedInteractiveId
+          );
+          if (linked) linked.broken = true;
+        }
+        setBrokenCount((prev) => prev + 1);
+      }
+    };
+
+    // Connect Online Room Client if online mode is active
+    let onlineClient: OnlineRoomClient | null = null;
+    if (isOnline) {
+      onlineClient = new OnlineRoomClient(
+        sessionConfig.serverUrl || getDefaultWsUrl(),
+        {
+          createNewRoom: sessionConfig.createNewRoom,
+          code: sessionConfig.roomCode,
+          name: sessionConfig.p1Name,
+          character: sessionConfig.p1Character,
+          x: player.x,
+          y: player.y,
+          z: player.z,
+          yaw: player.yaw,
+          equipped: economyRef.current.equipped as Record<string, boolean>,
+        },
+        {
+          onStatusChange: (status) => {
+            setOnlineStatus(status);
+          },
+          onInit: (payload) => {
+            setActiveRoomCode(payload.code);
+            showToast(`Conectado a sala ${payload.code}`);
+            payload.players.forEach((rp) => spawnOrUpdateRemotePlayer(rp));
+            // Sync room doors, broken items & chalkboards
+            Object.entries(payload.doors).forEach(([doorId, open]) => {
+              const item = world.interactives.find((it) => it.id === doorId);
+              if (item && item.kind === 'door') {
+                item.isOpen = open;
+                if (item.doorColliderIndex !== undefined) {
+                  if (open) openDoorsSet.add(item.doorColliderIndex);
+                  else openDoorsSet.delete(item.doorColliderIndex);
+                }
+                item.actionLabel = open ? 'Cerrar Puerta' : 'Abrir Puerta';
+              }
+            });
+            Object.entries(payload.broken).forEach(([breakId, isBroken]) => {
+              if (isBroken) applyRemoteBreak(breakId, true);
+            });
+            Object.entries(payload.chalkboards).forEach(([boardId, idx]) => {
+              const board = world.interactives.find((it) => it.id === boardId);
+              if (board && board.chalkCanvas && board.chalkTexture) {
+                board.chalkIndex = idx;
+                drawChalkboardSlide(board.chalkCanvas, idx, 'Academia Arcoíris');
+                board.chalkTexture.needsUpdate = true;
+              }
+            });
+          },
+          onPlayerJoined: (rp) => {
+            spawnOrUpdateRemotePlayer(rp);
+            showToast(`${rp.name} entró a la sala`);
+          },
+          onPlayerState: (rp) => {
+            spawnOrUpdateRemotePlayer(rp);
+          },
+          onPlayerLeft: (id) => {
+            const left = remotePlayers.get(id);
+            if (left) showToast(`${left.state.name} salió de la sala`);
+            removeRemotePlayer(id);
+          },
+          onWorldDoor: (id, isOpen) => {
+            const item = world.interactives.find((it) => it.id === id);
+            if (item && item.kind === 'door') {
+              item.isOpen = isOpen;
+              if (item.doorColliderIndex !== undefined) {
+                if (isOpen) openDoorsSet.add(item.doorColliderIndex);
+                else openDoorsSet.delete(item.doorColliderIndex);
+              }
+              item.actionLabel = isOpen ? 'Cerrar Puerta' : 'Abrir Puerta';
+            }
+          },
+          onWorldChalkboard: (id, chalkIndex) => {
+            const board = world.interactives.find((it) => it.id === id);
+            if (board && board.chalkCanvas && board.chalkTexture) {
+              board.chalkIndex = chalkIndex;
+              drawChalkboardSlide(board.chalkCanvas, chalkIndex, 'Academia Arcoíris');
+              board.chalkTexture.needsUpdate = true;
+            }
+          },
+          onWorldBreak: (id, destroyed) => {
+            applyRemoteBreak(id, destroyed);
+          },
+          onWorldRepair: () => {
+            brokenCollidersSet.clear();
+            openDoorsSet.clear();
+            world.repairAllBreakables();
+            setBrokenCount(0);
+            showToast('¡Sala reparada!');
+          },
+          onChatMsg: (msg) => {
+            setChatMessages((prev) => [...prev.slice(-18), msg]);
+            showToast(`${msg.name}: ${msg.text}`);
+          },
+        }
+      );
+      onlineClientRef.current = onlineClient;
+    }
+
+    const triggerInteractionFor = (
+      item: InteractiveObject,
+      actor: PlayerRuntime,
+      actorRig: NubelleRig,
+      isP1: boolean
+    ) => {
       const { sfxEnabled: sfx, hapticsEnabled: hap, volume: vol } =
         settingsRef.current;
+
+      const setSittingFlag = isP1 ? setIsSitting : setIsSittingP2;
+      const setSeesawFlag = isP1 ? setRidingSeesaw : setRidingSeesawP2;
 
       if (item.kind === 'door') {
         item.isOpen = !item.isOpen;
@@ -426,6 +1022,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         triggerAndroidHaptic(hap, 14);
         item.actionLabel = item.isOpen ? 'Cerrar Puerta' : 'Abrir Puerta';
         showToast(item.isOpen ? `${item.label} abierta` : `${item.label} cerrada`);
+        onlineClient?.sendDoor(item.id, Boolean(item.isOpen));
       } else if (item.kind === 'window') {
         item.isOpen = !item.isOpen;
         retroAudio.playWindow(sfx, vol);
@@ -437,21 +1034,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           retroAudio.playClick(sfx, vol);
           triggerAndroidHaptic(hap, 10);
           showToast(`${item.occupiedBy} está estudiando en esta banca`);
-        } else if (player.sittingOn?.id === item.id) {
-          player.sittingOn = null;
-          player.y = 0;
-          setIsSitting(false);
+        } else if (actor.sittingOn?.id === item.id) {
+          actor.sittingOn = null;
+          actor.y = 0;
+          setSittingFlag(false);
           retroAudio.playBack(sfx, vol);
         } else if (item.seatPos) {
-          player.sittingOn = item;
-          player.x = item.seatPos.x;
-          player.z = item.seatPos.z;
-          player.y = 0.22;
-          player.yaw = item.seatYaw ?? 0;
-          setIsSitting(true);
+          actor.sittingOn = item;
+          actor.x = item.seatPos.x;
+          actor.z = item.seatPos.z;
+          actor.y = Math.max(0.22, item.seatPos.y - 0.36);
+          actor.yaw = item.seatYaw ?? 0;
+          setSittingFlag(true);
           retroAudio.playSit(sfx, vol);
           triggerAndroidHaptic(hap, 14);
-          showToast(`Sentada en ${item.label.toLowerCase()} (muévete para levantarte)`);
+          showToast(`Sentado en ${item.label.toLowerCase()} (muévete para levantarte)`);
         }
       } else if (item.kind === 'desk') {
         retroAudio.playClick(sfx, vol);
@@ -471,6 +1068,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           drawChalkboardSlide(item.chalkCanvas, item.chalkIndex, 'Academia Arcoíris');
           item.chalkTexture.needsUpdate = true;
         }
+        onlineClient?.sendChalkboard(item.id, item.chalkIndex);
         showToast('Pizarra actualizada con gis pastel');
       } else if (item.kind === 'faucet') {
         item.isOpen = !item.isOpen;
@@ -495,33 +1093,33 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         showToast(item.npcLines[lineIdx % item.npcLines.length]);
         item.npcLineIndex = (lineIdx + 1) % item.npcLines.length;
       } else if (item.kind === 'seesaw') {
-        if (player.sittingOn?.id === item.id) {
-          player.sittingOn = null;
-          player.y = 0;
-          nubelle.bodyGroup.rotation.z = 0;
-          setIsSitting(false);
-          setRidingSeesaw(false);
+        if (actor.sittingOn?.id === item.id) {
+          actor.sittingOn = null;
+          actor.y = 0;
+          actorRig.bodyGroup.rotation.z = 0;
+          setSittingFlag(false);
+          setSeesawFlag(false);
           retroAudio.playBack(sfx, vol);
         } else if (item.seatPos) {
-          player.sittingOn = item;
-          player.x = item.seatPos.x;
-          player.z = item.seatPos.z;
-          player.y = item.seatPos.y;
-          player.yaw = item.seatYaw ?? 0;
-          setIsSitting(true);
-          setRidingSeesaw(true);
+          actor.sittingOn = item;
+          actor.x = item.seatPos.x;
+          actor.z = item.seatPos.z;
+          actor.y = item.seatPos.y;
+          actor.yaw = item.seatYaw ?? 0;
+          setSittingFlag(true);
+          setSeesawFlag(true);
           retroAudio.playSit(sfx, vol);
           triggerAndroidHaptic(hap, 14);
           showToast('¡En el subibaja! Pulsa Impulso para mecerte más');
         }
       } else if (item.kind === 'slide' && item.slideStartPos && item.slideEndPos) {
-        player.sittingOn = null;
-        setIsSitting(false);
-        setRidingSeesaw(false);
+        actor.sittingOn = null;
+        setSittingFlag(false);
+        setSeesawFlag(false);
         const climb = item.slideClimbPos ?? item.slideStartPos;
         const top = item.slideTopPos ?? item.slideStartPos;
         const land = item.slideLandPos ?? item.slideEndPos;
-        player.slideAnim = {
+        actor.slideAnim = {
           stage: 'climb',
           climb,
           top,
@@ -530,10 +1128,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           land,
           progress: 0,
         };
-        player.x = climb.x;
-        player.y = climb.y;
-        player.z = climb.z;
-        player.yaw = Math.PI / 2;
+        actor.x = climb.x;
+        actor.y = climb.y;
+        actor.z = climb.z;
+        actor.yaw = Math.PI / 2;
         retroAudio.playSit(sfx, vol);
         triggerAndroidHaptic(hap, 16);
         showToast('¡Subiendo a la resbaladilla arcoíris!');
@@ -544,52 +1142,91 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }
     };
 
-    // Pointer Orbit + Tap-to-Interact Raycasting
+    // Pointer Orbit + Tap-to-Interact Raycasting (supports Left/Right split-screen halves)
     const canvas = renderer.domElement;
     const onPointerDown = (e: PointerEvent) => {
-      if (camState.pointerId !== -1) return;
-      camState.pointerId = e.pointerId;
-      camState.dragging = true;
-      camState.lastX = e.clientX;
-      camState.lastY = e.clientY;
-      camState.downX = e.clientX;
-      camState.downY = e.clientY;
+      const rect = canvas.getBoundingClientRect();
+      const isRightHalf =
+        isLocalSplit && e.clientX >= rect.left + rect.width / 2;
+      if (isRightHalf) {
+        if (cam2State.pointerId !== -1) return;
+        cam2State.pointerId = e.pointerId;
+        cam2State.dragging = true;
+        cam2State.lastX = e.clientX;
+        cam2State.lastY = e.clientY;
+        cam2State.downX = e.clientX;
+        cam2State.downY = e.clientY;
+      } else {
+        if (camState.pointerId !== -1) return;
+        camState.pointerId = e.pointerId;
+        camState.dragging = true;
+        camState.lastX = e.clientX;
+        camState.lastY = e.clientY;
+        camState.downX = e.clientX;
+        camState.downY = e.clientY;
+      }
     };
     const onPointerMove = (e: PointerEvent) => {
-      if (!camState.dragging || e.pointerId !== camState.pointerId) return;
-      const dx = e.clientX - camState.lastX;
-      const dy = e.clientY - camState.lastY;
-      camState.lastX = e.clientX;
-      camState.lastY = e.clientY;
-      camState.yaw -= dx * 0.0075;
-      camState.pitch = THREE.MathUtils.clamp(camState.pitch + dy * 0.006, 0.14, 1.15);
+      if (camState.dragging && e.pointerId === camState.pointerId) {
+        const dx = e.clientX - camState.lastX;
+        const dy = e.clientY - camState.lastY;
+        camState.lastX = e.clientX;
+        camState.lastY = e.clientY;
+        camState.yaw -= dx * 0.0075;
+        camState.pitch = THREE.MathUtils.clamp(
+          camState.pitch + dy * 0.006,
+          0.14,
+          1.15
+        );
+      }
+      if (cam2State.dragging && e.pointerId === cam2State.pointerId) {
+        const dx = e.clientX - cam2State.lastX;
+        const dy = e.clientY - cam2State.lastY;
+        cam2State.lastX = e.clientX;
+        cam2State.lastY = e.clientY;
+        cam2State.yaw -= dx * 0.0075;
+        cam2State.pitch = THREE.MathUtils.clamp(
+          cam2State.pitch + dy * 0.006,
+          0.14,
+          1.15
+        );
+      }
     };
     const onPointerUp = (e: PointerEvent) => {
-      if (e.pointerId !== camState.pointerId) return;
-      const moveDist = Math.hypot(
-        e.clientX - camState.downX,
-        e.clientY - camState.downY
-      );
-      camState.dragging = false;
-      camState.pointerId = -1;
+      const isP1Ptr = e.pointerId === camState.pointerId;
+      const isP2Ptr = e.pointerId === cam2State.pointerId;
+      if (!isP1Ptr && !isP2Ptr) return;
 
-      // Tap / click (< 8px drag) -> raycast interactive object
+      const cs = isP2Ptr ? cam2State : camState;
+      const moveDist = Math.hypot(e.clientX - cs.downX, e.clientY - cs.downY);
+      cs.dragging = false;
+      cs.pointerId = -1;
+
       if (moveDist < 8) {
         const rect = canvas.getBoundingClientRect();
-        _pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        const targetCam = isP2Ptr && camera2 ? camera2 : camera;
+        const targetActor = isP2Ptr ? player2 : player;
+        const targetRig = isP2Ptr && p2Rig ? p2Rig : nubelle;
+        if (isLocalSplit) {
+          const half = rect.width / 2;
+          const localX = isP2Ptr ? e.clientX - (rect.left + half) : e.clientX - rect.left;
+          _pointerNdc.x = (localX / half) * 2 - 1;
+        } else {
+          _pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        }
         _pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-        _raycaster.setFromCamera(_pointerNdc, camera);
+        _raycaster.setFromCamera(_pointerNdc, targetCam);
         const hits = _raycaster.intersectObjects(world.clickableMeshes, false);
         if (hits.length > 0) {
           const hitId = hits[0].object.userData.interactiveId as string | undefined;
           const item = world.interactives.find((i) => i.id === hitId);
           if (item && !item.broken) {
             const dist = Math.hypot(
-              item.worldPos.x - player.x,
-              item.worldPos.z - player.z
+              item.worldPos.x - targetActor.x,
+              item.worldPos.z - targetActor.z
             );
             if (dist <= item.radius + 1.8) {
-              triggerInteraction(item);
+              triggerInteractionFor(item, targetActor, targetRig, !isP2Ptr);
             } else {
               showToast(`Acércate a "${item.label}" para interactuar`);
             }
@@ -604,6 +1241,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         3.5,
         18.0
       );
+      if (isLocalSplit) {
+        cam2State.distance = camState.distance;
+      }
     };
 
     canvas.addEventListener('pointerdown', onPointerDown);
@@ -613,6 +1253,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     canvas.addEventListener('wheel', onWheel, { passive: false });
 
     const onKeyDown = (e: KeyboardEvent) => {
+      // Skip movement hotkeys while typing inside online chat input
+      const tagName = (e.target as HTMLElement | null)?.tagName;
+      if (tagName === 'INPUT' || tagName === 'TEXTAREA') return;
+
       keysRef.current[e.code] = true;
       if (e.code === 'Space') {
         jumpQueuedRef.current = true;
@@ -622,6 +1266,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }
       if (e.code === 'KeyF') {
         punchQueuedRef.current = true;
+      }
+      if (isLocalSplit) {
+        if (e.code === 'ShiftRight' || e.code === 'Enter' || e.code === 'Numpad0') {
+          jump2QueuedRef.current = true;
+        }
+        if (e.code === 'KeyK') {
+          punch2QueuedRef.current = true;
+        }
+        if (e.code === 'KeyL') {
+          interact2RequestedRef.current = 'NEAREST';
+        }
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -634,8 +1289,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       if (!mountEl) return;
       const nw = mountEl.clientWidth || 390;
       const nh = mountEl.clientHeight || 740;
-      camera.aspect = nw / nh;
+      camera.aspect = isLocalSplit ? nw / 2 / nh : nw / nh;
       camera.updateProjectionMatrix();
+      if (camera2) {
+        camera2.aspect = nw / 2 / nh;
+        camera2.updateProjectionMatrix();
+      }
       renderer.setSize(nw, nh);
     };
     window.addEventListener('resize', onResize);
@@ -671,232 +1330,167 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       return maxH;
     };
 
-    // Main Game Loop
-    const clock = new THREE.Clock();
-    let frameId = 0;
-    let disposed = false;
-    let uiSyncAccum = 0;
-    let lastZone = 'Patio Central';
-    let lastNearId = '';
-    const activeFaded = new Set<FadeOccluder>();
+    const performPunchFor = (actor: PlayerRuntime) => {
+      if (actor.slideAnim || actor.punchTimer > 0.05) return;
+      actor.punchTimer = 0.28;
+      const { sfxEnabled: sfx, hapticsEnabled: hap, volume: vol } =
+        settingsRef.current;
+      retroAudio.playPunch(sfx, vol);
+      triggerAndroidHaptic(hap, 14);
 
-    const afterDraw = (cb: () => void) => {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      const poll = () => {
-        if (disposed) {
-          if (sync) gl.deleteSync(sync);
-          return;
+      const fwdX = Math.sin(actor.yaw);
+      const fwdZ = Math.cos(actor.yaw);
+      let bestBreakable: BreakableObject | null = null;
+      let bestScore = Infinity;
+
+      for (let i = 0; i < world.breakables.length; i++) {
+        const b = world.breakables[i];
+        if (b.broken) continue;
+        const dx = b.worldPos.x - actor.x;
+        const dz = b.worldPos.z - actor.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > b.radius) continue;
+        if (Math.abs(b.worldPos.y - (actor.y + 1.1)) > 3.2) continue;
+        const dot = dist > 0.05 ? (dx * fwdX + dz * fwdZ) / dist : 1;
+        const score = dist - dot * 0.9;
+        if (score < bestScore) {
+          bestScore = score;
+          bestBreakable = b;
         }
-        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (state === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
+      }
+
+      if (bestBreakable) {
+        bestBreakable.hp -= 1;
+        bestBreakable.shakeTimer = 0.28;
+        const destroyed = bestBreakable.hp <= 0;
+        spawnShards(
+          bestBreakable.worldPos.x,
+          Math.max(0.9, bestBreakable.worldPos.y),
+          bestBreakable.worldPos.z,
+          bestBreakable.kind,
+          destroyed ? 14 : 6
+        );
+        onlineClient?.sendBreak(bestBreakable.id, destroyed);
+
+        if (destroyed) {
+          bestBreakable.broken = true;
+          for (let m = 0; m < bestBreakable.meshes.length; m++) {
+            bestBreakable.meshes[m].visible = false;
+          }
+          if (bestBreakable.colliderIndices) {
+            for (let c = 0; c < bestBreakable.colliderIndices.length; c++) {
+              brokenCollidersSet.add(bestBreakable.colliderIndices[c]);
+            }
+          }
+          if (bestBreakable.linkedInteractiveId) {
+            const linked = world.interactives.find(
+              (it) => it.id === bestBreakable!.linkedInteractiveId
+            );
+            if (linked) {
+              linked.broken = true;
+            }
+          }
+          if (bestBreakable.kind === 'window') {
+            retroAudio.playGlassBreak(sfx, vol);
+          } else {
+            retroAudio.playWoodBreak(sfx, vol);
+          }
+          triggerAndroidHaptic(hap, 28);
+          setBrokenCount((prev) => prev + 1);
+
+          const msg =
+            bestBreakable.kind === 'window'
+              ? '¡Ventana rota!'
+              : bestBreakable.kind === 'door'
+                ? '¡Puerta rota!'
+                : bestBreakable.kind === 'plant'
+                  ? '¡Maceta rota!'
+                  : '¡Mesa rota!';
+          showToast(msg);
         } else {
-          if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
+          if (bestBreakable.kind === 'window') {
+            retroAudio.playGlassBreak(sfx, vol);
+          } else {
+            retroAudio.playHitWood(sfx, vol);
+          }
+          triggerAndroidHaptic(hap, 18);
+          showToast(`¡Golpe a ${bestBreakable.label}! (1 más para romper)`);
         }
-      };
-      frameId = window.setTimeout(poll, 5);
+      }
     };
 
-    const tick = () => {
-      if (disposed) return;
-      const delta = Math.min(clock.getDelta(), 0.05);
-      const t = clock.getElapsedTime();
-
-      // Handle Coin Respawn request
-      if (respawnCoinsRef.current) {
-        respawnCoinsRef.current = false;
-        for (let i = 0; i < world.coins.length; i++) {
-          world.coins[i].collected = false;
-          world.coins[i].mesh.visible = true;
-        }
-      }
-
-      // Handle Repair All Breakables request
-      if (repairAllRef.current) {
-        repairAllRef.current = false;
-        brokenCollidersSet.clear();
-        openDoorsSet.clear();
-        world.repairAllBreakables();
-        setBrokenCount(0);
-      }
-
-      // Handle Teleport from Mini-Map
-      if (teleportQueueRef.current) {
-        player.sittingOn = null;
-        player.slideAnim = null;
-        nubelle.bodyGroup.rotation.set(0, 0, 0);
-        setIsSitting(false);
-        setRidingSeesaw(false);
-        player.x = teleportQueueRef.current.x;
-        player.z = teleportQueueRef.current.z;
-        player.y = 0;
-        player.vy = 0;
-        teleportQueueRef.current = null;
-      }
-
-      // 1. Movement Input (Keyboard + Mobile Virtual Joystick)
-      let moveX = 0;
-      let moveZ = 0;
-      const k = keysRef.current;
-      if (k['KeyW'] || k['ArrowUp']) moveZ -= 1;
-      if (k['KeyS'] || k['ArrowDown']) moveZ += 1;
-      if (k['KeyA'] || k['ArrowLeft']) moveX -= 1;
-      if (k['KeyD'] || k['ArrowRight']) moveX += 1;
-
-      moveX += joyVecRef.current.x;
-      moveZ += joyVecRef.current.y;
+    const stepPlayerRuntime = (
+      actor: PlayerRuntime,
+      actorRig: NubelleRig,
+      cs: typeof camState,
+      moveX: number,
+      moveZ: number,
+      jumpQueued: boolean,
+      isP1: boolean,
+      t: number,
+      delta: number
+    ) => {
+      const setSittingFlag = isP1 ? setIsSitting : setIsSittingP2;
+      const setSeesawFlag = isP1 ? setRidingSeesaw : setRidingSeesawP2;
 
       const mag = Math.hypot(moveX, moveZ);
       let isMoving = false;
-      if (!player.slideAnim && mag > 0.12) {
+      if (!actor.slideAnim && mag > 0.12) {
         isMoving = true;
-        if (player.sittingOn) {
-          player.sittingOn = null;
-          player.y = 0;
-          nubelle.bodyGroup.rotation.z = 0;
-          setIsSitting(false);
-          setRidingSeesaw(false);
+        if (actor.sittingOn) {
+          actor.sittingOn = null;
+          actor.y = 0;
+          actorRig.bodyGroup.rotation.z = 0;
+          setSittingFlag(false);
+          setSeesawFlag(false);
         }
         const normX = moveX / Math.max(1, mag);
         const normZ = moveZ / Math.max(1, mag);
 
-        // Rotate input relative to camera yaw
-        const forwardX = -Math.sin(camState.yaw);
-        const forwardZ = -Math.cos(camState.yaw);
-        const rightX = Math.cos(camState.yaw);
-        const rightZ = -Math.sin(camState.yaw);
+        const forwardX = -Math.sin(cs.yaw);
+        const forwardZ = -Math.cos(cs.yaw);
+        const rightX = Math.cos(cs.yaw);
+        const rightZ = -Math.sin(cs.yaw);
 
         const worldMoveX = rightX * normX - forwardX * normZ;
         const worldMoveZ = rightZ * normX - forwardZ * normZ;
 
-        const baseSpeed = economyRef.current.equipped.speedBoost ? 14.5 : 10.5;
+        const baseSpeed =
+          isP1 && economyRef.current.equipped.speedBoost ? 14.5 : 10.5;
         const speed = baseSpeed * Math.min(1, mag);
         const stepX = worldMoveX * speed * delta;
         const stepZ = worldMoveZ * speed * delta;
 
-        if (!collidesAt(player.x + stepX, player.z)) {
-          player.x += stepX;
+        if (!collidesAt(actor.x + stepX, actor.z)) {
+          actor.x += stepX;
         }
-        if (!collidesAt(player.x, player.z + stepZ)) {
-          player.z += stepZ;
+        if (!collidesAt(actor.x, actor.z + stepZ)) {
+          actor.z += stepZ;
         }
 
         const targetYaw = Math.atan2(worldMoveX, worldMoveZ);
-        let diff = targetYaw - player.yaw;
+        let diff = targetYaw - actor.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        player.yaw += diff * Math.min(1, delta * 12);
+        actor.yaw += diff * Math.min(1, delta * 12);
+      }
+      actor.isMoving = isMoving;
+
+      if (actor.punchTimer > 0) {
+        actor.punchTimer = Math.max(0, actor.punchTimer - delta);
       }
 
-      // 1a. Punch & Break Action (Golpear y Romper)
-      if (punchQueuedRef.current) {
-        punchQueuedRef.current = false;
-        if (!player.slideAnim && player.punchTimer <= 0.05) {
-          player.punchTimer = 0.28;
-          const { sfxEnabled: sfx, hapticsEnabled: hap, volume: vol } =
-            settingsRef.current;
-          retroAudio.playPunch(sfx, vol);
-          triggerAndroidHaptic(hap, 14);
-
-          const fwdX = Math.sin(player.yaw);
-          const fwdZ = Math.cos(player.yaw);
-          let bestBreakable: BreakableObject | null = null;
-          let bestScore = Infinity;
-
-          for (let i = 0; i < world.breakables.length; i++) {
-            const b = world.breakables[i];
-            if (b.broken) continue;
-            const dx = b.worldPos.x - player.x;
-            const dz = b.worldPos.z - player.z;
-            const dist = Math.hypot(dx, dz);
-            if (dist > b.radius) continue;
-            if (Math.abs(b.worldPos.y - (player.y + 1.1)) > 3.2) continue;
-            const dot = dist > 0.05 ? (dx * fwdX + dz * fwdZ) / dist : 1;
-            const score = dist - dot * 0.9;
-            if (score < bestScore) {
-              bestScore = score;
-              bestBreakable = b;
-            }
-          }
-
-          if (bestBreakable) {
-            bestBreakable.hp -= 1;
-            bestBreakable.shakeTimer = 0.28;
-            const destroyed = bestBreakable.hp <= 0;
-            spawnShards(
-              bestBreakable.worldPos.x,
-              Math.max(0.9, bestBreakable.worldPos.y),
-              bestBreakable.worldPos.z,
-              bestBreakable.kind,
-              destroyed ? 14 : 6
-            );
-
-            if (destroyed) {
-              bestBreakable.broken = true;
-              for (let m = 0; m < bestBreakable.meshes.length; m++) {
-                bestBreakable.meshes[m].visible = false;
-              }
-              if (bestBreakable.colliderIndices) {
-                for (let c = 0; c < bestBreakable.colliderIndices.length; c++) {
-                  brokenCollidersSet.add(bestBreakable.colliderIndices[c]);
-                }
-              }
-              if (bestBreakable.linkedInteractiveId) {
-                const linked = world.interactives.find(
-                  (it) => it.id === bestBreakable!.linkedInteractiveId
-                );
-                if (linked) {
-                  linked.broken = true;
-                }
-              }
-              if (bestBreakable.kind === 'window') {
-                retroAudio.playGlassBreak(sfx, vol);
-              } else {
-                retroAudio.playWoodBreak(sfx, vol);
-              }
-              triggerAndroidHaptic(hap, 28);
-              setBrokenCount((prev) => prev + 1);
-
-              const msg =
-                bestBreakable.kind === 'window'
-                  ? '¡Ventana rota!'
-                  : bestBreakable.kind === 'door'
-                    ? '¡Puerta rota!'
-                    : bestBreakable.kind === 'plant'
-                      ? '¡Maceta rota!'
-                      : '¡Mesa rota!';
-              showToast(msg);
-            } else {
-              if (bestBreakable.kind === 'window') {
-                retroAudio.playGlassBreak(sfx, vol);
-              } else {
-                retroAudio.playHitWood(sfx, vol);
-              }
-              triggerAndroidHaptic(hap, 18);
-              showToast(`¡Golpe a ${bestBreakable.label}! (1 más para romper)`);
-            }
-          }
-        }
-      }
-      if (player.punchTimer > 0) {
-        player.punchTimer = Math.max(0, player.punchTimer - delta);
-      }
-
-      // 1b. Multi-Stage Castle Slide Animation (Climb Stairs -> Sit at Top -> Slide Down -> Land Hop)
       let isSlidingPose = false;
       let isClimbingPose = false;
-      if (player.slideAnim) {
-        const sa = player.slideAnim;
+      if (actor.slideAnim) {
+        const sa = actor.slideAnim;
         if (sa.stage === 'climb') {
           isClimbingPose = true;
           sa.progress = Math.min(1, sa.progress + delta * 1.5);
-          player.x = THREE.MathUtils.lerp(sa.climb.x, sa.top.x, sa.progress);
-          player.z = THREE.MathUtils.lerp(sa.climb.z, sa.top.z, sa.progress);
-          player.y = THREE.MathUtils.lerp(sa.climb.y, sa.top.y, sa.progress);
-          player.yaw = Math.PI / 2;
+          actor.x = THREE.MathUtils.lerp(sa.climb.x, sa.top.x, sa.progress);
+          actor.z = THREE.MathUtils.lerp(sa.climb.z, sa.top.z, sa.progress);
+          actor.y = THREE.MathUtils.lerp(sa.climb.y, sa.top.y, sa.progress);
+          actor.yaw = Math.PI / 2;
           if (sa.progress >= 1) {
             sa.stage = 'launch';
             sa.progress = 0;
@@ -904,477 +1498,180 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         } else if (sa.stage === 'launch') {
           isSlidingPose = true;
           sa.progress = Math.min(1, sa.progress + delta * 2.6);
-          player.x = THREE.MathUtils.lerp(sa.top.x, sa.start.x, sa.progress);
-          player.z = THREE.MathUtils.lerp(sa.top.z, sa.start.z, sa.progress);
-          player.y =
+          actor.x = THREE.MathUtils.lerp(sa.top.x, sa.start.x, sa.progress);
+          actor.z = THREE.MathUtils.lerp(sa.top.z, sa.start.z, sa.progress);
+          actor.y =
             THREE.MathUtils.lerp(sa.top.y, sa.start.y, sa.progress) +
             Math.sin(sa.progress * Math.PI) * 0.25;
-          player.yaw = THREE.MathUtils.lerp(Math.PI / 2, 0, sa.progress);
+          actor.yaw = THREE.MathUtils.lerp(Math.PI / 2, 0, sa.progress);
           if (sa.progress >= 1) {
             sa.stage = 'slide';
             sa.progress = 0;
-            retroAudio.playSlide(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+            retroAudio.playSlide(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
             showToast('¡Wii! Resbalando por el arcoíris');
           }
         } else if (sa.stage === 'slide') {
           isSlidingPose = true;
           sa.progress = Math.min(1, sa.progress + delta * 1.18);
           const accel = Math.pow(sa.progress, 1.25);
-          player.x = THREE.MathUtils.lerp(sa.start.x, sa.end.x, accel);
-          player.z = THREE.MathUtils.lerp(sa.start.z, sa.end.z, accel);
-          player.y = THREE.MathUtils.lerp(sa.start.y, sa.end.y, accel);
-          player.yaw = 0;
+          actor.x = THREE.MathUtils.lerp(sa.start.x, sa.end.x, accel);
+          actor.z = THREE.MathUtils.lerp(sa.start.z, sa.end.z, accel);
+          actor.y = THREE.MathUtils.lerp(sa.start.y, sa.end.y, accel);
+          actor.yaw = 0;
           if (sa.progress >= 1) {
             sa.stage = 'land';
             sa.progress = 0;
-            retroAudio.playJump(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+            retroAudio.playJump(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
           }
         } else if (sa.stage === 'land') {
           isSlidingPose = true;
           sa.progress = Math.min(1, sa.progress + delta * 3.0);
-          player.x = THREE.MathUtils.lerp(sa.end.x, sa.land.x, sa.progress);
-          player.z = THREE.MathUtils.lerp(sa.end.z, sa.land.z, sa.progress);
-          player.y =
+          actor.x = THREE.MathUtils.lerp(sa.end.x, sa.land.x, sa.progress);
+          actor.z = THREE.MathUtils.lerp(sa.end.z, sa.land.z, sa.progress);
+          actor.y =
             THREE.MathUtils.lerp(sa.end.y, sa.land.y, sa.progress) +
             Math.sin(sa.progress * Math.PI) * 0.36;
-          player.yaw = 0;
+          actor.yaw = 0;
           if (sa.progress >= 1) {
-            player.slideAnim = null;
-            player.y = 0;
-            player.grounded = true;
-            nubelle.bodyGroup.rotation.x = 0;
-            nubelle.leftArmGroup.rotation.z = -0.25;
-            nubelle.rightArmGroup.rotation.z = 0.28;
+            actor.slideAnim = null;
+            actor.y = 0;
+            actor.grounded = true;
+            actorRig.bodyGroup.rotation.x = 0;
+            actorRig.leftArmGroup.rotation.z = -0.25;
+            actorRig.rightArmGroup.rotation.z = 0.28;
           }
         }
       } else {
-        // 2. Jump Physics + Walkable Rainbow Bridge Elevation + Seesaw Boost
-        const floorY = groundHeightAt(player.x, player.z);
-        if (jumpQueuedRef.current) {
-          if (player.sittingOn?.kind === 'seesaw') {
-            player.seesawBoostPhase += 1.4;
-            retroAudio.playJump(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+        const floorY = groundHeightAt(actor.x, actor.z);
+        if (jumpQueued) {
+          if (actor.sittingOn?.kind === 'seesaw') {
+            actor.seesawBoostPhase += 1.4;
+            retroAudio.playJump(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
             triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 14);
-          } else if (player.grounded && !player.sittingOn) {
-            player.vy = 7.4;
-            player.grounded = false;
-            retroAudio.playJump(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+          } else if (actor.grounded && !actor.sittingOn) {
+            actor.vy = 7.4;
+            actor.grounded = false;
+            retroAudio.playJump(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
             triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 14);
           }
         }
-        jumpQueuedRef.current = false;
 
-        if (player.sittingOn?.kind === 'seesaw' && player.sittingOn.pivot) {
-          const ang = player.sittingOn.pivot.rotation.z;
-          const fx = player.sittingOn.fulcrumX ?? player.x;
-          const fy = player.sittingOn.fulcrumY ?? 0.66;
-          const off = player.sittingOn.seatOffset ?? 1.48;
-          player.x = fx + Math.cos(ang) * off;
-          player.y = fy + Math.sin(ang) * off;
-        } else if (!player.sittingOn) {
-          if (!player.grounded || player.y > floorY + 0.02) {
-            player.vy -= 19.5 * delta;
-            player.y += player.vy * delta;
-            if (player.y <= floorY) {
-              player.y = floorY;
-              player.vy = 0;
-              player.grounded = true;
+        if (actor.sittingOn?.kind === 'seesaw' && actor.sittingOn.pivot) {
+          const ang = actor.sittingOn.pivot.rotation.z;
+          const fx = actor.sittingOn.fulcrumX ?? actor.x;
+          const fy = actor.sittingOn.fulcrumY ?? 0.66;
+          const off = actor.sittingOn.seatOffset ?? 1.48;
+          actor.x = fx + Math.cos(ang) * off;
+          actor.y = fy + Math.sin(ang) * off;
+        } else if (!actor.sittingOn) {
+          if (!actor.grounded || actor.y > floorY + 0.02) {
+            actor.vy -= 19.5 * delta;
+            actor.y += actor.vy * delta;
+            if (actor.y <= floorY) {
+              actor.y = floorY;
+              actor.vy = 0;
+              actor.grounded = true;
             }
           } else {
-            player.y = floorY;
-            player.grounded = true;
+            actor.y = floorY;
+            actor.grounded = true;
           }
         }
       }
 
-      // 3. Nubelle Character Animation
-      nubelle.root.position.set(player.x, player.y, player.z);
-      nubelle.root.rotation.y = player.yaw;
-
-      nubelle.floatingHandGroup.position.y = 0.86 + Math.sin(t * 2.8) * 0.055;
-      nubelle.tailGroup.rotation.y = Math.sin(t * (isMoving ? 6 : 2.6)) * 0.16;
-      nubelle.starAccessory.rotation.z = Math.sin(t * 2.1) * 0.06;
-
-      if (isSlidingPose) {
-        // Seated cheering slide pose!
-        nubelle.leftLegGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.leftLegGroup.rotation.x,
-          -Math.PI * 0.46,
-          14,
-          delta
-        );
-        nubelle.rightLegGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.rightLegGroup.rotation.x,
-          -Math.PI * 0.46,
-          14,
-          delta
-        );
-        nubelle.leftArmGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.leftArmGroup.rotation.x,
-          -2.2 + Math.sin(t * 14) * 0.15,
-          14,
-          delta
-        );
-        nubelle.rightArmGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.rightArmGroup.rotation.x,
-          -2.2 - Math.sin(t * 14) * 0.15,
-          14,
-          delta
-        );
-        nubelle.bodyGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.bodyGroup.rotation.x,
-          -0.34,
-          12,
-          delta
-        );
-        nubelle.bodyGroup.position.y = 0;
-      } else if (isClimbingPose) {
-        const climbStride = Math.sin(t * 14) * 0.65;
-        nubelle.leftLegGroup.rotation.x = climbStride;
-        nubelle.rightLegGroup.rotation.x = -climbStride;
-        nubelle.rightArmGroup.rotation.x = -climbStride * 0.85 - 0.5;
-        nubelle.leftArmGroup.rotation.x = climbStride * 0.85 - 0.5;
-        nubelle.bodyGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.bodyGroup.rotation.x,
-          0.16,
-          12,
-          delta
-        );
-        nubelle.bodyGroup.position.y = Math.abs(Math.sin(t * 14)) * 0.04;
-      } else if (player.sittingOn?.kind === 'seesaw' && player.sittingOn.pivot) {
-        const ang = player.sittingOn.pivot.rotation.z;
-        nubelle.leftLegGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.leftLegGroup.rotation.x,
-          -Math.PI * 0.45,
-          12,
-          delta
-        );
-        nubelle.rightLegGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.rightLegGroup.rotation.x,
-          -Math.PI * 0.45,
-          12,
-          delta
-        );
-        // Grip handle forward!
-        nubelle.leftArmGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.leftArmGroup.rotation.x,
-          -0.98 - ang * 0.4,
-          12,
-          delta
-        );
-        nubelle.rightArmGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.rightArmGroup.rotation.x,
-          -0.98 - ang * 0.4,
-          12,
-          delta
-        );
-        nubelle.bodyGroup.rotation.z = THREE.MathUtils.damp(
-          nubelle.bodyGroup.rotation.z,
-          -ang * 0.52,
-          10,
-          delta
-        );
-        nubelle.bodyGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.bodyGroup.rotation.x,
-          0.08,
-          10,
-          delta
-        );
-        nubelle.bodyGroup.position.y = Math.max(0, Math.sin(ang) * 0.04);
-      } else if (player.sittingOn) {
-        nubelle.leftLegGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.leftLegGroup.rotation.x,
-          -Math.PI * 0.44 + Math.sin(t * 2.5) * 0.06,
-          12,
-          delta
-        );
-        nubelle.rightLegGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.rightLegGroup.rotation.x,
-          -Math.PI * 0.44 - Math.sin(t * 2.5) * 0.06,
-          12,
-          delta
-        );
-        nubelle.bodyGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.bodyGroup.rotation.x,
-          0,
-          10,
-          delta
-        );
-        nubelle.bodyGroup.rotation.z = THREE.MathUtils.damp(
-          nubelle.bodyGroup.rotation.z,
-          0,
-          10,
-          delta
-        );
-        nubelle.bodyGroup.position.y = Math.sin(t * 2.2) * 0.015;
-      } else if (isMoving) {
-        const stride = Math.sin(t * 11) * 0.55;
-        nubelle.leftLegGroup.rotation.x = stride;
-        nubelle.rightLegGroup.rotation.x = -stride;
-        nubelle.rightArmGroup.rotation.x = stride * 0.6;
-        nubelle.leftArmGroup.rotation.x = -stride * 0.5;
-        nubelle.bodyGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.bodyGroup.rotation.x,
-          0,
-          10,
-          delta
-        );
-        nubelle.bodyGroup.rotation.z = THREE.MathUtils.damp(
-          nubelle.bodyGroup.rotation.z,
-          0,
-          10,
-          delta
-        );
-        nubelle.bodyGroup.position.y = Math.abs(Math.sin(t * 11)) * 0.05;
-      } else {
-        nubelle.leftLegGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.leftLegGroup.rotation.x,
-          0,
-          10,
-          delta
-        );
-        nubelle.rightLegGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.rightLegGroup.rotation.x,
-          0,
-          10,
-          delta
-        );
-        nubelle.rightArmGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.rightArmGroup.rotation.x,
-          0,
-          10,
-          delta
-        );
-        nubelle.leftArmGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.leftArmGroup.rotation.x,
-          0,
-          10,
-          delta
-        );
-        nubelle.bodyGroup.rotation.x = THREE.MathUtils.damp(
-          nubelle.bodyGroup.rotation.x,
-          0,
-          10,
-          delta
-        );
-        nubelle.bodyGroup.rotation.z = THREE.MathUtils.damp(
-          nubelle.bodyGroup.rotation.z,
-          0,
-          10,
-          delta
-        );
-        nubelle.bodyGroup.position.y = Math.sin(t * 2.2) * 0.02;
-      }
-
-      if (player.punchTimer > 0) {
-        const punchSwing = Math.sin((1 - player.punchTimer / 0.28) * Math.PI);
-        nubelle.rightArmGroup.rotation.x = -1.78 * punchSwing;
-        nubelle.floatingHandGroup.position.z = 0.34 + punchSwing * 0.56;
-        nubelle.bodyGroup.rotation.y = -0.36 * punchSwing;
-      } else {
-        nubelle.floatingHandGroup.position.z = THREE.MathUtils.damp(
-          nubelle.floatingHandGroup.position.z,
-          0.34,
-          14,
-          delta
-        );
-        nubelle.bodyGroup.rotation.y = THREE.MathUtils.damp(
-          nubelle.bodyGroup.rotation.y,
-          0,
-          14,
-          delta
-        );
-      }
-
-      // 4. Update Interactive Objects (Doors, Windows, Running Water, Flushing Toilets)
-      let closest: InteractiveObject | null = null;
-      let closestDist = Infinity;
-
-      for (let i = 0; i < world.interactives.length; i++) {
-        const item = world.interactives[i];
-
-        if ((item.kind === 'door' || item.kind === 'window') && item.pivot && !item.broken) {
-          const targetAngle = item.isOpen
-            ? item.openAngle ?? 0
-            : item.closedAngle ?? 0;
-          item.pivot.rotation.y = THREE.MathUtils.damp(
-            item.pivot.rotation.y,
-            targetAngle,
-            10,
-            delta
-          );
-        }
-
-        if (item.kind === 'faucet' && item.isOpen && item.waterSplash) {
-          item.waterSplash.rotation.y += delta * 6;
-          const s = 0.85 + Math.sin(t * 16) * 0.15;
-          item.waterSplash.scale.set(s, 1, s);
-        }
-
-        if (item.kind === 'toilet' && item.flushTimer && item.flushTimer > 0) {
-          item.flushTimer = Math.max(0, item.flushTimer - delta);
-          if (item.swirlMesh) {
-            item.swirlMesh.rotation.z += delta * 14;
-            item.swirlMesh.position.y =
-              0.41 - Math.sin((item.flushTimer / 1.15) * Math.PI) * 0.06;
-          }
-          if (item.leverMesh) {
-            item.leverMesh.rotation.z =
-              -Math.sin((item.flushTimer / 1.15) * Math.PI) * 0.55;
-          }
-        }
-
-        if (item.broken) continue;
-        const dist = Math.hypot(
-          item.worldPos.x - player.x,
-          item.worldPos.z - player.z
-        );
-        if (dist <= item.radius && dist < closestDist) {
-          closestDist = dist;
-          closest = item;
-        }
-      }
-
-      // Trigger queued interaction from button or KeyE
-      if (interactRequestedRef.current) {
-        const reqId = interactRequestedRef.current;
-        interactRequestedRef.current = null;
-        if (reqId === 'NEAREST' && closest) {
-          triggerInteraction(closest);
-        } else {
-          const found = world.interactives.find((i) => i.id === reqId);
-          if (found) triggerInteraction(found);
-        }
-      }
-
-      // 4b. Update Teachers, Students, Park Seesaws, Rainbow Heart Coins & Break Shards
-      world.updateNPCs(delta, t);
-      const activeSeesawId =
-        player.sittingOn?.kind === 'seesaw' ? player.sittingOn.id : null;
-      world.updateDynamicProps(delta, t, activeSeesawId, player.seesawBoostPhase);
-
-      for (let i = 0; i < shardPool.length; i++) {
-        const p = shardPool[i];
-        if (!p.active) continue;
-        p.life -= delta;
-        if (p.life <= 0) {
-          p.active = false;
-          p.mesh.visible = false;
-          continue;
-        }
-        p.vy -= 18 * delta;
-        p.mesh.position.x += p.vx * delta;
-        p.mesh.position.y += p.vy * delta;
-        p.mesh.position.z += p.vz * delta;
-        if (p.mesh.position.y < 0.08) {
-          p.mesh.position.y = 0.08;
-          p.vy = Math.abs(p.vy) * 0.35;
-          p.vx *= 0.72;
-          p.vz *= 0.72;
-        }
-        p.mesh.rotation.x += p.rx * delta;
-        p.mesh.rotation.y += p.ry * delta;
-        p.mesh.scale.setScalar(Math.max(0.05, Math.min(1, p.life * 1.4)));
-      }
-
-      // 4c. Auto-Collect Rainbow Heart Coins on Proximity
-      for (let i = 0; i < world.coins.length; i++) {
-        const coin = world.coins[i];
-        if (coin.collected) continue;
-        const dx = coin.x - player.x;
-        const dz = coin.z - player.z;
-        const dy = Math.abs(coin.baseY - (player.y + 0.85));
-        if (dx * dx + dz * dz < 1.38 * 1.38 && dy < 1.85) {
-          coin.collected = true;
-          coin.mesh.visible = false;
-          retroAudio.playCoin(
+      // Suction-cup ("chupón") footstep SFX when walking grounded
+      if (isMoving && actor.grounded && !actor.sittingOn && !actor.slideAnim) {
+        actor.stepSoundAccum += delta;
+        if (actor.stepSoundAccum >= 0.3) {
+          actor.stepSoundAccum = 0;
+          retroAudio.playStepChupon(
             settingsRef.current.sfxEnabled,
             settingsRef.current.volume
           );
-          triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 18);
-          setEconomy((prev) => {
-            if (prev.collectedIds.includes(coin.id)) return prev;
-            return {
-              ...prev,
-              coins: prev.coins + coin.value,
-              collectedIds: [...prev.collectedIds, coin.id],
-            };
-          });
-          showToast(`+${coin.value} Corazón Arcoíris (${coin.label})`);
         }
-      }
-
-      // 5. Roof Cutaway & Current Room Detection (also hide roof near doorways/camera)
-      let activeZone = 'Patio Central';
-      if (
-        player.x >= PARK_ZONE.cx - PARK_ZONE.width / 2 &&
-        player.x <= PARK_ZONE.cx + PARK_ZONE.width / 2 &&
-        player.z >= PARK_ZONE.cz - PARK_ZONE.depth / 2 &&
-        player.z <= PARK_ZONE.cz + PARK_ZONE.depth / 2
-      ) {
-        activeZone = PARK_ZONE.name;
-      }
-      const camX = camera.position.x;
-      const camZ = camera.position.z;
-      for (let i = 0; i < world.buildings.length; i++) {
-        const b = world.buildings[i];
-        const inside =
-          player.x >= b.interiorBounds.minX &&
-          player.x <= b.interiorBounds.maxX &&
-          player.z >= b.interiorBounds.minZ &&
-          player.z <= b.interiorBounds.maxZ;
-        const nearOrCamInside =
-          (player.x >= b.interiorBounds.minX - 0.9 &&
-            player.x <= b.interiorBounds.maxX + 0.9 &&
-            player.z >= b.interiorBounds.minZ - 0.9 &&
-            player.z <= b.interiorBounds.maxZ + 0.9) ||
-          (camX >= b.interiorBounds.minX &&
-            camX <= b.interiorBounds.maxX &&
-            camZ >= b.interiorBounds.minZ &&
-            camZ <= b.interiorBounds.maxZ);
-        b.roofGroup.visible = !(inside || nearOrCamInside);
-        if (inside) {
-          activeZone = b.spec.name;
-        }
-      }
-
-      // 6. Follow-Orbit Camera at comfortable distance + Occlusion Transparency behind Nubelle
-      const lookX = player.x;
-      const lookY = player.y + 1.32;
-      const lookZ = player.z;
-      const desiredCamX =
-        lookX + Math.sin(camState.yaw) * Math.cos(camState.pitch) * camState.distance;
-      const desiredCamY =
-        lookY + Math.sin(camState.pitch) * camState.distance;
-      const desiredCamZ =
-        lookZ + Math.cos(camState.yaw) * Math.cos(camState.pitch) * camState.distance;
-
-      if (camera.position.lengthSq() < 0.01) {
-        camera.position.set(desiredCamX, desiredCamY, desiredCamZ);
       } else {
-        camera.position.x = THREE.MathUtils.damp(
-          camera.position.x,
-          desiredCamX,
-          10,
-          delta
-        );
-        camera.position.y = THREE.MathUtils.damp(
-          camera.position.y,
-          desiredCamY,
-          10,
-          delta
-        );
-        camera.position.z = THREE.MathUtils.damp(
-          camera.position.z,
-          desiredCamZ,
-          10,
-          delta
-        );
+        actor.stepSoundAccum = 0.22;
+      }
+
+      // Sync Transform & Pose
+      actorRig.root.position.set(actor.x, actor.y, actor.z);
+      actorRig.root.rotation.y = actor.yaw;
+
+      const seesawAng =
+        actor.sittingOn?.kind === 'seesaw' && actor.sittingOn.pivot
+          ? actor.sittingOn.pivot.rotation.z
+          : null;
+
+      animateCharacterRig(
+        actorRig,
+        {
+          isMoving,
+          isSitting: Boolean(actor.sittingOn),
+          isSliding: isSlidingPose,
+          isClimbing: isClimbingPose,
+          seesawAngle: seesawAng,
+          punchTimer: actor.punchTimer,
+        },
+        t,
+        delta
+      );
+    };
+
+    // Main Game Loop
+    const clock = new THREE.Clock();
+    let frameId = 0;
+    let disposed = false;
+    let uiSyncAccum = 0;
+    let netSyncAccum = 0;
+    let lastZone = 'Patio Central';
+    let lastNearId = '';
+    let lastNearIdP2 = '';
+    const activeFaded = new Set<FadeOccluder>();
+
+    const updateCameraFollow = (
+      cam: THREE.PerspectiveCamera,
+      actor: PlayerRuntime,
+      cs: typeof camState,
+      delta: number
+    ) => {
+      const lookX = actor.x;
+      const lookY = actor.y + 1.32;
+      const lookZ = actor.z;
+      const desiredCamX =
+        lookX + Math.sin(cs.yaw) * Math.cos(cs.pitch) * cs.distance;
+      const desiredCamY = lookY + Math.sin(cs.pitch) * cs.distance;
+      const desiredCamZ =
+        lookZ + Math.cos(cs.yaw) * Math.cos(cs.pitch) * cs.distance;
+
+      if (cam.position.lengthSq() < 0.01) {
+        cam.position.set(desiredCamX, desiredCamY, desiredCamZ);
+      } else {
+        cam.position.x = THREE.MathUtils.damp(cam.position.x, desiredCamX, 10, delta);
+        cam.position.y = THREE.MathUtils.damp(cam.position.y, desiredCamY, 10, delta);
+        cam.position.z = THREE.MathUtils.damp(cam.position.z, desiredCamZ, 10, delta);
       }
       _tmpVec.set(lookX, lookY, lookZ);
-      camera.lookAt(_tmpVec);
+      cam.lookAt(_tmpVec);
+    };
 
-      // 7. Make any wall/door/jamb between camera and Nubelle semi-transparent so it never blocks the view
+    const applyFadeOccludersFor = (
+      cam: THREE.PerspectiveCamera,
+      lookX: number,
+      lookY: number,
+      lookZ: number
+    ) => {
       activeFaded.forEach((occ) => {
         for (let j = 0; j < occ.entries.length; j++) {
           occ.entries[j].target.material = occ.entries[j].solidMat;
@@ -1382,9 +1679,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       });
       activeFaded.clear();
 
-      const segOx = camera.position.x;
-      const segOy = camera.position.y;
-      const segOz = camera.position.z;
+      const segOx = cam.position.x;
+      const segOy = cam.position.y;
+      const segOz = cam.position.z;
       const segDx = lookX - segOx;
       const segDy = lookY - segOy;
       const segDz = lookZ - segOz;
@@ -1451,8 +1748,397 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }
         }
       }
+    };
 
-      // Periodic UI sync (~10Hz to avoid excessive React re-renders)
+    const afterDraw = (cb: () => void) => {
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const poll = () => {
+        if (disposed) {
+          if (sync) gl.deleteSync(sync);
+          return;
+        }
+        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (state === gl.UNSIGNALED) {
+          frameId = window.setTimeout(poll, 5);
+        } else {
+          if (sync) gl.deleteSync(sync);
+          frameId = window.setTimeout(cb, 80);
+        }
+      };
+      frameId = window.setTimeout(poll, 5);
+    };
+
+    const tick = () => {
+      if (disposed) return;
+      const delta = Math.min(clock.getDelta(), 0.05);
+      const t = clock.getElapsedTime();
+
+      if (respawnCoinsRef.current) {
+        respawnCoinsRef.current = false;
+        for (let i = 0; i < world.coins.length; i++) {
+          world.coins[i].collected = false;
+          world.coins[i].mesh.visible = true;
+        }
+      }
+
+      if (repairAllRef.current) {
+        repairAllRef.current = false;
+        brokenCollidersSet.clear();
+        openDoorsSet.clear();
+        world.repairAllBreakables();
+        setBrokenCount(0);
+        onlineClient?.sendRepair();
+      }
+
+      if (teleportQueueRef.current) {
+        player.sittingOn = null;
+        player.slideAnim = null;
+        nubelle.bodyGroup.rotation.set(0, 0, 0);
+        setIsSitting(false);
+        setRidingSeesaw(false);
+        player.x = teleportQueueRef.current.x;
+        player.z = teleportQueueRef.current.z;
+        player.y = 0;
+        player.vy = 0;
+        if (isLocalSplit) {
+          player2.sittingOn = null;
+          player2.slideAnim = null;
+          p2Rig?.bodyGroup.rotation.set(0, 0, 0);
+          setIsSittingP2(false);
+          setRidingSeesawP2(false);
+          player2.x = teleportQueueRef.current.x + 2.4;
+          player2.z = teleportQueueRef.current.z;
+          player2.y = 0;
+          player2.vy = 0;
+        }
+        teleportQueueRef.current = null;
+      }
+
+      // 1. Movement Input (P1 + P2)
+      const k = keysRef.current;
+      let moveX1 = 0;
+      let moveZ1 = 0;
+      if (k['KeyW'] || (!isLocalSplit && k['ArrowUp'])) moveZ1 -= 1;
+      if (k['KeyS'] || (!isLocalSplit && k['ArrowDown'])) moveZ1 += 1;
+      if (k['KeyA'] || (!isLocalSplit && k['ArrowLeft'])) moveX1 -= 1;
+      if (k['KeyD'] || (!isLocalSplit && k['ArrowRight'])) moveX1 += 1;
+      moveX1 += joyVecRef.current.x;
+      moveZ1 += joyVecRef.current.y;
+
+      const p1Jump = jumpQueuedRef.current;
+      jumpQueuedRef.current = false;
+      if (punchQueuedRef.current) {
+        punchQueuedRef.current = false;
+        performPunchFor(player);
+      }
+
+      stepPlayerRuntime(
+        player,
+        nubelle,
+        camState,
+        moveX1,
+        moveZ1,
+        p1Jump,
+        true,
+        t,
+        delta
+      );
+
+      if (isLocalSplit && p2Rig) {
+        let moveX2 = 0;
+        let moveZ2 = 0;
+        if (k['ArrowUp']) moveZ2 -= 1;
+        if (k['ArrowDown']) moveZ2 += 1;
+        if (k['ArrowLeft']) moveX2 -= 1;
+        if (k['ArrowRight']) moveX2 += 1;
+        moveX2 += joy2VecRef.current.x;
+        moveZ2 += joy2VecRef.current.y;
+
+        const p2Jump = jump2QueuedRef.current;
+        jump2QueuedRef.current = false;
+        if (punch2QueuedRef.current) {
+          punch2QueuedRef.current = false;
+          performPunchFor(player2);
+        }
+
+        stepPlayerRuntime(
+          player2,
+          p2Rig,
+          cam2State,
+          moveX2,
+          moveZ2,
+          p2Jump,
+          false,
+          t,
+          delta
+        );
+      }
+
+      // 2. Interpolate & Animate Remote Online Players
+      remotePlayers.forEach((rp) => {
+        rp.renderX = THREE.MathUtils.damp(rp.renderX, rp.state.x, 12, delta);
+        rp.renderY = THREE.MathUtils.damp(rp.renderY, rp.state.y, 12, delta);
+        rp.renderZ = THREE.MathUtils.damp(rp.renderZ, rp.state.z, 12, delta);
+        let yDiff = rp.state.yaw - rp.renderYaw;
+        while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+        while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+        rp.renderYaw += yDiff * Math.min(1, delta * 12);
+
+        rp.rig.root.position.set(rp.renderX, rp.renderY, rp.renderZ);
+        rp.rig.root.rotation.y = rp.renderYaw;
+        if (rp.state.punchTimer > 0) {
+          rp.state.punchTimer = Math.max(0, rp.state.punchTimer - delta);
+        }
+        animateCharacterRig(
+          rp.rig,
+          {
+            isMoving: rp.state.isMoving,
+            isSitting: rp.state.isSitting,
+            isSliding: rp.state.isSliding,
+            punchTimer: rp.state.punchTimer,
+          },
+          t,
+          delta
+        );
+      });
+
+      // 3. Update Interactive Objects & Closest Targets (P1 & P2)
+      let closest: InteractiveObject | null = null;
+      let closestDist = Infinity;
+      let closestP2: InteractiveObject | null = null;
+      let closestDistP2 = Infinity;
+
+      for (let i = 0; i < world.interactives.length; i++) {
+        const item = world.interactives[i];
+
+        if ((item.kind === 'door' || item.kind === 'window') && item.pivot && !item.broken) {
+          const targetAngle = item.isOpen
+            ? item.openAngle ?? 0
+            : item.closedAngle ?? 0;
+          item.pivot.rotation.y = THREE.MathUtils.damp(
+            item.pivot.rotation.y,
+            targetAngle,
+            10,
+            delta
+          );
+        }
+
+        if (item.kind === 'faucet' && item.isOpen && item.waterSplash) {
+          item.waterSplash.rotation.y += delta * 6;
+          const s = 0.85 + Math.sin(t * 16) * 0.15;
+          item.waterSplash.scale.set(s, 1, s);
+        }
+
+        if (item.kind === 'toilet' && item.flushTimer && item.flushTimer > 0) {
+          item.flushTimer = Math.max(0, item.flushTimer - delta);
+          if (item.swirlMesh) {
+            item.swirlMesh.rotation.z += delta * 14;
+            item.swirlMesh.position.y =
+              0.41 - Math.sin((item.flushTimer / 1.15) * Math.PI) * 0.06;
+          }
+          if (item.leverMesh) {
+            item.leverMesh.rotation.z =
+              -Math.sin((item.flushTimer / 1.15) * Math.PI) * 0.55;
+          }
+        }
+
+        if (item.broken) continue;
+        const dist = Math.hypot(
+          item.worldPos.x - player.x,
+          item.worldPos.z - player.z
+        );
+        if (dist <= item.radius && dist < closestDist) {
+          closestDist = dist;
+          closest = item;
+        }
+        if (isLocalSplit) {
+          const dist2 = Math.hypot(
+            item.worldPos.x - player2.x,
+            item.worldPos.z - player2.z
+          );
+          if (dist2 <= item.radius && dist2 < closestDistP2) {
+            closestDistP2 = dist2;
+            closestP2 = item;
+          }
+        }
+      }
+
+      if (interactRequestedRef.current) {
+        const reqId = interactRequestedRef.current;
+        interactRequestedRef.current = null;
+        if (reqId === 'NEAREST' && closest) {
+          triggerInteractionFor(closest, player, nubelle, true);
+        } else {
+          const found = world.interactives.find((i) => i.id === reqId);
+          if (found) triggerInteractionFor(found, player, nubelle, true);
+        }
+      }
+
+      if (isLocalSplit && p2Rig && interact2RequestedRef.current) {
+        const reqId2 = interact2RequestedRef.current;
+        interact2RequestedRef.current = null;
+        if (reqId2 === 'NEAREST' && closestP2) {
+          triggerInteractionFor(closestP2, player2, p2Rig, false);
+        } else {
+          const found2 = world.interactives.find((i) => i.id === reqId2);
+          if (found2) triggerInteractionFor(found2, player2, p2Rig, false);
+        }
+      }
+
+      // 4. Update NPCs, Seesaws, Coins & Break Shards
+      world.updateNPCs(delta, t);
+      const activeSeesawId =
+        player.sittingOn?.kind === 'seesaw'
+          ? player.sittingOn.id
+          : isLocalSplit && player2.sittingOn?.kind === 'seesaw'
+            ? player2.sittingOn.id
+            : null;
+      world.updateDynamicProps(
+        delta,
+        t,
+        activeSeesawId,
+        player.seesawBoostPhase + player2.seesawBoostPhase
+      );
+
+      for (let i = 0; i < shardPool.length; i++) {
+        const p = shardPool[i];
+        if (!p.active) continue;
+        p.life -= delta;
+        if (p.life <= 0) {
+          p.active = false;
+          p.mesh.visible = false;
+          continue;
+        }
+        p.vy -= 18 * delta;
+        p.mesh.position.x += p.vx * delta;
+        p.mesh.position.y += p.vy * delta;
+        p.mesh.position.z += p.vz * delta;
+        if (p.mesh.position.y < 0.08) {
+          p.mesh.position.y = 0.08;
+          p.vy = Math.abs(p.vy) * 0.35;
+          p.vx *= 0.72;
+          p.vz *= 0.72;
+        }
+        p.mesh.rotation.x += p.rx * delta;
+        p.mesh.rotation.y += p.ry * delta;
+        p.mesh.scale.setScalar(Math.max(0.05, Math.min(1, p.life * 1.4)));
+      }
+
+      // Auto-collect Rainbow Heart Coins (P1 or P2 in local mode!)
+      for (let i = 0; i < world.coins.length; i++) {
+        const coin = world.coins[i];
+        if (coin.collected) continue;
+        const p1Hit =
+          Math.hypot(coin.x - player.x, coin.z - player.z) < 1.38 &&
+          Math.abs(coin.baseY - (player.y + 0.85)) < 1.85;
+        const p2Hit =
+          isLocalSplit &&
+          Math.hypot(coin.x - player2.x, coin.z - player2.z) < 1.38 &&
+          Math.abs(coin.baseY - (player2.y + 0.85)) < 1.85;
+        if (p1Hit || p2Hit) {
+          coin.collected = true;
+          coin.mesh.visible = false;
+          retroAudio.playCoin(
+            settingsRef.current.sfxEnabled,
+            settingsRef.current.volume
+          );
+          triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 18);
+          setEconomy((prev) => {
+            if (prev.collectedIds.includes(coin.id)) return prev;
+            return {
+              ...prev,
+              coins: prev.coins + coin.value,
+              collectedIds: [...prev.collectedIds, coin.id],
+            };
+          });
+          showToast(`+${coin.value} Corazón Arcoíris (${coin.label})`);
+        }
+      }
+
+      // 5. Roof Cutaway & Current Zone Detection
+      let activeZone = 'Patio Central';
+      if (
+        player.x >= PARK_ZONE.cx - PARK_ZONE.width / 2 &&
+        player.x <= PARK_ZONE.cx + PARK_ZONE.width / 2 &&
+        player.z >= PARK_ZONE.cz - PARK_ZONE.depth / 2 &&
+        player.z <= PARK_ZONE.cz + PARK_ZONE.depth / 2
+      ) {
+        activeZone = PARK_ZONE.name;
+      }
+
+      updateCameraFollow(camera, player, camState, delta);
+      if (isLocalSplit && camera2) {
+        updateCameraFollow(camera2, player2, cam2State, delta);
+      }
+
+      const camX = camera.position.x;
+      const camZ = camera.position.z;
+      const cam2X = camera2 ? camera2.position.x : camX;
+      const cam2Z = camera2 ? camera2.position.z : camZ;
+
+      for (let i = 0; i < world.buildings.length; i++) {
+        const b = world.buildings[i];
+        const inside1 =
+          player.x >= b.interiorBounds.minX &&
+          player.x <= b.interiorBounds.maxX &&
+          player.z >= b.interiorBounds.minZ &&
+          player.z <= b.interiorBounds.maxZ;
+        const inside2 =
+          isLocalSplit &&
+          player2.x >= b.interiorBounds.minX &&
+          player2.x <= b.interiorBounds.maxX &&
+          player2.z >= b.interiorBounds.minZ &&
+          player2.z <= b.interiorBounds.maxZ;
+        const near1 =
+          (player.x >= b.interiorBounds.minX - 0.9 &&
+            player.x <= b.interiorBounds.maxX + 0.9 &&
+            player.z >= b.interiorBounds.minZ - 0.9 &&
+            player.z <= b.interiorBounds.maxZ + 0.9) ||
+          (camX >= b.interiorBounds.minX &&
+            camX <= b.interiorBounds.maxX &&
+            camZ >= b.interiorBounds.minZ &&
+            camZ <= b.interiorBounds.maxZ);
+        const near2 =
+          isLocalSplit &&
+          ((player2.x >= b.interiorBounds.minX - 0.9 &&
+            player2.x <= b.interiorBounds.maxX + 0.9 &&
+            player2.z >= b.interiorBounds.minZ - 0.9 &&
+            player2.z <= b.interiorBounds.maxZ + 0.9) ||
+            (cam2X >= b.interiorBounds.minX &&
+              cam2X <= b.interiorBounds.maxX &&
+              cam2Z >= b.interiorBounds.minZ &&
+              cam2Z <= b.interiorBounds.maxZ));
+
+        b.roofGroup.visible = !(inside1 || near1 || inside2 || near2);
+        if (inside1) {
+          activeZone = b.spec.name;
+        }
+      }
+
+      // Send online state update at ~18Hz
+      if (onlineClient) {
+        netSyncAccum += delta;
+        if (netSyncAccum >= 0.055) {
+          netSyncAccum = 0;
+          onlineClient.sendPlayerUpdate({
+            name: sessionConfig.p1Name,
+            character: sessionConfig.p1Character,
+            x: Number(player.x.toFixed(3)),
+            y: Number(player.y.toFixed(3)),
+            z: Number(player.z.toFixed(3)),
+            yaw: Number(player.yaw.toFixed(3)),
+            isMoving: player.isMoving,
+            isSitting: Boolean(player.sittingOn),
+            isSliding: Boolean(player.slideAnim),
+            punchTimer: Number(player.punchTimer.toFixed(2)),
+            equipped: economyRef.current.equipped as Record<string, boolean>,
+          });
+        }
+      }
+
+      // Periodic UI sync (~10Hz)
       uiSyncAccum += delta;
       if (uiSyncAccum >= 0.1) {
         uiSyncAccum = 0;
@@ -1461,16 +2147,52 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           setZoneName(activeZone);
         }
         const nearId = closest?.id ?? '';
-        if (nearId !== lastNearId || (closest && nearbyInteractive?.actionLabel !== closest.actionLabel)) {
+        if (
+          nearId !== lastNearId ||
+          (closest && nearbyInteractive?.actionLabel !== closest.actionLabel)
+        ) {
           lastNearId = nearId;
           setNearbyInteractive(
             closest ? { id: closest.id, actionLabel: closest.actionLabel } : null
           );
         }
+        if (isLocalSplit) {
+          const nearId2 = closestP2?.id ?? '';
+          if (nearId2 !== lastNearIdP2) {
+            lastNearIdP2 = nearId2;
+            setNearbyInteractiveP2(
+              closestP2
+                ? { id: closestP2.id, actionLabel: closestP2.actionLabel }
+                : null
+            );
+          }
+        }
         setPlayerMapPos({ x: player.x, z: player.z });
       }
 
-      renderer.render(scene, camera);
+      // Render Single or Split-Screen Dual Viewports
+      const renderW = mountEl.clientWidth || w;
+      const renderH = mountEl.clientHeight || h;
+      if (isLocalSplit && camera2) {
+        const halfW = Math.floor(renderW / 2);
+        renderer.setScissorTest(true);
+
+        renderer.setViewport(0, 0, halfW, renderH);
+        renderer.setScissor(0, 0, halfW, renderH);
+        applyFadeOccludersFor(camera, player.x, player.y + 1.32, player.z);
+        renderer.render(scene, camera);
+
+        renderer.setViewport(halfW, 0, renderW - halfW, renderH);
+        renderer.setScissor(halfW, 0, renderW - halfW, renderH);
+        applyFadeOccludersFor(camera2, player2.x, player2.y + 1.32, player2.z);
+        renderer.render(scene, camera2);
+
+        renderer.setScissorTest(false);
+      } else {
+        renderer.setViewport(0, 0, renderW, renderH);
+        applyFadeOccludersFor(camera, player.x, player.y + 1.32, player.z);
+        renderer.render(scene, camera);
+      }
 
       if (isSoftwareGl) afterDraw(tick);
       else frameId = requestAnimationFrame(tick);
@@ -1495,7 +2217,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('resize', onResize);
+      onlineClient?.close();
+      onlineClientRef.current = null;
       nubelleRigRef.current = null;
+      p1Tag?.dispose();
+      p2Tag?.dispose();
+      p2Rig?.dispose();
+      remotePlayers.forEach((rp) => {
+        rp.tag.dispose();
+        rp.rig.dispose();
+      });
+      remotePlayers.clear();
       shardGeo.dispose();
       Object.values(shardMats).forEach((m) => m.dispose());
       world.dispose();
@@ -1506,9 +2238,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         mountEl.removeChild(renderer.domElement);
       }
     };
-  }, []);
+  }, [sessionConfig]);
 
-  // Touch Virtual Joystick Handlers
+  // Touch Virtual Joystick Handlers (P1)
   const handleJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -1547,6 +2279,47 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     joyOriginRef.current = null;
     setJoyKnob({ x: 0, y: 0, active: false });
     joyVecRef.current = { x: 0, y: 0 };
+  };
+
+  // Touch Virtual Joystick Handlers (P2 in Local Split-Screen)
+  const handleJoy2Down = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const rect = e.currentTarget.getBoundingClientRect();
+    joy2OriginRef.current = {
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+      pointerId: e.pointerId,
+    };
+    updateJoy2FromClient(e.clientX, e.clientY);
+  };
+
+  const updateJoy2FromClient = (clientX: number, clientY: number) => {
+    if (!joy2OriginRef.current) return;
+    const maxR = 32;
+    const dx = clientX - joy2OriginRef.current.x;
+    const dy = clientY - joy2OriginRef.current.y;
+    const dist = Math.hypot(dx, dy);
+    const clamped = Math.min(dist, maxR);
+    const angle = Math.atan2(dy, dx);
+    const kx = Math.cos(angle) * clamped;
+    const ky = Math.sin(angle) * clamped;
+    setJoy2Knob({ x: kx, y: ky, active: true });
+    joy2VecRef.current = { x: kx / maxR, y: ky / maxR };
+  };
+
+  const handleJoy2Move = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!joy2OriginRef.current || e.pointerId !== joy2OriginRef.current.pointerId)
+      return;
+    updateJoy2FromClient(e.clientX, e.clientY);
+  };
+
+  const handleJoy2Up = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!joy2OriginRef.current || e.pointerId !== joy2OriginRef.current.pointerId)
+      return;
+    joy2OriginRef.current = null;
+    setJoy2Knob({ x: 0, y: 0, active: false });
+    joy2VecRef.current = { x: 0, y: 0 };
   };
 
   // Shop Trade Actions
@@ -1603,10 +2376,34 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     showToast('¡Nuevas monedas corazón aparecieron en el mapa!');
   };
 
+  const handleSendChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = chatInput.trim();
+    if (!text) return;
+    onlineClientRef.current?.sendChat(text);
+    setChatInput('');
+  };
+
+  const isLocalSplit = sessionConfig.mode === 'local';
+  const isOnline = sessionConfig.mode === 'online';
+
   return (
     <div className="relative w-full h-full bg-[#dff2ff] overflow-hidden select-none">
       {/* Isolated WebGL Canvas */}
       <div ref={mountRef} className="w-full h-full touch-none" />
+
+      {/* Split-Screen Center Divider Line & Player Labels */}
+      {isLocalSplit && (
+        <>
+          <div className="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 w-[3px] bg-white/90 shadow-[0_0_6px_rgba(36,25,46,0.45)] z-10" />
+          <div className="pointer-events-none absolute top-16 left-3 z-20 px-2 py-0.5 bg-[#fff7fb]/90 border border-[#d94884] font-pixel text-[10px] text-[#b4366b]">
+            J1: {sessionConfig.p1Name}
+          </div>
+          <div className="pointer-events-none absolute top-16 right-3 z-20 px-2 py-0.5 bg-[#effff5]/90 border border-[#2d9957] font-pixel text-[10px] text-[#175e34]">
+            J2: {sessionConfig.p2Name}
+          </div>
+        </>
+      )}
 
       {/* Top HUD (Compact <= 15%, solid/alpha RGBA, no backdrop-filter over WebGL) */}
       <div className="pointer-events-none absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-1.5">
@@ -1617,19 +2414,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             triggerAndroidHaptic(hapticsEnabled, 12);
             onBackHome();
           }}
-          className="pointer-events-auto min-h-[44px] px-2.5 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center gap-1 font-pixel text-xs text-[#d96c98] active:scale-95 transition-transform"
+          className="pointer-events-auto min-h-[42px] px-2.5 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center gap-1 font-pixel text-xs text-[#d96c98] active:scale-95 transition-transform"
         >
           <ArrowLeft className="w-4 h-4" />
           <span className="hidden xs:inline">Inicio</span>
         </button>
 
-        <div className="pointer-events-auto px-2.5 py-2 bg-[#fff9fc]/95 border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] truncate max-w-[130px]">
+        <div className="pointer-events-auto px-2.5 py-2 bg-[#fff9fc]/95 border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] truncate max-w-[140px]">
           <span className="font-pixel text-xs text-[#d96c98] whitespace-nowrap">
-            {zoneName}
+            {isOnline
+              ? `Sala ${activeRoomCode} (${onlinePlayerCount})`
+              : zoneName}
           </span>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-1.5">
+        <div className="pointer-events-auto flex items-center gap-1">
           {/* Rainbow Heart Coin Counter Badge */}
           <button
             type="button"
@@ -1640,7 +2439,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               );
             }}
             aria-label="Monedas corazón arcoíris"
-            className="min-h-[44px] px-2.5 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center gap-1.5 active:scale-95 transition-transform"
+            className="min-h-[42px] px-2 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center gap-1 active:scale-95 transition-transform"
           >
             <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
               <defs>
@@ -1662,6 +2461,46 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             <span className="font-pixel text-xs text-[#c84d82]">{economy.coins}</span>
           </button>
 
+          {/* Christmas Music Toggle */}
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.playClick(sfxEnabled, volume);
+              onToggleMusic();
+            }}
+            aria-label="Música navideña"
+            title={musicEnabled ? 'Silenciar música' : 'Activar música navideña'}
+            className={`min-h-[42px] min-w-[40px] px-1.5 border-2 shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center justify-center active:scale-95 transition-transform ${
+              musicEnabled
+                ? 'bg-[#e7ffef] border-[#42b36b] text-[#176e37]'
+                : 'bg-[#fff9fc]/95 border-[#e68cb0] text-[#b8869c]'
+            }`}
+          >
+            {musicEnabled ? (
+              <Music className="w-4 h-4" />
+            ) : (
+              <VolumeX className="w-4 h-4" />
+            )}
+          </button>
+
+          {/* Multiplayer & Character Picker Button */}
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.playClick(sfxEnabled, volume);
+              setMpModalOpen(true);
+            }}
+            aria-label="Multijugador y personaje"
+            title="Multijugador Local / En Línea y Personaje"
+            className={`min-h-[42px] min-w-[40px] px-1.5 border-2 shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center justify-center active:scale-95 transition-transform ${
+              sessionConfig.mode !== 'solo'
+                ? 'bg-[#dff2ff] border-[#3d8fd1] text-[#1b568a]'
+                : 'bg-[#fff9fc]/95 border-[#e68cb0] text-[#d96c98]'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -1669,7 +2508,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               setMapOpen(true);
             }}
             aria-label="Abrir mapa de la escuela"
-            className="min-h-[44px] min-w-[44px] px-2 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center justify-center text-[#d96c98] active:scale-95 transition-transform"
+            className="min-h-[42px] min-w-[40px] px-1.5 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center justify-center text-[#d96c98] active:scale-95 transition-transform"
           >
             <MapIcon className="w-4 h-4" />
           </button>
@@ -1679,13 +2518,79 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               retroAudio.playClick(sfxEnabled, volume);
               onOpenModelViewer();
             }}
-            aria-label="Ver modelo 3D de Nubelle"
-            className="min-h-[44px] min-w-[44px] px-2 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center justify-center text-[#d96c98] active:scale-95 transition-transform"
+            aria-label="Ver modelo 3D"
+            className="min-h-[42px] min-w-[40px] px-1.5 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center justify-center text-[#d96c98] active:scale-95 transition-transform"
           >
             <User className="w-4 h-4" />
           </button>
         </div>
       </div>
+
+      {/* Online Status Pill & Quick Chat */}
+      {isOnline && (
+        <div className="pointer-events-none absolute top-15 left-3 z-20 flex items-center gap-1.5">
+          <div className="pointer-events-auto px-2 py-0.5 bg-[#fff9fc]/95 border border-[#8bc5f5] font-pixel text-[10px] text-[#1f5585] flex items-center gap-1">
+            <span
+              className={`w-2 h-2 rounded-full ${
+                onlineStatus === 'connected'
+                  ? 'bg-[#38c96b]'
+                  : onlineStatus === 'connecting'
+                    ? 'bg-[#ffb833]'
+                    : 'bg-[#f0516c]'
+              }`}
+            />
+            <span>
+              {onlineStatus === 'connected'
+                ? `En línea · Sala ${activeRoomCode}`
+                : onlineStatus === 'connecting'
+                  ? 'Conectando...'
+                  : 'Reconectando...'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setChatOpen((v) => !v)}
+            className="pointer-events-auto px-2 py-0.5 bg-[#fff9fc]/95 border border-[#8bc5f5] font-pixel text-[10px] text-[#1f5585] flex items-center gap-1"
+          >
+            <MessageCircle className="w-3 h-3" />
+            <span>Chat</span>
+          </button>
+        </div>
+      )}
+
+      {/* Online Chat Drawer */}
+      {isOnline && chatOpen && (
+        <div className="absolute top-22 left-3 z-25 w-64 bg-[#fff9fc]/95 border-2 border-[#8bc5f5] shadow-md p-2 space-y-1.5">
+          <div className="max-h-28 overflow-y-auto space-y-1 text-[11px] font-body text-[#2e4866]">
+            {chatMessages.length === 0 ? (
+              <p className="text-[#6e87a3]">Sin mensajes aún...</p>
+            ) : (
+              chatMessages.map((m, i) => (
+                <p key={`${m.id}-${i}`} className="leading-tight">
+                  <strong className="text-[#1b568a]">{m.name}:</strong> {m.text}
+                </p>
+              ))
+            )}
+          </div>
+          <form onSubmit={handleSendChat} className="flex gap-1">
+            <input
+              type="text"
+              maxLength={60}
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              placeholder="Escribe algo..."
+              className="flex-1 min-w-0 px-2 py-1 border border-[#8bc5f5] bg-white text-xs text-[#223c59]"
+            />
+            <button
+              type="submit"
+              className="px-2 py-1 bg-[#8bc5f5] text-[#12385c] border border-[#2e7ec2]"
+              aria-label="Enviar mensaje"
+            >
+              <Send className="w-3.5 h-3.5" />
+            </button>
+          </form>
+        </div>
+      )}
 
       {/* Interaction Feedback Toast */}
       {toastMsg && (
@@ -1696,74 +2601,197 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
-      {/* Bottom Touch Controls: Left Virtual Joystick + Right Jump & Contextual Interact */}
-      <div className="pointer-events-none absolute bottom-4 left-4 right-4 z-20 flex items-end justify-between">
-        {/* Virtual Thumb Joystick */}
-        <div
-          onPointerDown={handleJoyDown}
-          onPointerMove={handleJoyMove}
-          onPointerUp={handleJoyUp}
-          onPointerCancel={handleJoyUp}
-          className="pointer-events-auto relative w-[96px] h-[96px] rounded-full bg-white/55 border-2 border-[#e68cb0] flex items-center justify-center touch-none shadow-[0_4px_14px_rgba(217,108,152,0.2)]"
-          aria-label="Joystick de movimiento"
-        >
+      {/* Bottom Touch Controls: Single Player vs Split-Screen Dual Player */}
+      {!isLocalSplit ? (
+        <div className="pointer-events-none absolute bottom-4 left-4 right-4 z-20 flex items-end justify-between">
+          {/* Virtual Thumb Joystick */}
           <div
-            style={{
-              transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)`,
-            }}
-            className="w-10 h-10 rounded-full bg-[#f6b3ce] border-2 border-white shadow-sm"
-          />
-        </div>
-
-        {/* Right Action Buttons: Interact + Golpear + Jump */}
-        <div className="pointer-events-auto flex flex-col items-end gap-2.5">
-          {(nearbyInteractive || isSitting) && (
-            <button
-              type="button"
-              onClick={() => {
-                if (nearbyInteractive) {
-                  interactRequestedRef.current = nearbyInteractive.id;
-                } else {
-                  interactRequestedRef.current = 'NEAREST';
-                }
+            onPointerDown={handleJoyDown}
+            onPointerMove={handleJoyMove}
+            onPointerUp={handleJoyUp}
+            onPointerCancel={handleJoyUp}
+            className="pointer-events-auto relative w-[96px] h-[96px] rounded-full bg-white/55 border-2 border-[#e68cb0] flex items-center justify-center touch-none shadow-[0_4px_14px_rgba(217,108,152,0.2)]"
+            aria-label="Joystick de movimiento"
+          >
+            <div
+              style={{
+                transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)`,
               }}
-              className="min-h-[46px] px-4 bg-[#ffe678] hover:bg-[#ffdf52] border-2 border-[#d49e1c] shadow-[3px_3px_0_rgba(180,120,10,0.3)] font-pixel text-xs text-[#694a06] active:scale-95 transition-transform whitespace-nowrap"
-            >
-              {isSitting && !nearbyInteractive
-                ? 'Levantarse'
-                : nearbyInteractive?.actionLabel}
-            </button>
-          )}
+              className="w-10 h-10 rounded-full bg-[#f6b3ce] border-2 border-white shadow-sm"
+            />
+          </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                punchQueuedRef.current = true;
-              }}
-              className="min-h-[52px] px-3.5 bg-[#ffb499] hover:bg-[#ffa07d] border-2 border-white shadow-[3px_3px_0_rgba(196,92,58,0.45)] font-pixel text-xs text-[#5e210e] flex items-center gap-1.5 active:scale-95 transition-transform"
-              aria-label="Golpear y romper"
-            >
-              <Hammer className="w-4 h-4" />
-              <span>Golpear</span>
-            </button>
+          {/* Right Action Buttons: Interact + Golpear + Jump */}
+          <div className="pointer-events-auto flex flex-col items-end gap-2.5">
+            {(nearbyInteractive || isSitting) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (nearbyInteractive) {
+                    interactRequestedRef.current = nearbyInteractive.id;
+                  } else {
+                    interactRequestedRef.current = 'NEAREST';
+                  }
+                }}
+                className="min-h-[46px] px-4 bg-[#ffe678] hover:bg-[#ffdf52] border-2 border-[#d49e1c] shadow-[3px_3px_0_rgba(180,120,10,0.3)] font-pixel text-xs text-[#694a06] active:scale-95 transition-transform whitespace-nowrap"
+              >
+                {isSitting && !nearbyInteractive
+                  ? 'Levantarse'
+                  : nearbyInteractive?.actionLabel}
+              </button>
+            )}
 
-            <button
-              type="button"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                jumpQueuedRef.current = true;
-              }}
-              className="min-h-[52px] min-w-[78px] px-4 bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-white shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm text-white active:scale-95 transition-transform"
-            >
-              {ridingSeesaw ? 'Impulso' : 'Saltar'}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  punchQueuedRef.current = true;
+                }}
+                className="min-h-[52px] px-3.5 bg-[#ffb499] hover:bg-[#ffa07d] border-2 border-white shadow-[3px_3px_0_rgba(196,92,58,0.45)] font-pixel text-xs text-[#5e210e] flex items-center gap-1.5 active:scale-95 transition-transform"
+                aria-label="Golpear y romper"
+              >
+                <Hammer className="w-4 h-4" />
+                <span>Golpear</span>
+              </button>
+
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  jumpQueuedRef.current = true;
+                }}
+                className="min-h-[52px] min-w-[78px] px-4 bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-white shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm text-white active:scale-95 transition-transform"
+              >
+                {ridingSeesaw ? 'Impulso' : 'Saltar'}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      ) : (
+        /* Split-Screen Controls (Left Half: J1 | Right Half: J2) */
+        <div className="pointer-events-none absolute bottom-3 left-2 right-2 z-20 flex items-end justify-between gap-2">
+          {/* J1 Side */}
+          <div className="flex items-end gap-1.5 w-[48%]">
+            <div
+              onPointerDown={handleJoyDown}
+              onPointerMove={handleJoyMove}
+              onPointerUp={handleJoyUp}
+              onPointerCancel={handleJoyUp}
+              className="pointer-events-auto relative w-[74px] h-[74px] shrink-0 rounded-full bg-white/60 border-2 border-[#d94884] flex items-center justify-center touch-none"
+              aria-label="Joystick Jugador 1"
+            >
+              <div
+                style={{
+                  transform: `translate(${joyKnob.x * 0.78}px, ${joyKnob.y * 0.78}px)`,
+                }}
+                className="w-8 h-8 rounded-full bg-[#f6b3ce] border-2 border-white"
+              />
+            </div>
 
-      {/* Interactive Campus Map Overlay (Respecting the uploaded map geometry!) */}
+            <div className="pointer-events-auto flex flex-col gap-1">
+              {(nearbyInteractive || isSitting) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    interactRequestedRef.current = nearbyInteractive
+                      ? nearbyInteractive.id
+                      : 'NEAREST';
+                  }}
+                  className="min-h-[34px] px-2 bg-[#ffe678] border-2 border-[#d49e1c] font-pixel text-[10px] text-[#5e4104] whitespace-nowrap"
+                >
+                  {isSitting && !nearbyInteractive
+                    ? 'Pararse'
+                    : nearbyInteractive?.actionLabel}
+                </button>
+              )}
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    punchQueuedRef.current = true;
+                  }}
+                  className="min-h-[38px] px-2 bg-[#ffb499] border-2 border-white font-pixel text-[10px] text-[#5e210e]"
+                >
+                  <Hammer className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    jumpQueuedRef.current = true;
+                  }}
+                  className="min-h-[38px] px-2.5 bg-[#f6b3ce] border-2 border-white font-pixel text-[10px] text-white"
+                >
+                  {ridingSeesaw ? 'Impulso' : 'Saltar'}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* J2 Side */}
+          <div className="flex items-end justify-end gap-1.5 w-[48%]">
+            <div className="pointer-events-auto flex flex-col items-end gap-1">
+              {(nearbyInteractiveP2 || isSittingP2) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    interact2RequestedRef.current = nearbyInteractiveP2
+                      ? nearbyInteractiveP2.id
+                      : 'NEAREST';
+                  }}
+                  className="min-h-[34px] px-2 bg-[#ffe678] border-2 border-[#d49e1c] font-pixel text-[10px] text-[#5e4104] whitespace-nowrap"
+                >
+                  {isSittingP2 && !nearbyInteractiveP2
+                    ? 'Pararse'
+                    : nearbyInteractiveP2?.actionLabel}
+                </button>
+              )}
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    punch2QueuedRef.current = true;
+                  }}
+                  className="min-h-[38px] px-2 bg-[#ffb499] border-2 border-white font-pixel text-[10px] text-[#5e210e]"
+                >
+                  <Hammer className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    jump2QueuedRef.current = true;
+                  }}
+                  className="min-h-[38px] px-2.5 bg-[#66c78d] border-2 border-white font-pixel text-[10px] text-white"
+                >
+                  {ridingSeesawP2 ? 'Impulso' : 'Saltar'}
+                </button>
+              </div>
+            </div>
+
+            <div
+              onPointerDown={handleJoy2Down}
+              onPointerMove={handleJoy2Move}
+              onPointerUp={handleJoy2Up}
+              onPointerCancel={handleJoy2Up}
+              className="pointer-events-auto relative w-[74px] h-[74px] shrink-0 rounded-full bg-white/60 border-2 border-[#2d9957] flex items-center justify-center touch-none"
+              aria-label="Joystick Jugador 2"
+            >
+              <div
+                style={{
+                  transform: `translate(${joy2Knob.x * 0.78}px, ${joy2Knob.y * 0.78}px)`,
+                }}
+                className="w-8 h-8 rounded-full bg-[#8ee8ad] border-2 border-white"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Interactive Campus Map Overlay */}
       {mapOpen && (
         <div
           className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/70 p-4"
@@ -1790,9 +2818,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               Toca cualquier edificio para ir directo a su puerta:
             </p>
 
-            {/* Map SVG matching the exact dark-blue layout of the user's map */}
             <div className="relative w-full aspect-[4/3] bg-[#0e1a2e] border border-[#2c4a7a] overflow-hidden">
-              {/* Street labels */}
               <span className="absolute top-1 left-1/2 -translate-x-1/2 font-body text-[10px] text-[#ff8787] font-semibold">
                 Av. del Sol
               </span>
@@ -1803,7 +2829,6 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 Diamante
               </span>
 
-              {/* Clickable Buildings mapped to 2x campus X: -108..108, Z: -84..84 */}
               {SCHOOL_BUILDINGS.map((b) => {
                 const leftPct = ((b.cx - b.width / 2 + 108) / 216) * 100;
                 const topPct = ((b.cz - b.depth / 2 + 84) / 168) * 100;
@@ -1844,7 +2869,6 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 );
               })}
 
-              {/* Clickable Parquesito Arcoíris on Mini-Map */}
               <button
                 type="button"
                 onClick={() => {
@@ -1863,11 +2887,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 {PARK_ZONE.name}
               </button>
 
-              {/* Clickable Tiendita Arcoíris on Mini-Map */}
               <button
                 type="button"
                 onClick={() => {
-                  teleportQueueRef.current = { x: SHOP_POSITION.x, z: SHOP_POSITION.z + 3.6 };
+                  teleportQueueRef.current = {
+                    x: SHOP_POSITION.x,
+                    z: SHOP_POSITION.z + 3.6,
+                  };
                   setMapOpen(false);
                   showToast('¡Llegaste a la Tiendita Arcoíris!');
                 }}
@@ -1882,7 +2908,6 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 Tienda
               </button>
 
-              {/* Nubelle's live position indicator on the map */}
               <div
                 style={{
                   left: `${Math.max(2, Math.min(98, ((playerMapPos.x + 108) / 216) * 100))}%`,
@@ -1921,7 +2946,6 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           aria-label="Tiendita Arcoíris"
         >
           <div className="w-full max-w-[380px] max-h-[86vh] flex flex-col bg-[#fff7fb] border-[3px] border-[#e68cb0] shadow-[6px_6px_0_rgba(217,108,152,0.45)] overflow-hidden">
-            {/* Rainbow Accent Bar */}
             <div className="h-2 w-full flex">
               <div className="flex-1 bg-[#ff7fa8]" />
               <div className="flex-1 bg-[#ffb35c]" />
@@ -1931,7 +2955,6 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               <div className="flex-1 bg-[#c599ff]" />
             </div>
 
-            {/* Header */}
             <div className="flex items-center justify-between px-3.5 py-2.5 border-b-2 border-[#f4cde0] bg-white">
               <div className="flex items-center gap-2">
                 <ShoppingBag className="w-4 h-4 text-[#d94884]" />
@@ -1957,14 +2980,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               </div>
             </div>
 
-            {/* Shopkeeper Greeting */}
             <div className="px-3.5 py-2 bg-[#fff0f7] border-b border-[#f4cde0] flex items-center justify-between gap-2">
               <p className="font-body text-xs text-[#6d456b]">
                 <strong className="text-[#c84d82]">Mochi:</strong> ¡Cambia tus monedas corazón por accesorios o véndelos cuando quieras!
               </p>
             </div>
 
-            {/* Item Catalog */}
             <div className="flex-1 overflow-y-auto p-3 space-y-2">
               {SHOP_CATALOG.map((item) => {
                 const isOwned = economy.owned.includes(item.id);
@@ -2032,7 +3053,6 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               })}
             </div>
 
-            {/* Footer */}
             <div className="px-3.5 py-2.5 border-t-2 border-[#f4cde0] bg-white flex items-center justify-between gap-2">
               <span className="font-body text-[11px] text-[#7a5b78]">
                 Mapa: {economy.collectedIds.length}/{totalMapCoins} monedas
@@ -2051,6 +3071,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           </div>
         </div>
       )}
+
+      {/* Multiplayer Mode & Character Switcher Modal */}
+      <MultiplayerModal
+        isOpen={mpModalOpen}
+        initialConfig={sessionConfig}
+        sfxEnabled={sfxEnabled}
+        hapticsEnabled={hapticsEnabled}
+        volume={volume}
+        onConfirm={(nextCfg) => {
+          setMpModalOpen(false);
+          onUpdateSession(nextCfg);
+        }}
+        onClose={() => setMpModalOpen(false)}
+      />
     </div>
   );
 };

@@ -84,17 +84,51 @@ class RetroAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
+    // Bright metallic bell chime with harmonic partials
+    const partials: Array<[number, number, number]> = [
+      [1046.5, 0.085, 0.42], // C6 fundamental
+      [2093.0, 0.05, 0.32],  // C7 octave
+      [1567.98, 0.04, 0.28], // G6 shimmer
+      [2637.02, 0.025, 0.2], // E7 bright ring
+    ];
+    for (const [freq, amp, dur] of partials) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(amp * volume, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    }
+  }
+
+  // Sonido de chupón (suction-cup pop) al dar cada paso
+  playStepChupon(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Suction pop upward sweep
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(280, now);
-    osc.frequency.exponentialRampToValueAtTime(560, now + 0.14);
-    gain.gain.setValueAtTime(0.06 * volume, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    osc.frequency.setValueAtTime(145, now);
+    osc.frequency.exponentialRampToValueAtTime(510, now + 0.055);
+    osc.frequency.exponentialRampToValueAtTime(240, now + 0.085);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.085 * volume, now + 0.014);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.18);
+    osc.stop(now + 0.1);
   }
 
   playSit(enabled = true, volume = 0.7) {
@@ -226,22 +260,56 @@ class RetroAudioEngine {
     osc.stop(now + 0.7);
   }
 
+  // Sonido de bolsa plástica aplastándose al golpear
   playPunch(enabled = true, volume = 0.7) {
     if (!enabled) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
+    const duration = 0.27;
+    const bufferSize = Math.floor(ctx.sampleRate * duration);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+
+    // Crinkle impulse clusters simulating crushed plastic film
+    let hold = 0;
+    for (let i = 0; i < bufferSize; i++) {
+      const progress = i / bufferSize;
+      const squishEnv =
+        0.55 +
+        0.45 * Math.sin(progress * Math.PI * 6.5) * Math.sin(progress * Math.PI);
+      if (i % 18 === 0 || Math.random() < 0.07) {
+        hold = (Math.random() * 2 - 1) * (Math.random() < 0.25 ? 1.0 : 0.42);
+      } else {
+        hold *= 0.86;
+      }
+      data[i] = hold * squishEnv * (1 - progress * 0.4);
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 1350;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2600, now);
+    bp.frequency.linearRampToValueAtTime(4400, now + 0.11);
+    bp.frequency.linearRampToValueAtTime(1950, now + duration);
+    bp.Q.value = 1.4;
+
     const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(220, now);
-    osc.frequency.exponentialRampToValueAtTime(85, now + 0.11);
-    gain.gain.setValueAtTime(0.08 * volume, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
-    osc.connect(gain);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.22 * volume, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    noise.connect(hp);
+    hp.connect(bp);
+    bp.connect(gain);
     gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.13);
+    noise.start(now);
   }
 
   playHitWood(enabled = true, volume = 0.7) {
@@ -308,18 +376,65 @@ class RetroAudioEngine {
     this.playTone(1480, 0.08, 'triangle', 0.05 * volume, 0.08);
   }
 
+  private playSleighShake(volume: number) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = 0.065;
+    const bufSize = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      d[i] = (Math.random() * 2 - 1) * (1 - i / bufSize);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 5200;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.025 * volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(hp);
+    hp.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+  }
+
+  // Canción original libre de derechos con cascabeles y celesta navideña ("Nieve en Arcoíris")
   startBgm(volume = 0.5) {
     if (this.bgmTimer !== null) return;
-    const melody = [
-      523.25, 659.25, 783.99, 659.25, 880, 783.99, 659.25, 587.33,
-      523.25, 659.25, 783.99, 1046.5, 880, 783.99, 659.25, 523.25,
+    // Original festive celesta melody (0 = rest) in C major with warm winter bell voicings
+    const lead: number[] = [
+      783.99, 1046.5, 987.77, 783.99, 880.0, 1046.5, 783.99, 0,
+      698.46, 880.0, 783.99, 659.25, 587.33, 659.25, 783.99, 0,
+      1046.5, 1174.66, 1318.51, 1046.5, 1174.66, 987.77, 880.0, 783.99,
+      698.46, 880.0, 987.77, 783.99, 1046.5, 0, 783.99, 0,
+    ];
+    const bass: number[] = [
+      261.63, 0, 392.0, 0, 349.23, 0, 261.63, 0,
+      174.61, 0, 261.63, 0, 196.0, 0, 293.66, 0,
+      261.63, 0, 329.63, 0, 196.0, 0, 246.94, 0,
+      174.61, 0, 196.0, 0, 261.63, 329.63, 261.63, 0,
     ];
     this.bgmStep = 0;
     this.bgmTimer = window.setInterval(() => {
-      const note = melody[this.bgmStep % melody.length];
-      this.playTone(note, 0.14, 'triangle', 0.035 * volume, 0);
+      const idx = this.bgmStep % lead.length;
+      const n = lead[idx];
+      const b = bass[idx];
+      if (n > 0) {
+        // Music-box / celesta bell tone + subtle harmonic octave
+        this.playTone(n, 0.26, 'sine', 0.036 * volume, 0);
+        this.playTone(n * 2, 0.14, 'sine', 0.011 * volume, 0);
+      }
+      if (b > 0) {
+        this.playTone(b, 0.34, 'triangle', 0.028 * volume, 0);
+      }
+      if (idx % 2 === 1) {
+        this.playSleighShake(volume);
+      }
       this.bgmStep += 1;
-    }, 230);
+    }, 220);
   }
 
   stopBgm() {
