@@ -283,3 +283,35 @@ export function generateBalancedLavaBoard(): number[] {
   return board;
 }
 
+export const JUMP_ROPE_ARENA = {
+  id: 'bosque-cuerda',
+  name: 'Bosque Oscuro · Salta la Cuerda',
+  cx: -235,
+  cz: -30,
+  radius: 30,
+  ropeHalfSpan: 6.4,
+  ropeAnchorY: 1.52,
+  ropeSagRadius: 1.4,
+};
+
+export const KART_TRACK_ARENA = {
+  id: 'pista-bocas',
+  name: 'Pista Roja de Bocas',
+  cx: 0,
+  cz: -235,
+  targetLaps: 3,
+  initialApples: 3,
+};
+
+export const RABBIT_ROOM_ARENA = {
+  id: 'salon-conejo',
+  name: 'Salón del Conejo Peluche',
+  cx: 225,
+  cz: -140,
+  width: 30,
+  depth: 24,
+  height: 9.2,
+  targetScore: 3,
+};
+
+

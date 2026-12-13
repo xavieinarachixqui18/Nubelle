@@ -620,6 +620,112 @@ class RetroAudioEngine {
     this.playTone(220, 0.25, 'square', 0.07 * volume, 0.05);
   }
 
+  playSinisterLaugh(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const pitches = [360, 310, 270, 225];
+    pitches.forEach((p, idx) => {
+      const start = now + idx * 0.11;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(p * 1.15, start);
+      osc.frequency.exponentialRampToValueAtTime(p * 0.65, start + 0.09);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.07 * volume, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.095);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.1);
+    });
+  }
+
+  playRopeWhoosh(speedFactor = 1, enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = 0.11;
+    const bufSize = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      d[i] = (Math.random() * 2 - 1) * Math.sin((i / bufSize) * Math.PI);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(650 * Math.min(2, speedFactor), now);
+    bp.Q.value = 2.2;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.08 * volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+  }
+
+  playRopeSnap(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    this.playTone(170, 0.16, 'sawtooth', 0.12 * volume, 0);
+    this.playTone(110, 0.25, 'triangle', 0.12 * volume, 0.08);
+  }
+
+  playKartTurbo(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(880, now + 0.26);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.11 * volume, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.32);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.33);
+    this.playTone(587.33, 0.12, 'triangle', 0.08 * volume, 0.04);
+    this.playTone(880, 0.18, 'sine', 0.09 * volume, 0.1);
+  }
+
+  playKartSpinout(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(620, now);
+    osc.frequency.exponentialRampToValueAtTime(160, now + 0.42);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.095 * volume, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.46);
+    this.playTone(340, 0.14, 'triangle', 0.08 * volume, 0.12);
+    this.playTone(230, 0.18, 'triangle', 0.08 * volume, 0.24);
+  }
+
+  playRabbitFound(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    this.playTone(659.25, 0.08, 'triangle', 0.1 * volume, 0);
+    this.playTone(783.99, 0.09, 'triangle', 0.1 * volume, 0.06);
+    this.playTone(1046.5, 0.12, 'sine', 0.11 * volume, 0.12);
+    this.playTone(1318.5, 0.2, 'sine', 0.12 * volume, 0.19);
+  }
+
   private playSleighShake(volume: number) {
     const ctx = this.ensureContext();
     if (!ctx) return;

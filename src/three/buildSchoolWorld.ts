@@ -8,7 +8,16 @@ import {
 import { buildParkZone } from './buildParkZone';
 import { buildRainbowCloudCity } from './buildRainbowCity';
 import { buildSchoolNPCs, PrefectSnapshot } from './buildSchoolNPCs';
-import { buildSoccerField } from './buildSoccerField';
+import { buildSoccerField, SoccerArenaMode } from './buildSoccerField';
+import {
+  buildJumpRopeForest,
+  JumpRopeForestSystem,
+} from './buildJumpRopeForest';
+import { buildKartTrack, KartTrackSystem } from './buildKartTrack';
+import {
+  buildFindRabbitRoom,
+  FindRabbitRoomSystem,
+} from './buildFindRabbitRoom';
 import {
   AABB,
   CAMPUS_BOUNDS,
@@ -139,6 +148,15 @@ export interface SchoolWorld {
   clearPowerUpQuest: () => void;
   getPowerUpQuestInfo: () => PowerUpQuestInfo;
   repairAllBreakables: () => void;
+  setSoccerArenaMode: (
+    mode: SoccerArenaMode,
+    boardColors?: number[],
+    targetColor?: number
+  ) => void;
+  isSoccerLavaAt: (x: number, z: number) => boolean;
+  jumpRope: JumpRopeForestSystem;
+  kartTrack: KartTrackSystem;
+  findRabbit: FindRabbitRoomSystem;
   getPrefects: () => PrefectSnapshot[];
   updateNPCs: (dt: number, elapsed: number) => void;
   updateDynamicProps: (
@@ -2235,6 +2253,47 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     maxAnisotropy,
   });
 
+  // =========================================================================
+  // 9. JUMP ROPE DARK FOREST, RED KART TRACK & FIND RABBIT CLASSROOM
+  // =========================================================================
+  const jumpRope = buildJumpRopeForest({
+    group,
+    colliders,
+    trackGeo,
+    trackMat,
+    trackTex,
+    addDarkEdges,
+    woodMat,
+    maxAnisotropy,
+  });
+
+  const kartTrack = buildKartTrack({
+    group,
+    colliders,
+    trackGeo,
+    trackMat,
+    trackTex,
+    addDarkEdges,
+    woodMat,
+    maxAnisotropy,
+  });
+
+  const findRabbit = buildFindRabbitRoom({
+    group,
+    colliders,
+    buildings,
+    fadeOccluders,
+    getFadeMat,
+    registerInteractive,
+    trackGeo,
+    trackMat,
+    trackTex,
+    addDarkEdges,
+    woodMat,
+    maxAnisotropy,
+  });
+  clickableMeshes.push(findRabbit.bunnyHitMesh);
+
   const repairAllBreakables = () => {
     for (let i = 0; i < breakables.length; i++) {
       const b = breakables[i];
@@ -2276,6 +2335,9 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     repairAllBreakables,
     setSoccerArenaMode: soccerField.setMode,
     isSoccerLavaAt: soccerField.isLavaAt,
+    jumpRope,
+    kartTrack,
+    findRabbit,
     getPrefects: npcSystem.getPrefects,
     updateNPCs: npcSystem.update,
     updateDynamicProps: (
@@ -2297,6 +2359,8 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       parkSystem.update(dt, elapsed, activeSeesawId, seesawBoostPhase);
       collectiblesAndShop.update(dt, elapsed);
       soccerField.update(elapsed);
+      kartTrack.update(elapsed);
+      findRabbit.update(elapsed);
     },
     dispose: () => {
       geometries.forEach((g) => g.dispose());

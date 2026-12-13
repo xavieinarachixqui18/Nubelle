@@ -370,6 +370,21 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                     title: '🌋 El Piso es Lava (Cancha)',
                     desc: 'Teletransporte a la cancha de fútbol, conteo de 3, cuadros de colores y ruleta. ¡El primero quemado pierde!',
                   },
+                  {
+                    id: 'jump_rope' as MultiplayerGameId,
+                    title: '🌲 Salta la Cuerda (Bosque Oscuro)',
+                    desc: 'Cuerda atada a un árbol y perrito siniestro riéndose. Sube la velocidad cada 5s. ¡Quien la toque pierde!',
+                  },
+                  {
+                    id: 'kart_race' as MultiplayerGameId,
+                    title: '🏎️ Carrera Bocas (3 Vueltas)',
+                    desc: 'Pista roja con curvas, maestros regañando niños, karts de boca con Turbo y 3 manzanas para hacer girar al rival.',
+                  },
+                  {
+                    id: 'find_rabbit' as MultiplayerGameId,
+                    title: '🐰 Encontrar el Conejo (3 pts)',
+                    desc: 'Salón con sillas, libreros, pizarrones y lockers. ¡El primero en hallar 3 conejos de peluche gana!',
+                  },
                 ].map((g) => (
                   <button
                     key={g.id}

@@ -45,6 +45,38 @@ interface LavaMatchState {
   timer: ReturnType<typeof setTimeout> | null;
 }
 
+interface RopeMatchState {
+  active: boolean;
+  phase: 'countdown' | 'playing';
+  level: number;
+  radPerSec: number;
+  startedAtMs: number;
+  participants: string[];
+  names: Record<string, string>;
+  countdownTimer: ReturnType<typeof setTimeout> | null;
+  speedInterval: ReturnType<typeof setInterval> | null;
+}
+
+interface RaceMatchState {
+  active: boolean;
+  phase: 'countdown' | 'racing';
+  targetLaps: number;
+  participants: string[];
+  names: Record<string, string>;
+  laps: Record<string, number>;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+interface RabbitMatchState {
+  active: boolean;
+  targetScore: number;
+  spotIndex: number;
+  spotCount: number;
+  participants: string[];
+  names: Record<string, string>;
+  scores: Record<string, number>;
+}
+
 interface RoomState {
   code: string;
   createdAt: number;
@@ -54,6 +86,9 @@ interface RoomState {
   chalkboards: Record<string, number>;
   manzanotas: ManzanotasMatchState | null;
   lavaMatch: LavaMatchState | null;
+  ropeMatch: RopeMatchState | null;
+  raceMatch: RaceMatchState | null;
+  rabbitMatch: RabbitMatchState | null;
 }
 
 const rooms = new Map<string, RoomState>();
@@ -110,6 +145,26 @@ function stopLavaMatch(room: RoomState) {
   room.lavaMatch = null;
 }
 
+function stopRopeMatch(room: RoomState) {
+  if (room.ropeMatch?.countdownTimer) {
+    clearTimeout(room.ropeMatch.countdownTimer);
+    room.ropeMatch.countdownTimer = null;
+  }
+  if (room.ropeMatch?.speedInterval) {
+    clearInterval(room.ropeMatch.speedInterval);
+    room.ropeMatch.speedInterval = null;
+  }
+  room.ropeMatch = null;
+}
+
+function stopRaceMatch(room: RoomState) {
+  if (room.raceMatch?.timer) {
+    clearTimeout(room.raceMatch.timer);
+    room.raceMatch.timer = null;
+  }
+  room.raceMatch = null;
+}
+
 function getOrCreateRoom(code: string): RoomState {
   let room = rooms.get(code);
   if (!room) {
@@ -122,6 +177,9 @@ function getOrCreateRoom(code: string): RoomState {
       chalkboards: {},
       manzanotas: null,
       lavaMatch: null,
+      ropeMatch: null,
+      raceMatch: null,
+      rabbitMatch: null,
     };
     rooms.set(code, room);
   }
@@ -224,8 +282,32 @@ async function startServer() {
           byName: leavingEntry?.state.name || 'Rival',
         });
       }
+      if (room.ropeMatch?.active && room.ropeMatch.participants.includes(clientId)) {
+        stopRopeMatch(room);
+        broadcastRoom(room, {
+          type: 'rope:ended',
+          byName: leavingEntry?.state.name || 'Rival',
+        });
+      }
+      if (room.raceMatch?.active && room.raceMatch.participants.includes(clientId)) {
+        stopRaceMatch(room);
+        broadcastRoom(room, {
+          type: 'race:ended',
+          byName: leavingEntry?.state.name || 'Rival',
+        });
+      }
+      if (room.rabbitMatch?.active && room.rabbitMatch.participants.includes(clientId)) {
+        room.rabbitMatch = null;
+        broadcastRoom(room, {
+          type: 'rabbit:ended',
+          byName: leavingEntry?.state.name || 'Rival',
+        });
+      }
       if (room.players.size === 0) {
         stopLavaMatch(room);
+        stopRopeMatch(room);
+        stopRaceMatch(room);
+        room.rabbitMatch = null;
         rooms.delete(room.code);
       }
     };
@@ -572,19 +654,20 @@ async function startServer() {
         const targetEntry = currentRoom.players.get(targetId);
         if (accepted && targetEntry) {
           stopLavaMatch(currentRoom);
-          currentRoom.lavaMatch = {
+          const lavaMatch = {
             active: true,
             round: 0,
-            phase: 'countdown',
-            boardColors: [],
+            phase: 'countdown' as const,
+            boardColors: [] as number[],
             targetColor: -1,
             participants: [targetId, clientId],
             names: {
               [targetId]: targetEntry.state.name,
               [clientId]: entry.state.name,
             },
-            timer: null,
+            timer: null as ReturnType<typeof setTimeout> | null,
           };
+          currentRoom.lavaMatch = lavaMatch;
           const startPayload = {
             type: 'lava:start',
             challengerId: targetId,
@@ -600,7 +683,7 @@ async function startServer() {
             ws.send(JSON.stringify(startPayload));
           }
           const roomRef = currentRoom;
-          roomRef.lavaMatch.timer = setTimeout(() => {
+          lavaMatch.timer = setTimeout(() => {
             startNextLavaRound(roomRef);
           }, 3000);
         } else if (targetEntry && targetEntry.ws.readyState === WebSocket.OPEN) {
@@ -634,6 +717,345 @@ async function startServer() {
           stopLavaMatch(currentRoom);
           broadcastRoom(currentRoom, {
             type: 'lava:ended',
+            byName: entry.state.name,
+          });
+        }
+      } else if (type === 'rope:invite') {
+        const targetId = String(msg.targetId || '').slice(0, 80);
+        const targetEntry = currentRoom.players.get(targetId);
+        if (targetEntry && targetEntry.ws.readyState === WebSocket.OPEN) {
+          targetEntry.ws.send(
+            JSON.stringify({
+              type: 'rope:invite',
+              fromId: clientId,
+              fromName: entry.state.name,
+            })
+          );
+        }
+      } else if (type === 'rope:response') {
+        const targetId = String(msg.targetId || '').slice(0, 80);
+        const accepted = Boolean(msg.accepted);
+        const targetEntry = currentRoom.players.get(targetId);
+        if (accepted && targetEntry) {
+          stopRopeMatch(currentRoom);
+          const ropeMatch: RopeMatchState = {
+            active: true,
+            phase: 'countdown',
+            level: 1,
+            radPerSec: 3.1,
+            startedAtMs: 0,
+            participants: [targetId, clientId],
+            names: {
+              [targetId]: targetEntry.state.name,
+              [clientId]: entry.state.name,
+            },
+            countdownTimer: null,
+            speedInterval: null,
+          };
+          currentRoom.ropeMatch = ropeMatch;
+          const startPayload = {
+            type: 'rope:start',
+            challengerId: targetId,
+            challengerName: targetEntry.state.name,
+            opponentId: clientId,
+            opponentName: entry.state.name,
+            countdownSec: 3,
+          };
+          if (targetEntry.ws.readyState === WebSocket.OPEN) {
+            targetEntry.ws.send(JSON.stringify(startPayload));
+          }
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify(startPayload));
+          }
+          const roomRef = currentRoom;
+          ropeMatch.countdownTimer = setTimeout(() => {
+            if (!roomRef.ropeMatch || !roomRef.ropeMatch.active) return;
+            roomRef.ropeMatch.phase = 'playing';
+            roomRef.ropeMatch.startedAtMs = Date.now();
+            broadcastRoom(roomRef, {
+              type: 'rope:go',
+              level: roomRef.ropeMatch.level,
+              radPerSec: roomRef.ropeMatch.radPerSec,
+            });
+            roomRef.ropeMatch.speedInterval = setInterval(() => {
+              const rm = roomRef.ropeMatch;
+              if (!rm || !rm.active) return;
+              rm.level += 1;
+              rm.radPerSec = Math.min(8.6, 3.1 + (rm.level - 1) * 0.65);
+              broadcastRoom(roomRef, {
+                type: 'rope:speed',
+                level: rm.level,
+                radPerSec: rm.radPerSec,
+              });
+            }, 5000);
+          }, 3000);
+        } else if (targetEntry && targetEntry.ws.readyState === WebSocket.OPEN) {
+          targetEntry.ws.send(
+            JSON.stringify({
+              type: 'rope:declined',
+              fromId: clientId,
+              fromName: entry.state.name,
+            })
+          );
+        }
+      } else if (type === 'rope:hit') {
+        const match = currentRoom.ropeMatch;
+        if (!match || !match.active || match.phase !== 'playing') return;
+        const winnerId =
+          match.participants.find((pid) => pid !== clientId) || clientId;
+        const winnerName = match.names[winnerId] || 'Rival';
+        const loserName = entry.state.name;
+        const level = match.level;
+        const survivedSec = match.startedAtMs
+          ? Math.max(0, Math.round((Date.now() - match.startedAtMs) / 1000))
+          : 0;
+        stopRopeMatch(currentRoom);
+        broadcastRoom(currentRoom, {
+          type: 'rope:win',
+          loserId: clientId,
+          loserName,
+          winnerId,
+          winnerName,
+          level,
+          survivedSec,
+        });
+      } else if (type === 'rope:stop') {
+        if (currentRoom.ropeMatch?.active) {
+          stopRopeMatch(currentRoom);
+          broadcastRoom(currentRoom, {
+            type: 'rope:ended',
+            byName: entry.state.name,
+          });
+        }
+      } else if (type === 'race:invite') {
+        const targetId = String(msg.targetId || '').slice(0, 80);
+        const targetEntry = currentRoom.players.get(targetId);
+        if (targetEntry && targetEntry.ws.readyState === WebSocket.OPEN) {
+          targetEntry.ws.send(
+            JSON.stringify({
+              type: 'race:invite',
+              fromId: clientId,
+              fromName: entry.state.name,
+            })
+          );
+        }
+      } else if (type === 'race:response') {
+        const targetId = String(msg.targetId || '').slice(0, 80);
+        const accepted = Boolean(msg.accepted);
+        const targetEntry = currentRoom.players.get(targetId);
+        if (accepted && targetEntry) {
+          stopRaceMatch(currentRoom);
+          const raceMatch: RaceMatchState = {
+            active: true,
+            phase: 'countdown',
+            targetLaps: 3,
+            participants: [targetId, clientId],
+            names: {
+              [targetId]: targetEntry.state.name,
+              [clientId]: entry.state.name,
+            },
+            laps: {
+              [targetId]: 1,
+              [clientId]: 1,
+            },
+            timer: null,
+          };
+          currentRoom.raceMatch = raceMatch;
+          const startPayload = {
+            type: 'race:start',
+            challengerId: targetId,
+            challengerName: targetEntry.state.name,
+            opponentId: clientId,
+            opponentName: entry.state.name,
+            countdownSec: 3,
+            targetLaps: 3,
+          };
+          if (targetEntry.ws.readyState === WebSocket.OPEN) {
+            targetEntry.ws.send(JSON.stringify(startPayload));
+          }
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify(startPayload));
+          }
+          const roomRef = currentRoom;
+          raceMatch.timer = setTimeout(() => {
+            if (!roomRef.raceMatch || !roomRef.raceMatch.active) return;
+            roomRef.raceMatch.phase = 'racing';
+            broadcastRoom(roomRef, { type: 'race:go' });
+          }, 3000);
+        } else if (targetEntry && targetEntry.ws.readyState === WebSocket.OPEN) {
+          targetEntry.ws.send(
+            JSON.stringify({
+              type: 'race:declined',
+              fromId: clientId,
+              fromName: entry.state.name,
+            })
+          );
+        }
+      } else if (type === 'race:kart') {
+        broadcastRoom(
+          currentRoom,
+          {
+            type: 'race:kart',
+            fromId: clientId,
+            x: typeof msg.x === 'number' ? msg.x : 0,
+            z: typeof msg.z === 'number' ? msg.z : 0,
+            yaw: typeof msg.yaw === 'number' ? msg.yaw : 0,
+            speed: typeof msg.speed === 'number' ? msg.speed : 0,
+            turboTimer: typeof msg.turboTimer === 'number' ? msg.turboTimer : 0,
+            spinTimer: typeof msg.spinTimer === 'number' ? msg.spinTimer : 0,
+            lap: typeof msg.lap === 'number' ? msg.lap : 1,
+            applesLeft: typeof msg.applesLeft === 'number' ? msg.applesLeft : 3,
+          },
+          clientId
+        );
+      } else if (type === 'race:apple') {
+        broadcastRoom(
+          currentRoom,
+          {
+            type: 'race:apple',
+            fromId: clientId,
+            fromName: entry.state.name,
+            x: typeof msg.x === 'number' ? msg.x : 0,
+            y: typeof msg.y === 'number' ? msg.y : 1,
+            z: typeof msg.z === 'number' ? msg.z : 0,
+            vx: typeof msg.vx === 'number' ? msg.vx : 0,
+            vy: typeof msg.vy === 'number' ? msg.vy : 4,
+            vz: typeof msg.vz === 'number' ? msg.vz : 0,
+          },
+          clientId
+        );
+      } else if (type === 'race:apple_hit') {
+        const victimId = String(msg.victimId || '').slice(0, 80);
+        if (!currentRoom.raceMatch?.active || victimId === clientId) return;
+        broadcastRoom(currentRoom, {
+          type: 'race:apple_hit',
+          attackerId: clientId,
+          attackerName: entry.state.name,
+          victimId,
+        });
+      } else if (type === 'race:lap') {
+        const match = currentRoom.raceMatch;
+        if (!match || !match.active || match.phase !== 'racing') return;
+        const nextLap = Math.max(1, Math.min(match.targetLaps + 1, Number(msg.lap || 1)));
+        match.laps[clientId] = nextLap;
+        if (nextLap > match.targetLaps) {
+          stopRaceMatch(currentRoom);
+          broadcastRoom(currentRoom, {
+            type: 'race:win',
+            winnerId: clientId,
+            winnerName: entry.state.name,
+            laps: match.laps,
+          });
+        } else {
+          broadcastRoom(currentRoom, {
+            type: 'race:lap',
+            playerId: clientId,
+            playerName: entry.state.name,
+            lap: nextLap,
+            laps: match.laps,
+          });
+        }
+      } else if (type === 'race:stop') {
+        if (currentRoom.raceMatch?.active) {
+          stopRaceMatch(currentRoom);
+          broadcastRoom(currentRoom, {
+            type: 'race:ended',
+            byName: entry.state.name,
+          });
+        }
+      } else if (type === 'rabbit:invite') {
+        const targetId = String(msg.targetId || '').slice(0, 80);
+        const targetEntry = currentRoom.players.get(targetId);
+        if (targetEntry && targetEntry.ws.readyState === WebSocket.OPEN) {
+          targetEntry.ws.send(
+            JSON.stringify({
+              type: 'rabbit:invite',
+              fromId: clientId,
+              fromName: entry.state.name,
+            })
+          );
+        }
+      } else if (type === 'rabbit:response') {
+        const targetId = String(msg.targetId || '').slice(0, 80);
+        const accepted = Boolean(msg.accepted);
+        const targetEntry = currentRoom.players.get(targetId);
+        if (accepted && targetEntry) {
+          const spotCount = 12;
+          const spotIndex = Math.floor(Math.random() * spotCount);
+          const scores: Record<string, number> = {
+            [targetId]: 0,
+            [clientId]: 0,
+          };
+          currentRoom.rabbitMatch = {
+            active: true,
+            targetScore: 3,
+            spotIndex,
+            spotCount,
+            participants: [targetId, clientId],
+            names: {
+              [targetId]: targetEntry.state.name,
+              [clientId]: entry.state.name,
+            },
+            scores,
+          };
+          const startPayload = {
+            type: 'rabbit:start',
+            challengerId: targetId,
+            challengerName: targetEntry.state.name,
+            opponentId: clientId,
+            opponentName: entry.state.name,
+            targetScore: 3,
+            scores,
+            spotIndex,
+          };
+          if (targetEntry.ws.readyState === WebSocket.OPEN) {
+            targetEntry.ws.send(JSON.stringify(startPayload));
+          }
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify(startPayload));
+          }
+        } else if (targetEntry && targetEntry.ws.readyState === WebSocket.OPEN) {
+          targetEntry.ws.send(
+            JSON.stringify({
+              type: 'rabbit:declined',
+              fromId: clientId,
+              fromName: entry.state.name,
+            })
+          );
+        }
+      } else if (type === 'rabbit:claim') {
+        const match = currentRoom.rabbitMatch;
+        const spotIndex = Number(msg.spotIndex ?? -1);
+        if (!match || !match.active || spotIndex !== match.spotIndex) return;
+        match.scores[clientId] = (match.scores[clientId] || 0) + 1;
+        const nextScore = match.scores[clientId];
+        if (nextScore >= match.targetScore) {
+          match.active = false;
+          broadcastRoom(currentRoom, {
+            type: 'rabbit:win',
+            winnerId: clientId,
+            winnerName: entry.state.name,
+            scores: match.scores,
+          });
+        } else {
+          let nextSpot = Math.floor(Math.random() * match.spotCount);
+          if (nextSpot === match.spotIndex) {
+            nextSpot = (nextSpot + 1) % match.spotCount;
+          }
+          match.spotIndex = nextSpot;
+          broadcastRoom(currentRoom, {
+            type: 'rabbit:point',
+            finderId: clientId,
+            finderName: entry.state.name,
+            scores: match.scores,
+            nextSpotIndex: nextSpot,
+          });
+        }
+      } else if (type === 'rabbit:stop') {
+        if (currentRoom.rabbitMatch?.active) {
+          currentRoom.rabbitMatch.active = false;
+          broadcastRoom(currentRoom, {
+            type: 'rabbit:ended',
             byName: entry.state.name,
           });
         }

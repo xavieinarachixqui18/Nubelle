@@ -26,6 +26,7 @@ import {
   createCharacterRig,
 } from '../three/buildBlackDogModel';
 import { PowerUpQuestKind, SHOP_POSITION } from '../three/buildCollectiblesAndShop';
+import { buildMouthKartRig, MouthKartRig } from '../three/buildKartTrack';
 import {
   BreakableMaterialKind,
   BreakableObject,
@@ -38,7 +39,10 @@ import {
 import {
   ClassSubject,
   DETENTION_ROOM_ID,
+  JUMP_ROPE_ARENA,
+  KART_TRACK_ARENA,
   PARK_ZONE,
+  RABBIT_ROOM_ARENA,
   SCHOOL_BUILDINGS,
 } from '../three/schoolMapData';
 import {
@@ -694,6 +698,260 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const slashQueueRef = useRef<Array<{ isP1: boolean }>>([]);
   const dodgeQueueRef = useRef<Array<{ isP1: boolean }>>([]);
 
+  // 1. Salta la Cuerda (Bosque Oscuro)
+  const [jumpRopeHud, setJumpRopeHud] = useState<{
+    active: boolean;
+    phase: 'countdown' | 'playing';
+    countdown: number;
+    level: number;
+    survivedSec: number;
+    opponentName: string;
+  }>({
+    active: false,
+    phase: 'countdown',
+    countdown: 3,
+    level: 1,
+    survivedSec: 0,
+    opponentName: '',
+  });
+  const [incomingRopeInvite, setIncomingRopeInvite] = useState<{
+    fromId: string;
+    fromName: string;
+  } | null>(null);
+  const [jumpRopeWinner, setJumpRopeWinner] = useState<{
+    winnerName: string;
+    iWon: boolean;
+    level: number;
+    survivedSec: number;
+    opponentId: string;
+    opponentName: string;
+    isLocal: boolean;
+  } | null>(null);
+  const jumpRopeRef = useRef<{
+    active: boolean;
+    phase: 'idle' | 'countdown' | 'playing';
+    countdown: number;
+    ropeAngle: number;
+    level: number;
+    radPerSec: number;
+    speedTimer: number;
+    survivedSec: number;
+    laughTimer: number;
+    hitSent: boolean;
+    opponentId: string;
+    opponentName: string;
+    isLocal: boolean;
+    autoInvitedOnline: boolean;
+  }>({
+    active: false,
+    phase: 'idle',
+    countdown: 3,
+    ropeAngle: 0,
+    level: 1,
+    radPerSec: 3.1,
+    speedTimer: 0,
+    survivedSec: 0,
+    laughTimer: 0,
+    hitSent: false,
+    opponentId: '',
+    opponentName: '',
+    isLocal: false,
+    autoInvitedOnline: false,
+  });
+  const ropeStartQueueRef = useRef<{ opponentName: string } | null>(null);
+
+  // 2. Juego de Carreras (Pista Roja & Karts de Bocas)
+  const [kartRaceHud, setKartRaceHud] = useState<{
+    active: boolean;
+    phase: 'countdown' | 'racing';
+    countdown: number;
+    p1Lap: number;
+    p2Lap: number;
+    targetLaps: number;
+    p1Apples: number;
+    p2Apples: number;
+    p1TurboCd: number;
+    p2TurboCd: number;
+    p1TurboActive: boolean;
+    p2TurboActive: boolean;
+    p1Spinning: boolean;
+    p2Spinning: boolean;
+    opponentName: string;
+  }>({
+    active: false,
+    phase: 'countdown',
+    countdown: 3,
+    p1Lap: 1,
+    p2Lap: 1,
+    targetLaps: 3,
+    p1Apples: 3,
+    p2Apples: 3,
+    p1TurboCd: 0,
+    p2TurboCd: 0,
+    p1TurboActive: false,
+    p2TurboActive: false,
+    p1Spinning: false,
+    p2Spinning: false,
+    opponentName: '',
+  });
+  const [incomingRaceInvite, setIncomingRaceInvite] = useState<{
+    fromId: string;
+    fromName: string;
+  } | null>(null);
+  const [kartRaceWinner, setKartRaceWinner] = useState<{
+    winnerName: string;
+    iWon: boolean;
+    p1Lap: number;
+    p2Lap: number;
+    opponentId: string;
+    opponentName: string;
+    isLocal: boolean;
+  } | null>(null);
+  const kartRaceRef = useRef<{
+    active: boolean;
+    phase: 'idle' | 'countdown' | 'racing';
+    countdown: number;
+    targetLaps: number;
+    opponentId: string;
+    opponentName: string;
+    isLocal: boolean;
+    autoInvitedOnline: boolean;
+    p1: {
+      x: number;
+      z: number;
+      yaw: number;
+      speed: number;
+      turboTimer: number;
+      turboCd: number;
+      spinTimer: number;
+      spinAccum: number;
+      lap: number;
+      maxCheckT: number;
+      applesLeft: number;
+      appleCd: number;
+    };
+    p2: {
+      x: number;
+      z: number;
+      yaw: number;
+      speed: number;
+      turboTimer: number;
+      turboCd: number;
+      spinTimer: number;
+      spinAccum: number;
+      lap: number;
+      maxCheckT: number;
+      applesLeft: number;
+      appleCd: number;
+    };
+  }>({
+    active: false,
+    phase: 'idle',
+    countdown: 3,
+    targetLaps: 3,
+    opponentId: '',
+    opponentName: '',
+    isLocal: false,
+    autoInvitedOnline: false,
+    p1: {
+      x: 0,
+      z: 0,
+      yaw: 0,
+      speed: 0,
+      turboTimer: 0,
+      turboCd: 0,
+      spinTimer: 0,
+      spinAccum: 0,
+      lap: 1,
+      maxCheckT: 0,
+      applesLeft: 3,
+      appleCd: 0,
+    },
+    p2: {
+      x: 0,
+      z: 0,
+      yaw: 0,
+      speed: 0,
+      turboTimer: 0,
+      turboCd: 0,
+      spinTimer: 0,
+      spinAccum: 0,
+      lap: 1,
+      maxCheckT: 0,
+      applesLeft: 3,
+      appleCd: 0,
+    },
+  });
+  const raceStartQueueRef = useRef<{
+    opponentName: string;
+    challengerSlot?: boolean;
+    opponentId?: string;
+    isLocal: boolean;
+    alreadyCountdown?: boolean;
+  } | null>(null);
+  const raceTurboQueueRef = useRef<Array<{ isP1: boolean }>>([]);
+  const raceAppleQueueRef = useRef<Array<{ isP1: boolean }>>([]);
+
+  // 3. Encontrar el Conejo de Peluche (Salón con Muebles)
+  const [findRabbitHud, setFindRabbitHud] = useState<{
+    active: boolean;
+    p1Score: number;
+    p2Score: number;
+    targetScore: number;
+    opponentName: string;
+    nearP1: boolean;
+    nearP2: boolean;
+  }>({
+    active: false,
+    p1Score: 0,
+    p2Score: 0,
+    targetScore: 3,
+    opponentName: '',
+    nearP1: false,
+    nearP2: false,
+  });
+  const [incomingRabbitInvite, setIncomingRabbitInvite] = useState<{
+    fromId: string;
+    fromName: string;
+  } | null>(null);
+  const [findRabbitWinner, setFindRabbitWinner] = useState<{
+    winnerName: string;
+    iWon: boolean;
+    p1Score: number;
+    p2Score: number;
+    opponentId: string;
+    opponentName: string;
+    isLocal: boolean;
+  } | null>(null);
+  const findRabbitRef = useRef<{
+    active: boolean;
+    p1Score: number;
+    p2Score: number;
+    targetScore: number;
+    spotIndex: number;
+    opponentId: string;
+    opponentName: string;
+    isLocal: boolean;
+    autoInvitedOnline: boolean;
+  }>({
+    active: false,
+    p1Score: 0,
+    p2Score: 0,
+    targetScore: 3,
+    spotIndex: 0,
+    opponentId: '',
+    opponentName: '',
+    isLocal: false,
+    autoInvitedOnline: false,
+  });
+  const rabbitStartQueueRef = useRef<{
+    opponentName: string;
+    opponentId?: string;
+    spotIndex?: number;
+    isLocal: boolean;
+  } | null>(null);
+  const rabbitClaimQueueRef = useRef<Array<{ isP1: boolean }>>([]);
+
   // Online room live HUD state
   const [onlineStatus, setOnlineStatus] = useState<OnlineStatus>('disconnected');
   const [activeRoomCode, setActiveRoomCode] = useState(sessionConfig.roomCode || 'SOL1');
@@ -797,15 +1055,82 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       p2DodgeCd: 0,
     });
     setManzanotasWinner(null);
+    jumpRopeRef.current = {
+      active: false,
+      phase: 'idle',
+      countdown: 3,
+      ropeAngle: 0,
+      level: 1,
+      radPerSec: 3.1,
+      speedTimer: 0,
+      survivedSec: 0,
+      laughTimer: 0,
+      hitSent: false,
+      opponentId: '',
+      opponentName: '',
+      isLocal: isLocalSplit,
+      autoInvitedOnline: false,
+    };
+    setJumpRopeHud({
+      active: false,
+      phase: 'countdown',
+      countdown: 3,
+      level: 1,
+      survivedSec: 0,
+      opponentName: '',
+    });
+    setJumpRopeWinner(null);
+    kartRaceRef.current.active = false;
+    kartRaceRef.current.autoInvitedOnline = false;
+    setKartRaceHud((prev) => ({ ...prev, active: false }));
+    setKartRaceWinner(null);
+    findRabbitRef.current = {
+      active: false,
+      p1Score: 0,
+      p2Score: 0,
+      targetScore: 3,
+      spotIndex: 0,
+      opponentId: '',
+      opponentName: '',
+      isLocal: isLocalSplit,
+      autoInvitedOnline: false,
+    };
+    setFindRabbitHud({
+      active: false,
+      p1Score: 0,
+      p2Score: 0,
+      targetScore: 3,
+      opponentName: '',
+      nearP1: false,
+      nearP2: false,
+    });
+    setFindRabbitWinner(null);
+
     if (isLocalSplit && sessionConfig.gameMode === 'manzanotas') {
       manzanotasStartQueueRef.current = { opponentName: sessionConfig.p2Name };
     } else if (isLocalSplit && sessionConfig.gameMode === 'window_duel') {
       localDuelStartQueueRef.current = { opponentName: sessionConfig.p2Name };
+    } else if (isLocalSplit && sessionConfig.gameMode === 'jump_rope') {
+      ropeStartQueueRef.current = { opponentName: sessionConfig.p2Name };
+    } else if (isLocalSplit && sessionConfig.gameMode === 'kart_race') {
+      raceStartQueueRef.current = {
+        opponentName: sessionConfig.p2Name,
+        isLocal: true,
+        challengerSlot: true,
+      };
+    } else if (isLocalSplit && sessionConfig.gameMode === 'find_rabbit') {
+      rabbitStartQueueRef.current = {
+        opponentName: sessionConfig.p2Name,
+        isLocal: true,
+      };
     }
 
     const isSoftwareGl = detectSoftwareWebGL();
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xdff2ff);
+    const daySkyColor = new THREE.Color(0xdff2ff);
+    const forestSkyColor = new THREE.Color(0x090d1a);
+    const currentSkyColor = daySkyColor.clone();
+    scene.background = currentSkyColor;
     scene.fog = new THREE.FogExp2(0xdff2ff, 0.0022);
 
     const w = mountEl.clientWidth || 390;
@@ -960,6 +1285,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       roughness: 0.5,
     });
 
+    // Pre-allocated 3D Mario-Kart-style Mouth Karts for Kart Racing minigame
+    const p1KartRig: MouthKartRig = buildMouthKartRig('crimson');
+    p1KartRig.root.visible = false;
+    scene.add(p1KartRig.root);
+    const p2KartRig: MouthKartRig = buildMouthKartRig('pink');
+    p2KartRig.root.visible = false;
+    scene.add(p2KartRig.root);
+
     interface GiantAppleRuntime {
       group: THREE.Group;
       active: boolean;
@@ -976,6 +1309,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       isRemote: boolean;
       rainbow: boolean;
       isMatchThrow: boolean;
+      isRaceThrow?: boolean;
       trailAccum: number;
       hueIndex: number;
     }
@@ -1140,7 +1474,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       ownerIsP1: boolean,
       isRemote: boolean,
       rainbow = false,
-      isMatchThrow = false
+      isMatchThrow = false,
+      isRaceThrow = false
     ) => {
       const slot = applePool.find((a) => !a.active) ?? applePool[0];
       slot.active = true;
@@ -1150,13 +1485,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       slot.vx = vx;
       slot.vy = vy;
       slot.vz = vz;
-      slot.bouncesLeft = isMatchThrow ? 2 : 3;
-      slot.life = isMatchThrow ? 4.5 : 6.0;
+      slot.bouncesLeft = isRaceThrow ? 0 : isMatchThrow ? 2 : 3;
+      slot.life = isRaceThrow ? 2.6 : isMatchThrow ? 4.5 : 6.0;
       slot.age = 0;
       slot.ownerIsP1 = ownerIsP1;
       slot.isRemote = isRemote;
       slot.rainbow = rainbow;
       slot.isMatchThrow = isMatchThrow;
+      slot.isRaceThrow = isRaceThrow;
       slot.trailAccum = 0;
       slot.hueIndex = 0;
       slot.group.position.set(x, y, z);
@@ -1480,17 +1816,41 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 board.chalkTexture.needsUpdate = true;
               }
             });
-            if (
-              sessionConfig.gameMode === 'manzanotas' &&
-              payload.players.length > 0 &&
-              !manzanotasRef.current.active &&
-              !manzanotasRef.current.autoInvitedOnline
-            ) {
-              manzanotasRef.current.autoInvitedOnline = true;
-              onlineClient?.sendManzanotasInvite(payload.players[0].id);
-              showToast(
-                `🍎 Invitación de Manzanotas enviada a ${payload.players[0].name}`
-              );
+            if (payload.players.length > 0) {
+              const firstOpp = payload.players[0];
+              if (
+                sessionConfig.gameMode === 'manzanotas' &&
+                !manzanotasRef.current.active &&
+                !manzanotasRef.current.autoInvitedOnline
+              ) {
+                manzanotasRef.current.autoInvitedOnline = true;
+                onlineClient?.sendManzanotasInvite(firstOpp.id);
+                showToast(`🍎 Invitación de Manzanotas enviada a ${firstOpp.name}`);
+              } else if (
+                sessionConfig.gameMode === 'jump_rope' &&
+                !jumpRopeRef.current.active &&
+                !jumpRopeRef.current.autoInvitedOnline
+              ) {
+                jumpRopeRef.current.autoInvitedOnline = true;
+                onlineClient?.sendRopeInvite(firstOpp.id);
+                showToast(`🌲 Invitación de Salta la Cuerda enviada a ${firstOpp.name}`);
+              } else if (
+                sessionConfig.gameMode === 'kart_race' &&
+                !kartRaceRef.current.active &&
+                !kartRaceRef.current.autoInvitedOnline
+              ) {
+                kartRaceRef.current.autoInvitedOnline = true;
+                onlineClient?.sendRaceInvite(firstOpp.id);
+                showToast(`🏎️ Invitación de Carrera Bocas enviada a ${firstOpp.name}`);
+              } else if (
+                sessionConfig.gameMode === 'find_rabbit' &&
+                !findRabbitRef.current.active &&
+                !findRabbitRef.current.autoInvitedOnline
+              ) {
+                findRabbitRef.current.autoInvitedOnline = true;
+                onlineClient?.sendRabbitInvite(firstOpp.id);
+                showToast(`🐰 Invitación de Encontrar al Conejo enviada a ${firstOpp.name}`);
+              }
             }
           },
           onPlayerJoined: (rp) => {
@@ -1504,6 +1864,30 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               manzanotasRef.current.autoInvitedOnline = true;
               onlineClient?.sendManzanotasInvite(rp.id);
               showToast(`🍎 Invitación de Manzanotas enviada a ${rp.name}`);
+            } else if (
+              sessionConfig.gameMode === 'jump_rope' &&
+              !jumpRopeRef.current.active &&
+              !jumpRopeRef.current.autoInvitedOnline
+            ) {
+              jumpRopeRef.current.autoInvitedOnline = true;
+              onlineClient?.sendRopeInvite(rp.id);
+              showToast(`🌲 Invitación de Salta la Cuerda enviada a ${rp.name}`);
+            } else if (
+              sessionConfig.gameMode === 'kart_race' &&
+              !kartRaceRef.current.active &&
+              !kartRaceRef.current.autoInvitedOnline
+            ) {
+              kartRaceRef.current.autoInvitedOnline = true;
+              onlineClient?.sendRaceInvite(rp.id);
+              showToast(`🏎️ Invitación de Carrera Bocas enviada a ${rp.name}`);
+            } else if (
+              sessionConfig.gameMode === 'find_rabbit' &&
+              !findRabbitRef.current.active &&
+              !findRabbitRef.current.autoInvitedOnline
+            ) {
+              findRabbitRef.current.autoInvitedOnline = true;
+              onlineClient?.sendRabbitInvite(rp.id);
+              showToast(`🐰 Invitación de Encontrar al Conejo enviada a ${rp.name}`);
             }
           },
           onPlayerState: (rp) => {
@@ -1804,6 +2188,353 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             setManzanotasHud((prev) => ({ ...prev, active: false }));
             showToast(`Partida de Manzanotas terminada por ${payload.byName}`);
           },
+          onRopeInvite: (payload) => {
+            setIncomingRopeInvite({ fromId: payload.fromId, fromName: payload.fromName });
+            retroAudio.playDuelStart(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
+          },
+          onRopeDeclined: (payload) => {
+            showToast(`${payload.fromName} rechazó Salta la Cuerda`);
+          },
+          onRopeStart: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const isChallenger = payload.challengerId === selfId;
+            const oppId = isChallenger ? payload.opponentId : payload.challengerId;
+            const oppName = isChallenger ? payload.opponentName : payload.challengerName;
+            const starts = world.jumpRope.getStartPositions();
+            const myPos = isChallenger ? starts.p1 : starts.p2;
+            player.sittingOn = null;
+            player.preSitPos = null;
+            player.slideAnim = null;
+            player.x = myPos.x;
+            player.z = myPos.z;
+            player.y = 0;
+            player.vy = 0;
+            player.yaw = myPos.yaw;
+            jumpRopeRef.current = {
+              active: true,
+              phase: 'countdown',
+              countdown: payload.countdownSec || 3,
+              ropeAngle: 0,
+              level: 1,
+              radPerSec: 3.1,
+              speedTimer: 0,
+              survivedSec: 0,
+              laughTimer: 0.9,
+              hitSent: false,
+              opponentId: oppId,
+              opponentName: oppName,
+              isLocal: false,
+              autoInvitedOnline: true,
+            };
+            setJumpRopeWinner(null);
+            setTalkModalTarget(null);
+            setIncomingRopeInvite(null);
+            setJumpRopeHud({
+              active: true,
+              phase: 'countdown',
+              countdown: 3,
+              level: 1,
+              survivedSec: 0,
+              opponentName: oppName,
+            });
+            retroAudio.playCountdownBeep(
+              false,
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast(`🌲 ¡Bosque Oscuro vs ${oppName}! Prepárate para saltar`);
+          },
+          onRopeGo: (payload) => {
+            if (!jumpRopeRef.current.active) return;
+            jumpRopeRef.current.phase = 'playing';
+            jumpRopeRef.current.countdown = 0;
+            jumpRopeRef.current.level = payload.level || 1;
+            jumpRopeRef.current.radPerSec = payload.radPerSec || 3.1;
+            jumpRopeRef.current.laughTimer = 1.0;
+            setJumpRopeHud((prev) => ({
+              ...prev,
+              phase: 'playing',
+              countdown: 0,
+              level: payload.level || 1,
+            }));
+            retroAudio.playCountdownBeep(
+              true,
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            retroAudio.playSinisterLaugh(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast('😈 ¡El perrito empezó a girar la cuerda!');
+          },
+          onRopeSpeed: (payload) => {
+            if (!jumpRopeRef.current.active) return;
+            jumpRopeRef.current.level = payload.level;
+            jumpRopeRef.current.radPerSec = payload.radPerSec;
+            jumpRopeRef.current.laughTimer = 0.8;
+            setJumpRopeHud((prev) => ({ ...prev, level: payload.level }));
+            retroAudio.playSinisterLaugh(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast(`😈 ¡Velocidad Nivel ${payload.level}!`);
+          },
+          onRopeWin: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const iWon = payload.winnerId === selfId;
+            const oppId = jumpRopeRef.current.opponentId;
+            const oppName = jumpRopeRef.current.opponentName;
+            jumpRopeRef.current.active = false;
+            jumpRopeRef.current.phase = 'idle';
+            setJumpRopeHud((prev) => ({ ...prev, active: false }));
+            setJumpRopeWinner({
+              winnerName: payload.winnerName,
+              iWon,
+              level: payload.level,
+              survivedSec: payload.survivedSec,
+              opponentId: oppId,
+              opponentName: oppName,
+              isLocal: false,
+            });
+            if (iWon) {
+              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              retroAudio.playSuccess(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast('🏆 ¡Sobreviviste a la cuerda! +25 monedas');
+            } else {
+              retroAudio.playRopeSnap(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast(`💥 ¡Tocaste la cuerda! Ganó ${payload.winnerName}`);
+            }
+          },
+          onRopeEnded: (payload) => {
+            jumpRopeRef.current.active = false;
+            jumpRopeRef.current.phase = 'idle';
+            setJumpRopeHud((prev) => ({ ...prev, active: false }));
+            showToast(`Salta la Cuerda terminado por ${payload.byName}`);
+          },
+          onRaceInvite: (payload) => {
+            setIncomingRaceInvite({ fromId: payload.fromId, fromName: payload.fromName });
+            retroAudio.playDuelStart(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
+          },
+          onRaceDeclined: (payload) => {
+            showToast(`${payload.fromName} rechazó la Carrera de Bocas`);
+          },
+          onRaceStart: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const isChallenger = payload.challengerId === selfId;
+            const oppId = isChallenger ? payload.opponentId : payload.challengerId;
+            const oppName = isChallenger ? payload.opponentName : payload.challengerName;
+            setKartRaceWinner(null);
+            setTalkModalTarget(null);
+            setIncomingRaceInvite(null);
+            raceStartQueueRef.current = {
+              opponentName: oppName,
+              opponentId: oppId,
+              challengerSlot: isChallenger,
+              isLocal: false,
+              alreadyCountdown: true,
+            };
+          },
+          onRaceGo: () => {
+            if (!kartRaceRef.current.active) return;
+            kartRaceRef.current.phase = 'racing';
+            kartRaceRef.current.countdown = 0;
+            setKartRaceHud((prev) => ({ ...prev, phase: 'racing', countdown: 0 }));
+            retroAudio.playCountdownBeep(
+              true,
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast('🏎️ ¡ARRANCAN! 3 vueltas para ganar');
+          },
+          onRaceKart: (payload) => {
+            if (!kartRaceRef.current.active) return;
+            const k2 = kartRaceRef.current.p2;
+            k2.x = payload.x;
+            k2.z = payload.z;
+            k2.yaw = payload.yaw;
+            k2.speed = payload.speed;
+            k2.turboTimer = payload.turboTimer;
+            k2.spinTimer = payload.spinTimer;
+            k2.lap = payload.lap;
+            k2.applesLeft = payload.applesLeft;
+          },
+          onRaceApple: (payload) => {
+            spawnGiantAppleProjectile(
+              payload.x,
+              payload.y,
+              payload.z,
+              payload.vx,
+              payload.vy,
+              payload.vz,
+              false,
+              true,
+              true,
+              false,
+              true
+            );
+          },
+          onRaceAppleHit: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            if (payload.victimId === selfId && kartRaceRef.current.active) {
+              const k1 = kartRaceRef.current.p1;
+              k1.turboTimer = 0;
+              k1.spinTimer = 1.5;
+              k1.spinAccum = 0;
+              k1.speed = Math.min(k1.speed, 6.5);
+              retroAudio.playKartSpinout(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 34);
+              showToast(`🍎 ¡${payload.attackerName} te rompió el turbo y giras 2 vueltas!`);
+            }
+          },
+          onRaceLap: (payload) => {
+            if (!kartRaceRef.current.active) return;
+            const selfId = onlineClient?.selfId || '';
+            if (payload.playerId !== selfId) {
+              kartRaceRef.current.p2.lap = payload.lap;
+              setKartRaceHud((prev) => ({ ...prev, p2Lap: payload.lap }));
+              showToast(`🏁 ${payload.playerName} entró a vuelta ${payload.lap}/3`);
+            }
+          },
+          onRaceWin: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const iWon = payload.winnerId === selfId;
+            const oppId = kartRaceRef.current.opponentId;
+            const oppName = kartRaceRef.current.opponentName;
+            kartRaceRef.current.active = false;
+            kartRaceRef.current.phase = 'idle';
+            setKartRaceHud((prev) => ({ ...prev, active: false }));
+            setKartRaceWinner({
+              winnerName: payload.winnerName,
+              iWon,
+              p1Lap: Math.min(3, kartRaceRef.current.p1.lap),
+              p2Lap: Math.min(3, kartRaceRef.current.p2.lap),
+              opponentId: oppId,
+              opponentName: oppName,
+              isLocal: false,
+            });
+            if (iWon) {
+              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              retroAudio.playSuccess(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast('🏆 ¡Ganaste la Carrera de Bocas! +25 monedas');
+            } else {
+              retroAudio.playFail(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast(`🏁 ¡${payload.winnerName} ganó la carrera!`);
+            }
+          },
+          onRaceEnded: (payload) => {
+            kartRaceRef.current.active = false;
+            kartRaceRef.current.phase = 'idle';
+            setKartRaceHud((prev) => ({ ...prev, active: false }));
+            showToast(`Carrera terminada por ${payload.byName}`);
+          },
+          onRabbitInvite: (payload) => {
+            setIncomingRabbitInvite({ fromId: payload.fromId, fromName: payload.fromName });
+            retroAudio.playDuelStart(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
+          },
+          onRabbitDeclined: (payload) => {
+            showToast(`${payload.fromName} rechazó Encontrar el Conejo`);
+          },
+          onRabbitStart: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const isChallenger = payload.challengerId === selfId;
+            const oppId = isChallenger ? payload.opponentId : payload.challengerId;
+            const oppName = isChallenger ? payload.opponentName : payload.challengerName;
+            setFindRabbitWinner(null);
+            setTalkModalTarget(null);
+            setIncomingRabbitInvite(null);
+            rabbitStartQueueRef.current = {
+              opponentName: oppName,
+              opponentId: oppId,
+              spotIndex: payload.spotIndex,
+              isLocal: false,
+            };
+          },
+          onRabbitPoint: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const oppId = findRabbitRef.current.opponentId;
+            const p1Score = payload.scores[selfId] ?? findRabbitRef.current.p1Score;
+            const p2Score = payload.scores[oppId] ?? findRabbitRef.current.p2Score;
+            findRabbitRef.current.p1Score = p1Score;
+            findRabbitRef.current.p2Score = p2Score;
+            findRabbitRef.current.spotIndex = payload.nextSpotIndex;
+            world.findRabbit.setActiveSpot(payload.nextSpotIndex);
+            setFindRabbitHud((prev) => ({ ...prev, p1Score, p2Score }));
+            retroAudio.playRabbitFound(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast(
+              payload.finderId === selfId
+                ? `🐰 ¡Encontraste al conejo! (${p1Score}/3)`
+                : `🐰 ¡${payload.finderName} encontró al conejo! (${p2Score}/3)`
+            );
+          },
+          onRabbitWin: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const oppId = findRabbitRef.current.opponentId;
+            const oppName = findRabbitRef.current.opponentName;
+            const p1Score = payload.scores[selfId] ?? findRabbitRef.current.p1Score;
+            const p2Score = payload.scores[oppId] ?? findRabbitRef.current.p2Score;
+            const iWon = payload.winnerId === selfId;
+            findRabbitRef.current.active = false;
+            setFindRabbitHud((prev) => ({ ...prev, active: false, p1Score, p2Score }));
+            setFindRabbitWinner({
+              winnerName: payload.winnerName,
+              iWon,
+              p1Score,
+              p2Score,
+              opponentId: oppId,
+              opponentName: oppName,
+              isLocal: false,
+            });
+            if (iWon) {
+              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              retroAudio.playSuccess(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast('🏆 ¡Ganaste Encontrar al Conejo! +25 monedas');
+            } else {
+              retroAudio.playFail(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast(`🏆 ¡${payload.winnerName} encontró los 3 conejos!`);
+            }
+          },
+          onRabbitEnded: (payload) => {
+            findRabbitRef.current.active = false;
+            setFindRabbitHud((prev) => ({ ...prev, active: false }));
+            showToast(`Encontrar el Conejo terminado por ${payload.byName}`);
+          },
           onPlayerHit: (payload) => {
             const { sfxEnabled: sfx, hapticsEnabled: hap, volume: vol } =
               settingsRef.current;
@@ -1827,7 +2558,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
     // Collision check helper (circle vs AABB) + Walkable bridge elevation lookup
     const collidesAt = (nx: number, nz: number, r = 0.42): boolean => {
-      if (nx < -185 || nx > 185 || nz < -165 || nz > 165) return true;
+      if (nx < -335 || nx > 335 || nz < -335 || nz > 335) return true;
       const activeQKind = world.getPowerUpQuestInfo().kind;
       for (let i = 0; i < world.colliders.length; i++) {
         if (openDoorsSet.has(i) || brokenCollidersSet.has(i)) continue;
@@ -2175,16 +2906,26 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const hits = _raycaster.intersectObjects(world.clickableMeshes, false);
         if (hits.length > 0) {
           const hitId = hits[0].object.userData.interactiveId as string | undefined;
-          const item = world.interactives.find((i) => i.id === hitId);
-          if (item && !item.broken) {
-            const dist = Math.hypot(
-              item.worldPos.x - targetActor.x,
-              item.worldPos.z - targetActor.z
-            );
-            if (dist <= item.radius + 1.8) {
-              triggerInteractionFor(item, targetActor, targetRig, !isP2Ptr);
+          if (hitId === 'find-rabbit-bunny' && findRabbitRef.current.active) {
+            const bPos = world.findRabbit.getActiveSpotPos();
+            const bDist = Math.hypot(bPos.x - targetActor.x, bPos.z - targetActor.z);
+            if (bDist <= 3.6) {
+              rabbitClaimQueueRef.current.push({ isP1: !isP2Ptr });
             } else {
-              showToast(`Acércate a "${item.label}" para interactuar`);
+              showToast('¡Acércate más para atrapar el conejo!');
+            }
+          } else {
+            const item = world.interactives.find((i) => i.id === hitId);
+            if (item && !item.broken) {
+              const dist = Math.hypot(
+                item.worldPos.x - targetActor.x,
+                item.worldPos.z - targetActor.z
+              );
+              if (dist <= item.radius + 1.8) {
+                triggerInteractionFor(item, targetActor, targetRig, !isP2Ptr);
+              } else {
+                showToast(`Acércate a "${item.label}" para interactuar`);
+              }
             }
           }
         }
@@ -2215,13 +2956,32 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
       keysRef.current[e.code] = true;
       if (e.code === 'Space') {
-        jumpQueuedRef.current = true;
+        if (kartRaceRef.current.active) {
+          raceTurboQueueRef.current.push({ isP1: true });
+        } else {
+          jumpQueuedRef.current = true;
+        }
+      }
+      if (e.code === 'ShiftLeft' && kartRaceRef.current.active) {
+        raceTurboQueueRef.current.push({ isP1: true });
       }
       if (e.code === 'KeyE') {
-        interactRequestedRef.current = 'NEAREST';
+        if (findRabbitRef.current.active) {
+          const bPos = world.findRabbit.getActiveSpotPos();
+          const bDist = Math.hypot(bPos.x - player.x, bPos.z - player.z);
+          if (bDist <= 3.0) {
+            rabbitClaimQueueRef.current.push({ isP1: true });
+          } else {
+            interactRequestedRef.current = 'NEAREST';
+          }
+        } else {
+          interactRequestedRef.current = 'NEAREST';
+        }
       }
       if (e.code === 'KeyF') {
-        if (manzanotasRef.current.active) {
+        if (kartRaceRef.current.active) {
+          raceAppleQueueRef.current.push({ isP1: true });
+        } else if (manzanotasRef.current.active) {
           slashQueueRef.current.push({ isP1: true });
         } else {
           punchQueuedRef.current = true;
@@ -2230,15 +2990,25 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       if (e.code === 'KeyQ' && manzanotasRef.current.active) {
         dodgeQueueRef.current.push({ isP1: true });
       }
-      if (e.code === 'KeyR' && manzanotasRef.current.active) {
-        manzanotasThrowQueueRef.current.push({ isP1: true });
+      if (e.code === 'KeyR') {
+        if (kartRaceRef.current.active) {
+          raceAppleQueueRef.current.push({ isP1: true });
+        } else if (manzanotasRef.current.active) {
+          manzanotasThrowQueueRef.current.push({ isP1: true });
+        }
       }
       if (isLocalSplit) {
         if (e.code === 'ShiftRight' || e.code === 'Enter' || e.code === 'Numpad0') {
-          jump2QueuedRef.current = true;
+          if (kartRaceRef.current.active) {
+            raceTurboQueueRef.current.push({ isP1: false });
+          } else {
+            jump2QueuedRef.current = true;
+          }
         }
         if (e.code === 'KeyK') {
-          if (manzanotasRef.current.active) {
+          if (kartRaceRef.current.active) {
+            raceAppleQueueRef.current.push({ isP1: false });
+          } else if (manzanotasRef.current.active) {
             slashQueueRef.current.push({ isP1: false });
           } else {
             punch2QueuedRef.current = true;
@@ -2247,11 +3017,25 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         if (e.code === 'KeyO' && manzanotasRef.current.active) {
           dodgeQueueRef.current.push({ isP1: false });
         }
-        if (e.code === 'KeyU' && manzanotasRef.current.active) {
-          manzanotasThrowQueueRef.current.push({ isP1: false });
+        if (e.code === 'KeyU') {
+          if (kartRaceRef.current.active) {
+            raceAppleQueueRef.current.push({ isP1: false });
+          } else if (manzanotasRef.current.active) {
+            manzanotasThrowQueueRef.current.push({ isP1: false });
+          }
         }
         if (e.code === 'KeyL') {
-          interact2RequestedRef.current = 'NEAREST';
+          if (findRabbitRef.current.active) {
+            const bPos2 = world.findRabbit.getActiveSpotPos();
+            const bDist2 = Math.hypot(bPos2.x - player2.x, bPos2.z - player2.z);
+            if (bDist2 <= 3.0) {
+              rabbitClaimQueueRef.current.push({ isP1: false });
+            } else {
+              interact2RequestedRef.current = 'NEAREST';
+            }
+          } else {
+            interact2RequestedRef.current = 'NEAREST';
+          }
         }
       }
     };
@@ -3049,6 +3833,31 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       isP1: boolean,
       delta: number
     ) => {
+      if (kartRaceRef.current.active) {
+        const kState = isP1 ? kartRaceRef.current.p1 : kartRaceRef.current.p2;
+        const targetFov = kState.turboTimer > 0 ? 60 : 48;
+        if (Math.abs(cam.fov - targetFov) > 0.15) {
+          cam.fov = THREE.MathUtils.damp(cam.fov, targetFov, 7, delta);
+          cam.updateProjectionMatrix();
+        }
+        const fwdX = Math.sin(kState.yaw);
+        const fwdZ = Math.cos(kState.yaw);
+        const desiredCamX = kState.x - fwdX * 6.8;
+        const desiredCamY = 3.25;
+        const desiredCamZ = kState.z - fwdZ * 6.8;
+        cam.position.x = THREE.MathUtils.damp(cam.position.x, desiredCamX, 11, delta);
+        cam.position.y = THREE.MathUtils.damp(cam.position.y, desiredCamY, 11, delta);
+        cam.position.z = THREE.MathUtils.damp(cam.position.z, desiredCamZ, 11, delta);
+        _tmpVec.set(kState.x + fwdX * 2.2, 1.05, kState.z + fwdZ * 2.2);
+        cam.lookAt(_tmpVec);
+        return;
+      }
+
+      if (Math.abs(cam.fov - 48) > 0.2) {
+        cam.fov = THREE.MathUtils.damp(cam.fov, 48, 8, delta);
+        cam.updateProjectionMatrix();
+      }
+
       const isTiny = isP1 && powerUpsRef.current.tinyMode > 0;
       const targetDist = isTiny ? Math.min(cs.distance, 1.35) : cs.distance;
       cs.effectiveDist = THREE.MathUtils.damp(
@@ -3565,68 +4374,860 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         teleportQueueRef.current = null;
       }
 
-      // 1. Movement Input (P1 + P2)
-      const k = keysRef.current;
-      let moveX1 = 0;
-      let moveZ1 = 0;
-      if (k['KeyW'] || (!isLocalSplit && k['ArrowUp'])) moveZ1 -= 1;
-      if (k['KeyS'] || (!isLocalSplit && k['ArrowDown'])) moveZ1 += 1;
-      if (k['KeyA'] || (!isLocalSplit && k['ArrowLeft'])) moveX1 -= 1;
-      if (k['KeyD'] || (!isLocalSplit && k['ArrowRight'])) moveX1 += 1;
-      moveX1 += joyVecRef.current.x;
-      moveZ1 += joyVecRef.current.y;
-
-      const p1Jump = jumpQueuedRef.current;
-      jumpQueuedRef.current = false;
-      if (punchQueuedRef.current) {
-        punchQueuedRef.current = false;
-        performPunchFor(player, true);
+      // Start Local Salta la Cuerda (Bosque Oscuro)
+      if (ropeStartQueueRef.current) {
+        const info = ropeStartQueueRef.current;
+        ropeStartQueueRef.current = null;
+        manzanotasRef.current.active = false;
+        duelRef.current.active = false;
+        kartRaceRef.current.active = false;
+        findRabbitRef.current.active = false;
+        const starts = world.jumpRope.getStartPositions();
+        player.sittingOn = null;
+        player.preSitPos = null;
+        player.slideAnim = null;
+        nubelle.bodyGroup.rotation.set(0, 0, 0);
+        player.x = starts.p1.x;
+        player.z = starts.p1.z;
+        player.y = 0;
+        player.vy = 0;
+        player.yaw = starts.p1.yaw;
+        if (isLocalSplit && p2Rig) {
+          player2.sittingOn = null;
+          player2.preSitPos = null;
+          player2.slideAnim = null;
+          p2Rig.bodyGroup.rotation.set(0, 0, 0);
+          player2.x = starts.p2.x;
+          player2.z = starts.p2.z;
+          player2.y = 0;
+          player2.vy = 0;
+          player2.yaw = starts.p2.yaw;
+        }
+        jumpRopeRef.current = {
+          active: true,
+          phase: 'countdown',
+          countdown: 3,
+          ropeAngle: 0,
+          level: 1,
+          radPerSec: 3.1,
+          speedTimer: 0,
+          survivedSec: 0,
+          laughTimer: 0.9,
+          hitSent: false,
+          opponentId: 'local-p2',
+          opponentName: info.opponentName,
+          isLocal: true,
+          autoInvitedOnline: false,
+        };
+        setJumpRopeWinner(null);
+        setTalkModalTarget(null);
+        setJumpRopeHud({
+          active: true,
+          phase: 'countdown',
+          countdown: 3,
+          level: 1,
+          survivedSec: 0,
+          opponentName: info.opponentName,
+        });
+        retroAudio.playCountdownBeep(
+          false,
+          settingsRef.current.sfxEnabled,
+          settingsRef.current.volume
+        );
+        showToast(`🌲 ¡Bosque Oscuro vs ${info.opponentName}! Prepárate para saltar`);
       }
 
-      stepPlayerRuntime(
-        player,
-        nubelle,
-        camState,
-        moveX1,
-        moveZ1,
-        p1Jump,
-        true,
-        t,
-        delta
-      );
+      // Start Carrera de Bocas (Local Split or Online)
+      if (raceStartQueueRef.current) {
+        const info = raceStartQueueRef.current;
+        raceStartQueueRef.current = null;
+        manzanotasRef.current.active = false;
+        duelRef.current.active = false;
+        jumpRopeRef.current.active = false;
+        findRabbitRef.current.active = false;
+        const p1Slot: 0 | 1 = info.challengerSlot === false ? 1 : 0;
+        const p2Slot: 0 | 1 = p1Slot === 0 ? 1 : 0;
+        const st1 = world.kartTrack.getStartTransform(p1Slot);
+        const st2 = world.kartTrack.getStartTransform(p2Slot);
 
-      if (isLocalSplit && p2Rig) {
-        let moveX2 = 0;
-        let moveZ2 = 0;
-        if (k['ArrowUp']) moveZ2 -= 1;
-        if (k['ArrowDown']) moveZ2 += 1;
-        if (k['ArrowLeft']) moveX2 -= 1;
-        if (k['ArrowRight']) moveX2 += 1;
-        moveX2 += joy2VecRef.current.x;
-        moveZ2 += joy2VecRef.current.y;
-
-        const p2Jump = jump2QueuedRef.current;
-        jump2QueuedRef.current = false;
-        if (punch2QueuedRef.current) {
-          punch2QueuedRef.current = false;
-          performPunchFor(player2, false);
+        player.sittingOn = null;
+        player.preSitPos = null;
+        player.slideAnim = null;
+        player.x = st1.x;
+        player.z = st1.z;
+        player.y = 0;
+        player.vy = 0;
+        player.yaw = st1.yaw;
+        if (isLocalSplit && p2Rig) {
+          player2.sittingOn = null;
+          player2.preSitPos = null;
+          player2.slideAnim = null;
+          player2.x = st2.x;
+          player2.z = st2.z;
+          player2.y = 0;
+          player2.vy = 0;
+          player2.yaw = st2.yaw;
         }
-
-        stepPlayerRuntime(
-          player2,
-          p2Rig,
-          cam2State,
-          moveX2,
-          moveZ2,
-          p2Jump,
+        kartRaceRef.current = {
+          active: true,
+          phase: 'countdown',
+          countdown: 3,
+          targetLaps: 3,
+          opponentId: info.opponentId || 'local-p2',
+          opponentName: info.opponentName,
+          isLocal: info.isLocal,
+          autoInvitedOnline: !info.isLocal,
+          p1: {
+            x: st1.x,
+            z: st1.z,
+            yaw: st1.yaw,
+            speed: 0,
+            turboTimer: 0,
+            turboCd: 0,
+            spinTimer: 0,
+            spinAccum: 0,
+            lap: 1,
+            maxCheckT: 0,
+            applesLeft: 3,
+            appleCd: 0,
+          },
+          p2: {
+            x: st2.x,
+            z: st2.z,
+            yaw: st2.yaw,
+            speed: 0,
+            turboTimer: 0,
+            turboCd: 0,
+            spinTimer: 0,
+            spinAccum: 0,
+            lap: 1,
+            maxCheckT: 0,
+            applesLeft: 3,
+            appleCd: 0,
+          },
+        };
+        setKartRaceWinner(null);
+        setTalkModalTarget(null);
+        setKartRaceHud({
+          active: true,
+          phase: 'countdown',
+          countdown: 3,
+          p1Lap: 1,
+          p2Lap: 1,
+          targetLaps: 3,
+          p1Apples: 3,
+          p2Apples: 3,
+          p1TurboCd: 0,
+          p2TurboCd: 0,
+          p1TurboActive: false,
+          p2TurboActive: false,
+          p1Spinning: false,
+          p2Spinning: false,
+          opponentName: info.opponentName,
+        });
+        retroAudio.playCountdownBeep(
           false,
-          t,
-          delta
+          settingsRef.current.sfxEnabled,
+          settingsRef.current.volume
+        );
+        showToast(`🏎️ ¡Pista Roja de Bocas vs ${info.opponentName}! 3 vueltas`);
+      }
+
+      // Start Encontrar el Conejo (Salón con Muebles)
+      if (rabbitStartQueueRef.current) {
+        const info = rabbitStartQueueRef.current;
+        rabbitStartQueueRef.current = null;
+        manzanotasRef.current.active = false;
+        duelRef.current.active = false;
+        jumpRopeRef.current.active = false;
+        kartRaceRef.current.active = false;
+
+        // Close all lockers in rabbit room cleanly at match start
+        for (let i = 0; i < world.interactives.length; i++) {
+          const it = world.interactives[i];
+          if (it.id.startsWith('rabbit-locker-')) {
+            it.isOpen = false;
+            it.actionLabel = 'Abrir Locker';
+          }
+        }
+        const spot =
+          info.spotIndex !== undefined
+            ? info.spotIndex
+            : Math.floor(Math.random() * world.findRabbit.spotCount);
+        world.findRabbit.setActiveSpot(spot);
+
+        const starts = world.findRabbit.getStartPositions();
+        player.sittingOn = null;
+        player.preSitPos = null;
+        player.slideAnim = null;
+        nubelle.bodyGroup.rotation.set(0, 0, 0);
+        player.x = starts.p1.x;
+        player.z = starts.p1.z;
+        player.y = 0;
+        player.vy = 0;
+        player.yaw = starts.p1.yaw;
+        if (isLocalSplit && p2Rig) {
+          player2.sittingOn = null;
+          player2.preSitPos = null;
+          player2.slideAnim = null;
+          p2Rig.bodyGroup.rotation.set(0, 0, 0);
+          player2.x = starts.p2.x;
+          player2.z = starts.p2.z;
+          player2.y = 0;
+          player2.vy = 0;
+          player2.yaw = starts.p2.yaw;
+        }
+        findRabbitRef.current = {
+          active: true,
+          p1Score: 0,
+          p2Score: 0,
+          targetScore: 3,
+          spotIndex: spot,
+          opponentId: info.opponentId || 'local-p2',
+          opponentName: info.opponentName,
+          isLocal: info.isLocal,
+          autoInvitedOnline: !info.isLocal,
+        };
+        setFindRabbitWinner(null);
+        setTalkModalTarget(null);
+        setFindRabbitHud({
+          active: true,
+          p1Score: 0,
+          p2Score: 0,
+          targetScore: 3,
+          opponentName: info.opponentName,
+          nearP1: false,
+          nearP2: false,
+        });
+        retroAudio.playDuelStart(
+          settingsRef.current.sfxEnabled,
+          settingsRef.current.volume
+        );
+        showToast(
+          `🐰 ¡Encuentra el Conejo Peluche vs ${info.opponentName}! Primero en 3 gana`
         );
       }
 
-      // 2. Interpolate & Animate Remote Online Players
+      // Dark-Forest Atmosphere Transition when inside Jump Rope Clearing or Match
+      const inDarkForest =
+        jumpRopeRef.current.active ||
+        Math.hypot(player.x - JUMP_ROPE_ARENA.cx, player.z - JUMP_ROPE_ARENA.cz) <=
+          JUMP_ROPE_ARENA.radius + 4;
+      currentSkyColor.lerp(
+        inDarkForest ? forestSkyColor : daySkyColor,
+        Math.min(1, delta * 3.5)
+      );
+      if (scene.fog instanceof THREE.FogExp2) {
+        scene.fog.color.copy(currentSkyColor);
+        scene.fog.density = THREE.MathUtils.damp(
+          scene.fog.density,
+          inDarkForest ? 0.011 : 0.0022,
+          3.5,
+          delta
+        );
+      }
+      hemi.intensity = THREE.MathUtils.damp(
+        hemi.intensity,
+        inDarkForest ? 0.28 : 0.95,
+        3.5,
+        delta
+      );
+      sun.intensity = THREE.MathUtils.damp(
+        sun.intensity,
+        inDarkForest ? 0.22 : 1.35,
+        3.5,
+        delta
+      );
+
+      // Tick Jump Rope Forest Minigame
+      const jr = jumpRopeRef.current;
+      if (jr.laughTimer > 0) {
+        jr.laughTimer = Math.max(0, jr.laughTimer - delta);
+      }
+      if (jr.active) {
+        if (jr.phase === 'countdown') {
+          const prevC = Math.ceil(jr.countdown);
+          jr.countdown = Math.max(0, jr.countdown - delta);
+          const nextC = Math.ceil(jr.countdown);
+          if (nextC !== prevC && nextC > 0) {
+            retroAudio.playCountdownBeep(
+              false,
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+          }
+          if (jr.countdown <= 0 && jr.isLocal) {
+            jr.phase = 'playing';
+            jr.laughTimer = 1.0;
+            retroAudio.playCountdownBeep(
+              true,
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            retroAudio.playSinisterLaugh(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast('😈 ¡El perrito empezó a girar la cuerda!');
+          }
+        } else if (jr.phase === 'playing') {
+          const prevSin = Math.sin(jr.ropeAngle);
+          jr.ropeAngle += jr.radPerSec * delta;
+          const curSin = Math.sin(jr.ropeAngle);
+          if (prevSin >= -0.82 && curSin < -0.82) {
+            retroAudio.playRopeWhoosh(
+              jr.radPerSec / 3.1,
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+          }
+          jr.survivedSec += delta;
+
+          if (jr.isLocal) {
+            jr.speedTimer += delta;
+            if (jr.speedTimer >= 5.0) {
+              jr.speedTimer -= 5.0;
+              jr.level += 1;
+              jr.radPerSec = Math.min(8.8, 3.1 + (jr.level - 1) * 0.65);
+              jr.laughTimer = 0.85;
+              retroAudio.playSinisterLaugh(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast(`😈 ¡Velocidad Nivel ${jr.level}!`);
+            }
+          }
+
+          // Keep players inside the forest jump zone during play
+          const maxClearR = JUMP_ROPE_ARENA.radius - 4.5;
+          const p1DistC = Math.hypot(
+            player.x - JUMP_ROPE_ARENA.cx,
+            player.z - JUMP_ROPE_ARENA.cz
+          );
+          if (p1DistC > maxClearR) {
+            const ang = Math.atan2(
+              player.z - JUMP_ROPE_ARENA.cz,
+              player.x - JUMP_ROPE_ARENA.cx
+            );
+            player.x = JUMP_ROPE_ARENA.cx + Math.cos(ang) * maxClearR;
+            player.z = JUMP_ROPE_ARENA.cz + Math.sin(ang) * maxClearR;
+          }
+          if (isLocalSplit) {
+            const p2DistC = Math.hypot(
+              player2.x - JUMP_ROPE_ARENA.cx,
+              player2.z - JUMP_ROPE_ARENA.cz
+            );
+            if (p2DistC > maxClearR) {
+              const ang2 = Math.atan2(
+                player2.z - JUMP_ROPE_ARENA.cz,
+                player2.x - JUMP_ROPE_ARENA.cx
+              );
+              player2.x = JUMP_ROPE_ARENA.cx + Math.cos(ang2) * maxClearR;
+              player2.z = JUMP_ROPE_ARENA.cz + Math.sin(ang2) * maxClearR;
+            }
+          }
+
+          const p1Hit = world.jumpRope.checkRopeHit(
+            player.x,
+            player.y,
+            player.z,
+            jr.ropeAngle
+          );
+          if (jr.isLocal) {
+            const p2Hit =
+              isLocalSplit &&
+              world.jumpRope.checkRopeHit(
+                player2.x,
+                player2.y,
+                player2.z,
+                jr.ropeAngle
+              );
+            if (p1Hit || p2Hit) {
+              const p1Won = !p1Hit;
+              const wName = p1Won ? sessionConfig.p1Name : sessionConfig.p2Name;
+              const survivedFinal = Number(jr.survivedSec.toFixed(1));
+              jr.active = false;
+              jr.phase = 'idle';
+              setJumpRopeHud((prev) => ({ ...prev, active: false }));
+              setJumpRopeWinner({
+                winnerName: wName,
+                iWon: p1Won,
+                level: jr.level,
+                survivedSec: survivedFinal,
+                opponentId: 'local-p2',
+                opponentName: jr.opponentName,
+                isLocal: true,
+              });
+              retroAudio.playRopeSnap(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              if (p1Won) {
+                setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+                retroAudio.playSuccess(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+              }
+              showToast(`💥 ¡${p1Hit ? sessionConfig.p1Name : sessionConfig.p2Name} tocó la cuerda! Ganó ${wName}`);
+            }
+          } else if (p1Hit && !jr.hitSent) {
+            jr.hitSent = true;
+            retroAudio.playRopeSnap(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 36);
+            onlineClient?.sendRopeHit();
+            showToast('💥 ¡Tocaste la cuerda!');
+          }
+        }
+      }
+      world.jumpRope.update(
+        t,
+        jr.active && jr.phase === 'playing' ? jr.ropeAngle : 0,
+        jr.laughTimer
+      );
+
+      // Process Find Rabbit Claims
+      while (rabbitClaimQueueRef.current.length > 0) {
+        const req = rabbitClaimQueueRef.current.shift()!;
+        const fr = findRabbitRef.current;
+        if (!fr.active) continue;
+        const claimer = req.isP1 || !isLocalSplit ? player : player2;
+        const bPos = world.findRabbit.getActiveSpotPos();
+        const dist = Math.hypot(bPos.x - claimer.x, bPos.z - claimer.z);
+        if (dist > 3.2) {
+          showToast('¡Acércate un poco más al conejo!');
+          continue;
+        }
+        if (fr.isLocal) {
+          if (req.isP1) fr.p1Score += 1;
+          else fr.p2Score += 1;
+          retroAudio.playRabbitFound(
+            settingsRef.current.sfxEnabled,
+            settingsRef.current.volume
+          );
+          triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 28);
+          if (fr.p1Score >= fr.targetScore || fr.p2Score >= fr.targetScore) {
+            const p1Won = fr.p1Score >= fr.targetScore;
+            const wName = p1Won ? sessionConfig.p1Name : sessionConfig.p2Name;
+            fr.active = false;
+            setFindRabbitHud((prev) => ({
+              ...prev,
+              active: false,
+              p1Score: fr.p1Score,
+              p2Score: fr.p2Score,
+            }));
+            setFindRabbitWinner({
+              winnerName: wName,
+              iWon: p1Won,
+              p1Score: fr.p1Score,
+              p2Score: fr.p2Score,
+              opponentId: 'local-p2',
+              opponentName: fr.opponentName,
+              isLocal: true,
+            });
+            if (p1Won) {
+              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+            }
+            retroAudio.playSuccess(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast(`🏆 ¡${wName} encontró 3 conejos de peluche!`);
+          } else {
+            let nextSpot = Math.floor(Math.random() * world.findRabbit.spotCount);
+            if (nextSpot === fr.spotIndex && world.findRabbit.spotCount > 1) {
+              nextSpot = (nextSpot + 1) % world.findRabbit.spotCount;
+            }
+            fr.spotIndex = nextSpot;
+            world.findRabbit.setActiveSpot(nextSpot);
+            // Re-close lockers cleanly on new round so searching stays fun
+            for (let i = 0; i < world.interactives.length; i++) {
+              const it = world.interactives[i];
+              if (it.id.startsWith('rabbit-locker-') && it.isOpen) {
+                it.isOpen = false;
+                it.actionLabel = 'Abrir Locker';
+              }
+            }
+            setFindRabbitHud((prev) => ({
+              ...prev,
+              p1Score: fr.p1Score,
+              p2Score: fr.p2Score,
+            }));
+            showToast(
+              `🐰 ¡Punto para ${req.isP1 ? sessionConfig.p1Name : sessionConfig.p2Name}! Busca el siguiente conejo`
+            );
+          }
+        } else if (req.isP1) {
+          onlineClient?.sendRabbitClaim(fr.spotIndex);
+        }
+      }
+
+      // 1. Movement Input (P1 + P2) or Kart Race Physics
+      const k = keysRef.current;
+      if (kartRaceRef.current.active) {
+        const kr = kartRaceRef.current;
+        p1KartRig.root.visible = true;
+        p2KartRig.root.visible = true;
+
+        if (kr.phase === 'countdown') {
+          const prevC = Math.ceil(kr.countdown);
+          kr.countdown = Math.max(0, kr.countdown - delta);
+          const nextC = Math.ceil(kr.countdown);
+          if (nextC !== prevC && nextC > 0) {
+            retroAudio.playCountdownBeep(
+              false,
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+          }
+          if (kr.countdown <= 0 && kr.isLocal) {
+            kr.phase = 'racing';
+            retroAudio.playCountdownBeep(
+              true,
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast('🏎️ ¡ARRANCAN! 3 vueltas para ganar');
+          }
+        }
+
+        // Process Turbo Activations
+        while (raceTurboQueueRef.current.length > 0) {
+          const req = raceTurboQueueRef.current.shift()!;
+          if (kr.phase !== 'racing') continue;
+          if (!kr.isLocal && !req.isP1) continue;
+          const kState = req.isP1 ? kr.p1 : kr.p2;
+          if (kState.turboCd <= 0 && kState.spinTimer <= 0) {
+            kState.turboTimer = 2.0;
+            kState.turboCd = 4.5;
+            retroAudio.playKartTurbo(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 22);
+            for (let s = 0; s < 5; s++) {
+              spawnRainbowTrail(
+                kState.x + (Math.random() - 0.5) * 0.7,
+                0.7,
+                kState.z + (Math.random() - 0.5) * 0.7,
+                s,
+                0,
+                1.6,
+                0,
+                0.38
+              );
+            }
+          }
+        }
+
+        // Process Race Apple Throws (3 apples per player)
+        while (raceAppleQueueRef.current.length > 0) {
+          const req = raceAppleQueueRef.current.shift()!;
+          if (kr.phase !== 'racing') continue;
+          if (!kr.isLocal && !req.isP1) continue;
+          const kState = req.isP1 ? kr.p1 : kr.p2;
+          if (kState.applesLeft > 0 && kState.appleCd <= 0 && kState.spinTimer <= 0) {
+            kState.applesLeft -= 1;
+            kState.appleCd = 0.45;
+            const fwdX = Math.sin(kState.yaw);
+            const fwdZ = Math.cos(kState.yaw);
+            const sx = kState.x + fwdX * 1.9;
+            const sy = 1.25;
+            const sz = kState.z + fwdZ * 1.9;
+            const launchSpeed = Math.max(24, kState.speed + 19);
+            const vx = fwdX * launchSpeed;
+            const vy = 2.6;
+            const vz = fwdZ * launchSpeed;
+            spawnGiantAppleProjectile(sx, sy, sz, vx, vy, vz, req.isP1, false, true, false, true);
+            retroAudio.playRainbowThrow(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 18);
+            if (!kr.isLocal && req.isP1) {
+              onlineClient?.sendRaceApple(sx, sy, sz, vx, vy, vz);
+            }
+          }
+        }
+
+        const stepKart = (
+          kState: typeof kr.p1,
+          throttle: number,
+          steer: number,
+          isP1: boolean
+        ) => {
+          kState.turboCd = Math.max(0, kState.turboCd - delta);
+          kState.appleCd = Math.max(0, kState.appleCd - delta);
+          if (kState.turboTimer > 0) {
+            kState.turboTimer = Math.max(0, kState.turboTimer - delta);
+          }
+
+          if (kr.phase !== 'racing') {
+            kState.speed = 0;
+            return;
+          }
+
+          if (kState.spinTimer > 0) {
+            kState.spinTimer = Math.max(0, kState.spinTimer - delta);
+            kState.spinAccum += delta * ((Math.PI * 4) / 1.5);
+            kState.speed *= Math.exp(-2.4 * delta);
+          } else {
+            kState.spinAccum = 0;
+            const maxSpd = kState.turboTimer > 0 ? 37.0 : 24.0;
+            const accel = kState.turboTimer > 0 ? 44.0 : 25.0;
+            if (throttle > 0.1) {
+              kState.speed += accel * throttle * delta;
+            } else if (throttle < -0.1) {
+              kState.speed += 18.0 * throttle * delta;
+            } else {
+              kState.speed *= Math.exp(-2.6 * delta);
+            }
+            kState.speed = THREE.MathUtils.clamp(kState.speed, -9.0, maxSpd);
+            const turnSign = kState.speed >= -0.4 ? 1 : -1;
+            const turnRate =
+              (2.45 * (0.4 + 0.6 * Math.min(1, Math.abs(kState.speed) / 14))) *
+              turnSign;
+            kState.yaw -= steer * turnRate * delta;
+          }
+
+          kState.x += Math.sin(kState.yaw) * kState.speed * delta;
+          kState.z += Math.cos(kState.yaw) * kState.speed * delta;
+
+          const prog = world.kartTrack.sampleProgressAt(kState.x, kState.z);
+          const halfRoad = world.kartTrack.trackWidth * 0.56;
+          if (prog.distToCenter > halfRoad) {
+            const dx = kState.x - prog.closestX;
+            const dz = kState.z - prog.closestZ;
+            const len = Math.max(0.001, Math.hypot(dx, dz));
+            kState.x = prog.closestX + (dx / len) * halfRoad;
+            kState.z = prog.closestZ + (dz / len) * halfRoad;
+            kState.speed *= 0.88;
+          }
+
+          // Track Turbo Boost Pads
+          for (let p = 0; p < world.kartTrack.turboPads.length; p++) {
+            const pad = world.kartTrack.turboPads[p];
+            if (Math.hypot(kState.x - pad.x, kState.z - pad.z) <= pad.radius) {
+              if (kState.turboTimer < 1.15 && kState.spinTimer <= 0) {
+                kState.turboTimer = 1.65;
+                retroAudio.playKartTurbo(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+              }
+            }
+          }
+
+          // Sequential Lap Checkpoint Progression
+          if (
+            kState.maxCheckT < 0.78 &&
+            prog.t >= kState.maxCheckT &&
+            prog.t < kState.maxCheckT + 0.34
+          ) {
+            kState.maxCheckT = prog.t;
+          } else if (kState.maxCheckT >= 0.72 && prog.t < 0.14) {
+            kState.lap += 1;
+            kState.maxCheckT = prog.t;
+            retroAudio.playCoin(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            if (!kr.isLocal && isP1) {
+              onlineClient?.sendRaceLap(kState.lap);
+              if (kState.lap <= kr.targetLaps) {
+                showToast(`🏁 ¡Vuelta ${kState.lap}/${kr.targetLaps}!`);
+              }
+            } else if (kr.isLocal) {
+              if (kState.lap > kr.targetLaps) {
+                const p1Won = isP1;
+                const wName = p1Won ? sessionConfig.p1Name : sessionConfig.p2Name;
+                kr.active = false;
+                kr.phase = 'idle';
+                setKartRaceHud((prev) => ({
+                  ...prev,
+                  active: false,
+                  p1Lap: Math.min(3, kr.p1.lap),
+                  p2Lap: Math.min(3, kr.p2.lap),
+                }));
+                setKartRaceWinner({
+                  winnerName: wName,
+                  iWon: p1Won,
+                  p1Lap: Math.min(3, kr.p1.lap),
+                  p2Lap: Math.min(3, kr.p2.lap),
+                  opponentId: 'local-p2',
+                  opponentName: kr.opponentName,
+                  isLocal: true,
+                });
+                if (p1Won) {
+                  setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+                }
+                retroAudio.playSuccess(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+                showToast(`🏆 ¡${wName} ganó la Carrera de Bocas!`);
+              } else {
+                showToast(
+                  `🏁 ¡${isP1 ? sessionConfig.p1Name : sessionConfig.p2Name} va en Vuelta ${kState.lap}/${kr.targetLaps}!`
+                );
+              }
+            }
+          }
+        };
+
+        let thr1 = 0;
+        let str1 = 0;
+        if (k['KeyW'] || (!isLocalSplit && k['ArrowUp'])) thr1 += 1;
+        if (k['KeyS'] || (!isLocalSplit && k['ArrowDown'])) thr1 -= 1;
+        if (k['KeyA'] || (!isLocalSplit && k['ArrowLeft'])) str1 -= 1;
+        if (k['KeyD'] || (!isLocalSplit && k['ArrowRight'])) str1 += 1;
+        thr1 -= joyVecRef.current.y;
+        str1 += joyVecRef.current.x;
+        stepKart(kr.p1, THREE.MathUtils.clamp(thr1, -1, 1), THREE.MathUtils.clamp(str1, -1, 1), true);
+
+        if (kr.isLocal && isLocalSplit) {
+          let thr2 = 0;
+          let str2 = 0;
+          if (k['ArrowUp']) thr2 += 1;
+          if (k['ArrowDown']) thr2 -= 1;
+          if (k['ArrowLeft']) str2 -= 1;
+          if (k['ArrowRight']) str2 += 1;
+          thr2 -= joy2VecRef.current.y;
+          str2 += joy2VecRef.current.x;
+          stepKart(kr.p2, THREE.MathUtils.clamp(thr2, -1, 1), THREE.MathUtils.clamp(str2, -1, 1), false);
+        }
+
+        // Sync P1 and P2 Mouth Kart meshes & driver avatars
+        const syncKartVisual = (
+          rig: MouthKartRig,
+          kState: typeof kr.p1,
+          driverRig: NubelleRig | null,
+          driverActor: PlayerRuntime | null
+        ) => {
+          rig.root.position.set(kState.x, 0, kState.z);
+          rig.root.rotation.y = kState.yaw;
+          rig.bodyGroup.rotation.y = kState.spinTimer > 0 ? kState.spinAccum : 0;
+          const wheelSpin = kState.speed * delta * 1.4;
+          for (let wIdx = 0; wIdx < rig.wheels.length; wIdx++) {
+            rig.wheels[wIdx].rotation.x += wheelSpin;
+          }
+          const boostOn = kState.turboTimer > 0;
+          for (let fIdx = 0; fIdx < rig.exhaustFlames.length; fIdx++) {
+            rig.exhaustFlames[fIdx].visible = boostOn;
+            if (boostOn) {
+              const pulse = 0.85 + Math.sin(t * 28 + fIdx) * 0.25;
+              rig.exhaustFlames[fIdx].scale.set(1, pulse, 1);
+            }
+          }
+          rig.mouthJaw.rotation.x =
+            0.08 + Math.abs(Math.sin(t * 6.5 + kState.speed * 0.14)) * 0.24;
+
+          if (driverActor) {
+            driverActor.x = kState.x;
+            driverActor.z = kState.z;
+            driverActor.y = 0.55;
+            driverActor.yaw = kState.yaw + (kState.spinTimer > 0 ? kState.spinAccum : 0);
+          }
+          if (driverRig) {
+            driverRig.root.scale.setScalar(0.56);
+            driverRig.root.position.set(kState.x, 0.56, kState.z);
+            driverRig.root.rotation.y =
+              kState.yaw + (kState.spinTimer > 0 ? kState.spinAccum : 0);
+            driverRig.root.rotation.z = 0;
+            animateCharacterRig(
+              driverRig,
+              { isMoving: false, isSitting: true, isSliding: false, punchTimer: 0 },
+              t,
+              delta
+            );
+          }
+        };
+
+        syncKartVisual(p1KartRig, kr.p1, nubelle, player);
+        if (kr.isLocal && p2Rig) {
+          syncKartVisual(p2KartRig, kr.p2, p2Rig, player2);
+        } else {
+          const oppEntry = remotePlayers.get(kr.opponentId);
+          syncKartVisual(p2KartRig, kr.p2, oppEntry ? oppEntry.rig : null, null);
+        }
+
+        // Consume queued jumps/punches cleanly without leaking after race
+        jumpQueuedRef.current = false;
+        jump2QueuedRef.current = false;
+        punchQueuedRef.current = false;
+        punch2QueuedRef.current = false;
+      } else {
+        p1KartRig.root.visible = false;
+        p2KartRig.root.visible = false;
+
+        let moveX1 = 0;
+        let moveZ1 = 0;
+        if (k['KeyW'] || (!isLocalSplit && k['ArrowUp'])) moveZ1 -= 1;
+        if (k['KeyS'] || (!isLocalSplit && k['ArrowDown'])) moveZ1 += 1;
+        if (k['KeyA'] || (!isLocalSplit && k['ArrowLeft'])) moveX1 -= 1;
+        if (k['KeyD'] || (!isLocalSplit && k['ArrowRight'])) moveX1 += 1;
+        moveX1 += joyVecRef.current.x;
+        moveZ1 += joyVecRef.current.y;
+
+        const p1Jump = jumpQueuedRef.current;
+        jumpQueuedRef.current = false;
+        if (punchQueuedRef.current) {
+          punchQueuedRef.current = false;
+          performPunchFor(player, true);
+        }
+
+        stepPlayerRuntime(
+          player,
+          nubelle,
+          camState,
+          moveX1,
+          moveZ1,
+          p1Jump,
+          true,
+          t,
+          delta
+        );
+
+        if (isLocalSplit && p2Rig) {
+          let moveX2 = 0;
+          let moveZ2 = 0;
+          if (k['ArrowUp']) moveZ2 -= 1;
+          if (k['ArrowDown']) moveZ2 += 1;
+          if (k['ArrowLeft']) moveX2 -= 1;
+          if (k['ArrowRight']) moveX2 += 1;
+          moveX2 += joy2VecRef.current.x;
+          moveZ2 += joy2VecRef.current.y;
+
+          const p2Jump = jump2QueuedRef.current;
+          jump2QueuedRef.current = false;
+          if (punch2QueuedRef.current) {
+            punch2QueuedRef.current = false;
+            performPunchFor(player2, false);
+          }
+
+          stepPlayerRuntime(
+            player2,
+            p2Rig,
+            cam2State,
+            moveX2,
+            moveZ2,
+            p2Jump,
+            false,
+            t,
+            delta
+          );
+        }
+      }
+
+      // 2. Interpolate & Animate Remote Online Players (skip active kart opponent whose driver sits in p2KartRig)
       remotePlayers.forEach((rp) => {
+        if (kartRaceRef.current.active && rp.state.id === kartRaceRef.current.opponentId) {
+          return;
+        }
+        rp.rig.root.scale.setScalar(0.84);
         rp.renderX = THREE.MathUtils.damp(rp.renderX, rp.state.x, 12, delta);
         rp.renderY = THREE.MathUtils.damp(rp.renderY, rp.state.y, 12, delta);
         rp.renderZ = THREE.MathUtils.damp(rp.renderZ, rp.state.z, 12, delta);
@@ -3935,10 +5536,47 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           continue;
         }
 
-        // 2. Check collision against players (after brief 0.14s throw grace)
+        // 2. Check collision against players or racing karts (after brief 0.14s throw grace)
         let hitPlayer = false;
         if (ap.age > 0.14) {
-          if (isLocalSplit && p2Rig) {
+          if (ap.isRaceThrow && kartRaceRef.current.active) {
+            const kr = kartRaceRef.current;
+            if (kr.isLocal) {
+              const targetK = ap.ownerIsP1 ? kr.p2 : kr.p1;
+              if (Math.hypot(targetK.x - nextX, targetK.z - nextZ) < 2.25) {
+                hitPlayer = true;
+                targetK.turboTimer = 0;
+                targetK.spinTimer = 1.5;
+                targetK.spinAccum = 0;
+                targetK.speed = Math.min(targetK.speed, 6.5);
+                retroAudio.playKartSpinout(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+                triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 30);
+                showToast(
+                  `🍎 ¡${
+                    ap.ownerIsP1 ? sessionConfig.p1Name : sessionConfig.p2Name
+                  } rompió el turbo rival! 2 vueltas`
+                );
+              }
+            } else if (!ap.isRemote && kr.opponentId) {
+              const oppK = kr.p2;
+              if (Math.hypot(oppK.x - nextX, oppK.z - nextZ) < 2.25) {
+                hitPlayer = true;
+                retroAudio.playKartSpinout(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+                onlineClient?.sendRaceAppleHit(kr.opponentId);
+                showToast('🍎 ¡Le diste al kart rival! Rompiste su turbo');
+              }
+            } else if (ap.isRemote) {
+              if (Math.hypot(kr.p1.x - nextX, kr.p1.z - nextZ) < 2.25) {
+                hitPlayer = true;
+              }
+            }
+          } else if (isLocalSplit && p2Rig) {
             const target = ap.ownerIsP1 ? player2 : player;
             const targetRig = ap.ownerIsP1 ? p2Rig : nubelle;
             if (
@@ -4220,6 +5858,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         player.z <= PARK_ZONE.cz + PARK_ZONE.depth / 2
       ) {
         activeZone = PARK_ZONE.name;
+      } else if (
+        Math.hypot(player.x - JUMP_ROPE_ARENA.cx, player.z - JUMP_ROPE_ARENA.cz) <=
+        JUMP_ROPE_ARENA.radius
+      ) {
+        activeZone = JUMP_ROPE_ARENA.name;
+      } else if (
+        Math.abs(player.x - KART_TRACK_ARENA.cx) <= 52 &&
+        Math.abs(player.z - KART_TRACK_ARENA.cz) <= 44
+      ) {
+        activeZone = KART_TRACK_ARENA.name;
+      } else if (
+        Math.abs(player.x - RABBIT_ROOM_ARENA.cx) <= RABBIT_ROOM_ARENA.width / 2 &&
+        Math.abs(player.z - RABBIT_ROOM_ARENA.cz) <= RABBIT_ROOM_ARENA.depth / 2
+      ) {
+        activeZone = RABBIT_ROOM_ARENA.name;
       }
 
       updateCameraFollow(camera, player, camState, true, delta);
@@ -4276,19 +5929,33 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         netSyncAccum += delta;
         if (netSyncAccum >= 0.055) {
           netSyncAccum = 0;
-          onlineClient.sendPlayerUpdate({
-            name: sessionConfig.p1Name,
-            character: sessionConfig.p1Character,
-            x: Number(player.x.toFixed(3)),
-            y: Number(player.y.toFixed(3)),
-            z: Number(player.z.toFixed(3)),
-            yaw: Number(player.yaw.toFixed(3)),
-            isMoving: player.isMoving,
-            isSitting: Boolean(player.sittingOn),
-            isSliding: Boolean(player.slideAnim),
-            punchTimer: Number(player.punchTimer.toFixed(2)),
-            equipped: economyRef.current.equipped as Record<string, boolean>,
-          });
+          if (kartRaceRef.current.active) {
+            const k1 = kartRaceRef.current.p1;
+            onlineClient.sendRaceKart({
+              x: Number(k1.x.toFixed(2)),
+              z: Number(k1.z.toFixed(2)),
+              yaw: Number(k1.yaw.toFixed(3)),
+              speed: Number(k1.speed.toFixed(2)),
+              turboTimer: Number(k1.turboTimer.toFixed(2)),
+              spinTimer: Number(k1.spinTimer.toFixed(2)),
+              lap: k1.lap,
+              applesLeft: k1.applesLeft,
+            });
+          } else {
+            onlineClient.sendPlayerUpdate({
+              name: sessionConfig.p1Name,
+              character: sessionConfig.p1Character,
+              x: Number(player.x.toFixed(3)),
+              y: Number(player.y.toFixed(3)),
+              z: Number(player.z.toFixed(3)),
+              yaw: Number(player.yaw.toFixed(3)),
+              isMoving: player.isMoving,
+              isSitting: Boolean(player.sittingOn),
+              isSliding: Boolean(player.slideAnim),
+              punchTimer: Number(player.punchTimer.toFixed(2)),
+              equipped: economyRef.current.equipped as Record<string, boolean>,
+            });
+          }
         }
       }
 
@@ -4354,8 +6021,62 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }));
         }
 
-        // Detect nearby multiplayer player to talk & challenge to a Window Duel or Manzanotas
-        if (!duelRef.current.active && !manzanotasRef.current.active) {
+        if (jumpRopeRef.current.active) {
+          const jrNow = jumpRopeRef.current;
+          setJumpRopeHud((prev) => ({
+            ...prev,
+            active: true,
+            phase: jrNow.phase === 'countdown' ? 'countdown' : 'playing',
+            countdown: Math.ceil(jrNow.countdown),
+            level: jrNow.level,
+            survivedSec: Number(jrNow.survivedSec.toFixed(1)),
+          }));
+        }
+
+        if (kartRaceRef.current.active) {
+          const krNow = kartRaceRef.current;
+          setKartRaceHud((prev) => ({
+            ...prev,
+            active: true,
+            phase: krNow.phase === 'countdown' ? 'countdown' : 'racing',
+            countdown: Math.ceil(krNow.countdown),
+            p1Lap: Math.min(3, krNow.p1.lap),
+            p2Lap: Math.min(3, krNow.p2.lap),
+            p1Apples: krNow.p1.applesLeft,
+            p2Apples: krNow.p2.applesLeft,
+            p1TurboCd: Number(krNow.p1.turboCd.toFixed(1)),
+            p2TurboCd: Number(krNow.p2.turboCd.toFixed(1)),
+            p1TurboActive: krNow.p1.turboTimer > 0,
+            p2TurboActive: krNow.p2.turboTimer > 0,
+            p1Spinning: krNow.p1.spinTimer > 0,
+            p2Spinning: krNow.p2.spinTimer > 0,
+          }));
+        }
+
+        if (findRabbitRef.current.active) {
+          const bPos = world.findRabbit.getActiveSpotPos();
+          const nearP1 = Math.hypot(bPos.x - player.x, bPos.z - player.z) <= 3.0;
+          const nearP2 =
+            isLocalSplit &&
+            Math.hypot(bPos.x - player2.x, bPos.z - player2.z) <= 3.0;
+          setFindRabbitHud((prev) => ({
+            ...prev,
+            active: true,
+            p1Score: findRabbitRef.current.p1Score,
+            p2Score: findRabbitRef.current.p2Score,
+            nearP1,
+            nearP2,
+          }));
+        }
+
+        // Detect nearby multiplayer player to talk & challenge to any minigame
+        const anyMatchActive =
+          duelRef.current.active ||
+          manzanotasRef.current.active ||
+          jumpRopeRef.current.active ||
+          kartRaceRef.current.active ||
+          findRabbitRef.current.active;
+        if (!anyMatchActive) {
           if (isLocalSplit) {
             const d2 = Math.hypot(player2.x - player.x, player2.z - player.z);
             setNearbyDuelTarget((prev) => {
@@ -4465,6 +6186,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       slashArcOuterGeo.dispose();
       slashArcMat.dispose();
       slashArcRimMat.dispose();
+      p1KartRig.dispose?.();
+      p2KartRig.dispose?.();
       world.dispose();
       nubelle.dispose();
       envTarget.dispose();
@@ -4702,6 +6425,84 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       onlineClientRef.current?.sendManzanotasStop();
     }
     showToast('Saliste de Lanzamiento de Manzanotas');
+  };
+
+  const handleChallengeJumpRope = () => {
+    if (!talkModalTarget) return;
+    retroAudio.playClick(sfxEnabled, volume);
+    if (talkModalTarget.isLocal) {
+      ropeStartQueueRef.current = { opponentName: talkModalTarget.name };
+      setTalkModalTarget(null);
+    } else {
+      onlineClientRef.current?.sendRopeInvite(talkModalTarget.id);
+      setTalkModalTarget(null);
+      showToast(`🌲 Invitación de Salta la Cuerda enviada a ${talkModalTarget.name}...`);
+    }
+  };
+
+  const handleStopJumpRope = () => {
+    retroAudio.playBack(sfxEnabled, volume);
+    jumpRopeRef.current.active = false;
+    jumpRopeRef.current.phase = 'idle';
+    setJumpRopeHud((prev) => ({ ...prev, active: false }));
+    if (sessionConfig.mode === 'online') {
+      onlineClientRef.current?.sendRopeStop();
+    }
+    showToast('Saliste de Salta la Cuerda');
+  };
+
+  const handleChallengeKartRace = () => {
+    if (!talkModalTarget) return;
+    retroAudio.playClick(sfxEnabled, volume);
+    if (talkModalTarget.isLocal) {
+      raceStartQueueRef.current = {
+        opponentName: talkModalTarget.name,
+        isLocal: true,
+        challengerSlot: true,
+      };
+      setTalkModalTarget(null);
+    } else {
+      onlineClientRef.current?.sendRaceInvite(talkModalTarget.id);
+      setTalkModalTarget(null);
+      showToast(`🏎️ Invitación de Carrera Bocas enviada a ${talkModalTarget.name}...`);
+    }
+  };
+
+  const handleStopKartRace = () => {
+    retroAudio.playBack(sfxEnabled, volume);
+    kartRaceRef.current.active = false;
+    kartRaceRef.current.phase = 'idle';
+    setKartRaceHud((prev) => ({ ...prev, active: false }));
+    if (sessionConfig.mode === 'online') {
+      onlineClientRef.current?.sendRaceStop();
+    }
+    showToast('Saliste de Carrera de Bocas');
+  };
+
+  const handleChallengeFindRabbit = () => {
+    if (!talkModalTarget) return;
+    retroAudio.playClick(sfxEnabled, volume);
+    if (talkModalTarget.isLocal) {
+      rabbitStartQueueRef.current = {
+        opponentName: talkModalTarget.name,
+        isLocal: true,
+      };
+      setTalkModalTarget(null);
+    } else {
+      onlineClientRef.current?.sendRabbitInvite(talkModalTarget.id);
+      setTalkModalTarget(null);
+      showToast(`🐰 Invitación de Encontrar al Conejo enviada a ${talkModalTarget.name}...`);
+    }
+  };
+
+  const handleStopFindRabbit = () => {
+    retroAudio.playBack(sfxEnabled, volume);
+    findRabbitRef.current.active = false;
+    setFindRabbitHud((prev) => ({ ...prev, active: false }));
+    if (sessionConfig.mode === 'online') {
+      onlineClientRef.current?.sendRabbitStop();
+    }
+    showToast('Saliste de Encontrar el Conejo');
   };
 
   const isLocalSplit = sessionConfig.mode === 'local';
@@ -5005,6 +6806,61 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
+      {/* Active Salta la Cuerda (Bosque Oscuro) Scoreboard */}
+      {jumpRopeHud.active && (
+        <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#121626]/95 border-2 border-[#ff385c] shadow-[3px_3px_0_rgba(0,0,0,0.55)] flex items-center gap-2 max-w-[94%]">
+          <p className="font-pixel text-[11px] text-[#ffe8ee] whitespace-nowrap">
+            {jumpRopeHud.phase === 'countdown'
+              ? `🌲 Bosque Oscuro · Empieza en ${jumpRopeHud.countdown}...`
+              : `🌲 Nivel ${jumpRopeHud.level} · ⏱ ${jumpRopeHud.survivedSec}s vs ${jumpRopeHud.opponentName}`}
+          </p>
+          <button
+            type="button"
+            onClick={handleStopJumpRope}
+            aria-label="Terminar Salta la Cuerda"
+            className="w-5 h-5 bg-[#3a1828] hover:bg-[#5e233e] border border-[#ff4d6d] text-[#ffdce5] flex items-center justify-center"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
+
+      {/* Active Carrera de Bocas Scoreboard */}
+      {kartRaceHud.active && (
+        <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#6e0d1c]/95 border-2 border-[#ffd54f] shadow-[3px_3px_0_rgba(60,5,14,0.55)] flex items-center gap-2 max-w-[95%]">
+          <p className="font-pixel text-[10px] text-[#fff8e1] whitespace-nowrap">
+            {kartRaceHud.phase === 'countdown'
+              ? `🏎️ ¡Listos! ${kartRaceHud.countdown}...`
+              : `🏎️ Vuelta ${kartRaceHud.p1Lap}/${kartRaceHud.targetLaps} (🍎${kartRaceHud.p1Apples}) vs ${kartRaceHud.opponentName}: ${kartRaceHud.p2Lap}/${kartRaceHud.targetLaps}`}
+          </p>
+          <button
+            type="button"
+            onClick={handleStopKartRace}
+            aria-label="Terminar Carrera"
+            className="w-5 h-5 bg-[#8f1d2e] hover:bg-[#b8273d] border border-[#ffd54f] text-[#fff8e1] flex items-center justify-center"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
+
+      {/* Active Encontrar el Conejo Scoreboard */}
+      {findRabbitHud.active && (
+        <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#fff7ee]/95 border-2 border-[#d98a26] shadow-[3px_3px_0_rgba(160,95,15,0.4)] flex items-center gap-2 max-w-[94%]">
+          <p className="font-pixel text-[11px] text-[#6e4106] whitespace-nowrap">
+            🐰 {sessionConfig.p1Name}: {findRabbitHud.p1Score} vs {findRabbitHud.p2Score} :{findRabbitHud.opponentName} · Meta: {findRabbitHud.targetScore}
+          </p>
+          <button
+            type="button"
+            onClick={handleStopFindRabbit}
+            aria-label="Terminar Encontrar el Conejo"
+            className="w-5 h-5 bg-[#ffe7c7] hover:bg-[#ffd6a3] border border-[#d98a26] text-[#6e4106] flex items-center justify-center"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
+
       {/* Incoming Online Duel Invite */}
       {incomingDuelInvite && !duelHud.active && (
         <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-[330px] bg-[#fff9fc] border-2 border-[#d94884] shadow-[4px_4px_0_rgba(217,108,152,0.45)] p-3 space-y-2">
@@ -5085,6 +6941,126 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
+      {/* Incoming Online Salta la Cuerda Invite */}
+      {incomingRopeInvite && !jumpRopeHud.active && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-[340px] bg-[#161929] border-2 border-[#ff385c] shadow-[4px_4px_0_rgba(0,0,0,0.6)] p-3 space-y-2">
+          <p className="font-pixel text-xs text-[#ff8aa1] text-center">
+            🌲 ¡{incomingRopeInvite.fromName} te reta a Salta la Cuerda!
+          </p>
+          <p className="font-body text-[11px] text-[#dce2f5] text-center">
+            El perrito siniestro gira la cuerda en el bosque oscuro y acelera cada 5s. ¡Quien la toque pierde!
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendRopeResponse(
+                  incomingRopeInvite.fromId,
+                  true
+                );
+                setIncomingRopeInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+            >
+              Aceptar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendRopeResponse(
+                  incomingRopeInvite.fromId,
+                  false
+                );
+                setIncomingRopeInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#381d2b] hover:bg-[#4e273b] border-2 border-[#ff5274] font-pixel text-xs text-[#ffc9d4]"
+            >
+              Rechazar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Incoming Online Carrera de Bocas Invite */}
+      {incomingRaceInvite && !kartRaceHud.active && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-[340px] bg-[#fff5f6] border-2 border-[#c81f37] shadow-[4px_4px_0_rgba(140,18,35,0.45)] p-3 space-y-2">
+          <p className="font-pixel text-xs text-[#9e1429] text-center">
+            🏎️ ¡{incomingRaceInvite.fromName} te reta a Carrera de Bocas!
+          </p>
+          <p className="font-body text-[11px] text-[#5e2932] text-center">
+            Pista roja con curvas, Turbo y 3 manzanas para hacer girar al rival. ¡Primero en 3 vueltas gana!
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendRaceResponse(
+                  incomingRaceInvite.fromId,
+                  true
+                );
+                setIncomingRaceInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+            >
+              Aceptar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendRaceResponse(
+                  incomingRaceInvite.fromId,
+                  false
+                );
+                setIncomingRaceInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#ffe8f2] hover:bg-[#ffd6e8] border-2 border-[#e68cb0] font-pixel text-xs text-[#b84479]"
+            >
+              Rechazar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Incoming Online Encontrar el Conejo Invite */}
+      {incomingRabbitInvite && !findRabbitHud.active && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-[340px] bg-[#fffaf2] border-2 border-[#d98a26] shadow-[4px_4px_0_rgba(160,95,15,0.4)] p-3 space-y-2">
+          <p className="font-pixel text-xs text-[#7a4808] text-center">
+            🐰 ¡{incomingRabbitInvite.fromName} te reta a Encontrar el Conejo!
+          </p>
+          <p className="font-body text-[11px] text-[#6b4d27] text-center">
+            Busca el peluche escondido en libreros, sillas, pizarrones y lockers. ¡Primero en 3 gana!
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendRabbitResponse(
+                  incomingRabbitInvite.fromId,
+                  true
+                );
+                setIncomingRabbitInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+            >
+              Aceptar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendRabbitResponse(
+                  incomingRabbitInvite.fromId,
+                  false
+                );
+                setIncomingRabbitInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#ffe8f2] hover:bg-[#ffd6e8] border-2 border-[#e68cb0] font-pixel text-xs text-[#b84479]"
+            >
+              Rechazar
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Interaction Feedback Toast */}
       {toastMsg && (
         <div className="pointer-events-none absolute top-24 left-1/2 -translate-x-1/2 z-20 px-4 py-2 bg-[#fff9fc]/95 border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] max-w-[88%]">
@@ -5135,7 +7111,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               </div>
             )}
 
-            {nearbyDuelTarget && !duelHud.active && !manzanotasHud.active && (
+            {nearbyDuelTarget &&
+              !duelHud.active &&
+              !manzanotasHud.active &&
+              !jumpRopeHud.active &&
+              !kartRaceHud.active &&
+              !findRabbitHud.active && (
               <button
                 type="button"
                 onClick={() => {
@@ -5148,7 +7129,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               </button>
             )}
 
-            {(nearbyInteractive || isSitting) && (
+            {findRabbitHud.active && findRabbitHud.nearP1 && (
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  rabbitClaimQueueRef.current.push({ isP1: true });
+                }}
+                className="min-h-[48px] px-4 bg-[#ffd76a] hover:bg-[#ffca3d] border-2 border-white shadow-[3px_3px_0_rgba(180,110,10,0.45)] font-pixel text-xs text-[#573402] active:scale-95 transition-transform whitespace-nowrap"
+              >
+                🐰 ¡Atrapar Conejo!
+              </button>
+            )}
+
+            {(nearbyInteractive || isSitting) && !kartRaceHud.active && (
               <button
                 type="button"
                 onClick={() => {
@@ -5166,8 +7160,45 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               </button>
             )}
 
-            {/* Exclusive Lanzamiento de Manzanotas Skills Row (ONLY active during this game) */}
-            {manzanotasHud.active ? (
+            {/* Exclusive Kart Race Controls (ONLY active during Kart Race) */}
+            {kartRaceHud.active ? (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    raceAppleQueueRef.current.push({ isP1: true });
+                  }}
+                  disabled={kartRaceHud.p1Apples <= 0 || kartRaceHud.p1Spinning}
+                  className={`min-h-[52px] px-3.5 border-2 border-white shadow-[3px_3px_0_rgba(196,42,72,0.45)] font-pixel text-xs active:scale-95 transition-transform ${
+                    kartRaceHud.p1Apples <= 0
+                      ? 'bg-[#e8cfd4] text-[#8a6d73]'
+                      : 'bg-[#ff6685] hover:bg-[#ff476c] text-white'
+                  }`}
+                  title="Lanzar Manzana (Tecla F / R)"
+                >
+                  🍎 Manzana ({kartRaceHud.p1Apples})
+                </button>
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    raceTurboQueueRef.current.push({ isP1: true });
+                  }}
+                  disabled={kartRaceHud.p1TurboCd > 0 || kartRaceHud.p1Spinning}
+                  className={`min-h-[52px] min-w-[92px] px-4 border-2 border-white shadow-[3px_3px_0_rgba(25,105,175,0.45)] font-pixel text-sm active:scale-95 transition-transform ${
+                    kartRaceHud.p1TurboActive
+                      ? 'bg-[#ffe666] text-[#593d00]'
+                      : kartRaceHud.p1TurboCd > 0
+                        ? 'bg-[#cfe3f2] text-[#638099]'
+                        : 'bg-[#38c6ff] hover:bg-[#1ab8fa] text-[#05334d]'
+                  }`}
+                  title="Activar Turbo (Espacio / Shift)"
+                >
+                  ⚡ {kartRaceHud.p1TurboCd > 0 ? `${kartRaceHud.p1TurboCd}s` : 'Turbo'}
+                </button>
+              </div>
+            ) : manzanotasHud.active ? (
               <div className="flex flex-col items-end gap-1.5">
                 <div className="flex items-center gap-1.5">
                   <button
@@ -5301,7 +7332,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   </button>
                 </div>
               )}
-              {nearbyDuelTarget && !duelHud.active && !manzanotasHud.active && (
+              {nearbyDuelTarget &&
+                !duelHud.active &&
+                !manzanotasHud.active &&
+                !jumpRopeHud.active &&
+                !kartRaceHud.active &&
+                !findRabbitHud.active && (
                 <button
                   type="button"
                   onClick={() => {
@@ -5313,7 +7349,19 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   💬 Hablar / Juegos
                 </button>
               )}
-              {(nearbyInteractive || isSitting) && (
+              {findRabbitHud.active && findRabbitHud.nearP1 && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    rabbitClaimQueueRef.current.push({ isP1: true });
+                  }}
+                  className="min-h-[36px] px-2 bg-[#ffd76a] border-2 border-white font-pixel text-[10px] text-[#573402] whitespace-nowrap"
+                >
+                  🐰 ¡Atrapar Conejo!
+                </button>
+              )}
+              {(nearbyInteractive || isSitting) && !kartRaceHud.active && (
                 <button
                   type="button"
                   onClick={() => {
@@ -5328,7 +7376,32 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     : nearbyInteractive?.actionLabel}
                 </button>
               )}
-              {manzanotasHud.active ? (
+              {kartRaceHud.active ? (
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      raceAppleQueueRef.current.push({ isP1: true });
+                    }}
+                    disabled={kartRaceHud.p1Apples <= 0 || kartRaceHud.p1Spinning}
+                    className="min-h-[38px] px-2 bg-[#ff6685] border-2 border-white font-pixel text-[10px] text-white"
+                  >
+                    🍎 {kartRaceHud.p1Apples}
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      raceTurboQueueRef.current.push({ isP1: true });
+                    }}
+                    disabled={kartRaceHud.p1TurboCd > 0 || kartRaceHud.p1Spinning}
+                    className="min-h-[38px] px-2.5 bg-[#38c6ff] border-2 border-white font-pixel text-[10px] text-[#05334d]"
+                  >
+                    ⚡ {kartRaceHud.p1TurboCd > 0 ? `${kartRaceHud.p1TurboCd}s` : 'Turbo'}
+                  </button>
+                </div>
+              ) : manzanotasHud.active ? (
                 <div className="flex flex-col gap-1">
                   <div className="flex gap-1">
                     <button
@@ -5426,7 +7499,19 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   </button>
                 </div>
               )}
-              {(nearbyInteractiveP2 || isSittingP2) && (
+              {findRabbitHud.active && findRabbitHud.nearP2 && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    rabbitClaimQueueRef.current.push({ isP1: false });
+                  }}
+                  className="min-h-[36px] px-2 bg-[#ffd76a] border-2 border-white font-pixel text-[10px] text-[#573402] whitespace-nowrap"
+                >
+                  🐰 ¡Atrapar Conejo!
+                </button>
+              )}
+              {(nearbyInteractiveP2 || isSittingP2) && !kartRaceHud.active && (
                 <button
                   type="button"
                   onClick={() => {
@@ -5441,7 +7526,32 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     : nearbyInteractiveP2?.actionLabel}
                 </button>
               )}
-              {manzanotasHud.active ? (
+              {kartRaceHud.active ? (
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      raceAppleQueueRef.current.push({ isP1: false });
+                    }}
+                    disabled={kartRaceHud.p2Apples <= 0 || kartRaceHud.p2Spinning}
+                    className="min-h-[38px] px-2 bg-[#ff6685] border-2 border-white font-pixel text-[10px] text-white"
+                  >
+                    🍎 {kartRaceHud.p2Apples}
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      raceTurboQueueRef.current.push({ isP1: false });
+                    }}
+                    disabled={kartRaceHud.p2TurboCd > 0 || kartRaceHud.p2Spinning}
+                    className="min-h-[38px] px-2.5 bg-[#38c6ff] border-2 border-white font-pixel text-[10px] text-[#05334d]"
+                  >
+                    ⚡ {kartRaceHud.p2TurboCd > 0 ? `${kartRaceHud.p2TurboCd}s` : 'Turbo'}
+                  </button>
+                </div>
+              ) : manzanotasHud.active ? (
                 <div className="flex flex-col items-end gap-1">
                   <div className="flex gap-1">
                     <button
@@ -5953,6 +8063,36 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   Estela arcoíris + Slash + Salto Lateral. ¡Primero en 10 golpes gana!
                 </span>
               </button>
+              <button
+                type="button"
+                onClick={handleChallengeJumpRope}
+                className="w-full min-h-[48px] px-3 py-2 bg-[#1c2135] hover:bg-[#272f4a] border-2 border-[#ff385c] font-pixel text-xs text-[#ffdce5] leading-snug"
+              >
+                🌲 Salta la Cuerda · Bosque Oscuro
+                <span className="block font-body text-[10px] font-semibold text-[#d2d9f2] mt-0.5">
+                  Perrito siniestro acelera cada 5s. ¡Quien toque la cuerda pierde!
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleChallengeKartRace}
+                className="w-full min-h-[48px] px-3 py-2 bg-[#ffe3e7] hover:bg-[#ffc9d1] border-2 border-[#c81f37] font-pixel text-xs text-[#8a1123] leading-snug"
+              >
+                🏎️ Carrera Bocas · Pista Roja (3 vueltas)
+                <span className="block font-body text-[10px] font-semibold text-[#912838] mt-0.5">
+                  Karts boca con Turbo y 3 manzanas para girar al rival.
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleChallengeFindRabbit}
+                className="w-full min-h-[48px] px-3 py-2 bg-[#fff0d4] hover:bg-[#ffe1ab] border-2 border-[#d98a26] font-pixel text-xs text-[#6e4106] leading-snug"
+              >
+                🐰 Encontrar el Conejo (3 pts)
+                <span className="block font-body text-[10px] font-semibold text-[#855210] mt-0.5">
+                  Busca el peluche en lockers, libreros, sillas y pizarrones.
+                </span>
+              </button>
             </div>
           </div>
         </div>
@@ -6004,6 +8144,162 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               <button
                 type="button"
                 onClick={() => setManzanotasWinner(null)}
+                className="flex-1 min-h-[40px] bg-[#ffe8f2] hover:bg-[#ffd6e8] border-2 border-[#e68cb0] font-pixel text-xs text-[#b84479]"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Salta la Cuerda Winner Modal */}
+      {jumpRopeWinner && (
+        <div
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#090d1a]/80 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Resultado de Salta la Cuerda"
+        >
+          <div className="w-full max-w-[330px] bg-[#161929] border-[3px] border-[#ff385c] shadow-[6px_6px_0_rgba(0,0,0,0.55)] p-4 space-y-3 text-center">
+            <h3 className="font-pixel text-sm text-[#ff8aa1]">
+              🌲 ¡{jumpRopeWinner.winnerName} ganó!
+            </h3>
+            <p className="font-body text-xs text-[#dce2f5]">
+              Supervivencia: <strong>{jumpRopeWinner.survivedSec}s</strong> · Nivel {jumpRopeWinner.level}
+            </p>
+            {jumpRopeWinner.iWon && (
+              <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
+                +25 monedas corazón de premio
+              </p>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playClick(sfxEnabled, volume);
+                  if (jumpRopeWinner.isLocal) {
+                    ropeStartQueueRef.current = {
+                      opponentName: jumpRopeWinner.opponentName,
+                    };
+                  } else if (jumpRopeWinner.opponentId) {
+                    onlineClientRef.current?.sendRopeInvite(jumpRopeWinner.opponentId);
+                    showToast(`🌲 Revancha enviada a ${jumpRopeWinner.opponentName}`);
+                  }
+                  setJumpRopeWinner(null);
+                }}
+                className="flex-1 min-h-[40px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+              >
+                Revancha
+              </button>
+              <button
+                type="button"
+                onClick={() => setJumpRopeWinner(null)}
+                className="flex-1 min-h-[40px] bg-[#381d2b] hover:bg-[#4e273b] border-2 border-[#ff5274] font-pixel text-xs text-[#ffc9d4]"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Carrera de Bocas Winner Modal */}
+      {kartRaceWinner && (
+        <div
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Resultado de Carrera de Bocas"
+        >
+          <div className="w-full max-w-[330px] bg-[#fff5f6] border-[3px] border-[#c81f37] shadow-[6px_6px_0_rgba(140,18,35,0.45)] p-4 space-y-3 text-center">
+            <h3 className="font-pixel text-sm text-[#9e1429]">
+              🏎️ ¡{kartRaceWinner.winnerName} ganó la carrera!
+            </h3>
+            <p className="font-pixel text-xs text-[#5e2932]">
+              {sessionConfig.p1Name}: {kartRaceWinner.p1Lap}/3 vueltas vs {kartRaceWinner.opponentName}: {kartRaceWinner.p2Lap}/3
+            </p>
+            {kartRaceWinner.iWon && (
+              <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
+                +25 monedas corazón de premio
+              </p>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playClick(sfxEnabled, volume);
+                  if (kartRaceWinner.isLocal) {
+                    raceStartQueueRef.current = {
+                      opponentName: kartRaceWinner.opponentName,
+                      isLocal: true,
+                      challengerSlot: true,
+                    };
+                  } else if (kartRaceWinner.opponentId) {
+                    onlineClientRef.current?.sendRaceInvite(kartRaceWinner.opponentId);
+                    showToast(`🏎️ Revancha enviada a ${kartRaceWinner.opponentName}`);
+                  }
+                  setKartRaceWinner(null);
+                }}
+                className="flex-1 min-h-[40px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+              >
+                Revancha
+              </button>
+              <button
+                type="button"
+                onClick={() => setKartRaceWinner(null)}
+                className="flex-1 min-h-[40px] bg-[#ffe8f2] hover:bg-[#ffd6e8] border-2 border-[#e68cb0] font-pixel text-xs text-[#b84479]"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Encontrar el Conejo Winner Modal */}
+      {findRabbitWinner && (
+        <div
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Resultado de Encontrar el Conejo"
+        >
+          <div className="w-full max-w-[330px] bg-[#fffaf2] border-[3px] border-[#d98a26] shadow-[6px_6px_0_rgba(160,95,15,0.4)] p-4 space-y-3 text-center">
+            <h3 className="font-pixel text-sm text-[#7a4808]">
+              🐰 ¡{findRabbitWinner.winnerName} ganó!
+            </h3>
+            <p className="font-pixel text-base text-[#2d1a38]">
+              {sessionConfig.p1Name} {findRabbitWinner.p1Score} - {findRabbitWinner.p2Score} {findRabbitWinner.opponentName}
+            </p>
+            {findRabbitWinner.iWon && (
+              <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
+                +25 monedas corazón de premio
+              </p>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playClick(sfxEnabled, volume);
+                  if (findRabbitWinner.isLocal) {
+                    rabbitStartQueueRef.current = {
+                      opponentName: findRabbitWinner.opponentName,
+                      isLocal: true,
+                    };
+                  } else if (findRabbitWinner.opponentId) {
+                    onlineClientRef.current?.sendRabbitInvite(findRabbitWinner.opponentId);
+                    showToast(`🐰 Revancha enviada a ${findRabbitWinner.opponentName}`);
+                  }
+                  setFindRabbitWinner(null);
+                }}
+                className="flex-1 min-h-[40px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+              >
+                Revancha
+              </button>
+              <button
+                type="button"
+                onClick={() => setFindRabbitWinner(null)}
                 className="flex-1 min-h-[40px] bg-[#ffe8f2] hover:bg-[#ffd6e8] border-2 border-[#e68cb0] font-pixel text-xs text-[#b84479]"
               >
                 Cerrar

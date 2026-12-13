@@ -1,7 +1,14 @@
 import type { CharacterId } from '../three/buildBlackDogModel';
 
 export type MultiplayerMode = 'solo' | 'local' | 'online';
-export type MultiplayerGameId = 'free' | 'window_duel' | 'manzanotas' | 'floor_lava';
+export type MultiplayerGameId =
+  | 'free'
+  | 'window_duel'
+  | 'manzanotas'
+  | 'floor_lava'
+  | 'jump_rope'
+  | 'kart_race'
+  | 'find_rabbit';
 
 export interface GameSessionConfig {
   mode: MultiplayerMode;
@@ -174,6 +181,98 @@ export interface OnlineClientCallbacks {
     round: number;
   }) => void;
   onLavaEnded?: (payload: { byName: string }) => void;
+  onRopeInvite?: (payload: { fromId: string; fromName: string }) => void;
+  onRopeStart?: (payload: {
+    challengerId: string;
+    challengerName: string;
+    opponentId: string;
+    opponentName: string;
+    countdownSec: number;
+  }) => void;
+  onRopeDeclined?: (payload: { fromId: string; fromName: string }) => void;
+  onRopeGo?: (payload: { level: number; radPerSec: number }) => void;
+  onRopeSpeed?: (payload: { level: number; radPerSec: number }) => void;
+  onRopeWin?: (payload: {
+    loserId: string;
+    loserName: string;
+    winnerId: string;
+    winnerName: string;
+    level: number;
+    survivedSec: number;
+  }) => void;
+  onRopeEnded?: (payload: { byName: string }) => void;
+  onRaceInvite?: (payload: { fromId: string; fromName: string }) => void;
+  onRaceStart?: (payload: {
+    challengerId: string;
+    challengerName: string;
+    opponentId: string;
+    opponentName: string;
+    countdownSec: number;
+    targetLaps: number;
+  }) => void;
+  onRaceDeclined?: (payload: { fromId: string; fromName: string }) => void;
+  onRaceGo?: () => void;
+  onRaceKart?: (payload: {
+    fromId: string;
+    x: number;
+    z: number;
+    yaw: number;
+    speed: number;
+    turboTimer: number;
+    spinTimer: number;
+    lap: number;
+    applesLeft: number;
+  }) => void;
+  onRaceApple?: (payload: {
+    fromId: string;
+    fromName: string;
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+  }) => void;
+  onRaceAppleHit?: (payload: {
+    attackerId: string;
+    attackerName: string;
+    victimId: string;
+  }) => void;
+  onRaceLap?: (payload: {
+    playerId: string;
+    playerName: string;
+    lap: number;
+    laps: Record<string, number>;
+  }) => void;
+  onRaceWin?: (payload: {
+    winnerId: string;
+    winnerName: string;
+    laps: Record<string, number>;
+  }) => void;
+  onRaceEnded?: (payload: { byName: string }) => void;
+  onRabbitInvite?: (payload: { fromId: string; fromName: string }) => void;
+  onRabbitStart?: (payload: {
+    challengerId: string;
+    challengerName: string;
+    opponentId: string;
+    opponentName: string;
+    targetScore: number;
+    scores: Record<string, number>;
+    spotIndex: number;
+  }) => void;
+  onRabbitDeclined?: (payload: { fromId: string; fromName: string }) => void;
+  onRabbitPoint?: (payload: {
+    finderId: string;
+    finderName: string;
+    scores: Record<string, number>;
+    nextSpotIndex: number;
+  }) => void;
+  onRabbitWin?: (payload: {
+    winnerId: string;
+    winnerName: string;
+    scores: Record<string, number>;
+  }) => void;
+  onRabbitEnded?: (payload: { byName: string }) => void;
 }
 
 export class OnlineRoomClient {
@@ -409,6 +508,151 @@ export class OnlineRoomClient {
           this.callbacks.onLavaEnded?.({
             byName: String(msg.byName || 'Jugador'),
           });
+        } else if (type === 'rope:invite' && msg.fromId) {
+          this.callbacks.onRopeInvite?.({
+            fromId: String(msg.fromId),
+            fromName: String(msg.fromName || 'Jugador'),
+          });
+        } else if (type === 'rope:start') {
+          this.callbacks.onRopeStart?.({
+            challengerId: String(msg.challengerId || ''),
+            challengerName: String(msg.challengerName || 'Jugador'),
+            opponentId: String(msg.opponentId || ''),
+            opponentName: String(msg.opponentName || 'Jugador'),
+            countdownSec: Number(msg.countdownSec || 3),
+          });
+        } else if (type === 'rope:declined' && msg.fromId) {
+          this.callbacks.onRopeDeclined?.({
+            fromId: String(msg.fromId),
+            fromName: String(msg.fromName || 'Jugador'),
+          });
+        } else if (type === 'rope:go') {
+          this.callbacks.onRopeGo?.({
+            level: Number(msg.level || 1),
+            radPerSec: Number(msg.radPerSec || 3.1),
+          });
+        } else if (type === 'rope:speed') {
+          this.callbacks.onRopeSpeed?.({
+            level: Number(msg.level || 1),
+            radPerSec: Number(msg.radPerSec || 3.75),
+          });
+        } else if (type === 'rope:win') {
+          this.callbacks.onRopeWin?.({
+            loserId: String(msg.loserId || ''),
+            loserName: String(msg.loserName || 'Jugador'),
+            winnerId: String(msg.winnerId || ''),
+            winnerName: String(msg.winnerName || 'Jugador'),
+            level: Number(msg.level || 1),
+            survivedSec: Number(msg.survivedSec || 0),
+          });
+        } else if (type === 'rope:ended') {
+          this.callbacks.onRopeEnded?.({
+            byName: String(msg.byName || 'Jugador'),
+          });
+        } else if (type === 'race:invite' && msg.fromId) {
+          this.callbacks.onRaceInvite?.({
+            fromId: String(msg.fromId),
+            fromName: String(msg.fromName || 'Jugador'),
+          });
+        } else if (type === 'race:start') {
+          this.callbacks.onRaceStart?.({
+            challengerId: String(msg.challengerId || ''),
+            challengerName: String(msg.challengerName || 'Jugador'),
+            opponentId: String(msg.opponentId || ''),
+            opponentName: String(msg.opponentName || 'Jugador'),
+            countdownSec: Number(msg.countdownSec || 3),
+            targetLaps: Number(msg.targetLaps || 3),
+          });
+        } else if (type === 'race:declined' && msg.fromId) {
+          this.callbacks.onRaceDeclined?.({
+            fromId: String(msg.fromId),
+            fromName: String(msg.fromName || 'Jugador'),
+          });
+        } else if (type === 'race:go') {
+          this.callbacks.onRaceGo?.();
+        } else if (type === 'race:kart' && msg.fromId) {
+          this.callbacks.onRaceKart?.({
+            fromId: String(msg.fromId),
+            x: Number(msg.x || 0),
+            z: Number(msg.z || 0),
+            yaw: Number(msg.yaw || 0),
+            speed: Number(msg.speed || 0),
+            turboTimer: Number(msg.turboTimer || 0),
+            spinTimer: Number(msg.spinTimer || 0),
+            lap: Number(msg.lap || 1),
+            applesLeft: Number(msg.applesLeft ?? 3),
+          });
+        } else if (type === 'race:apple' && msg.fromId) {
+          this.callbacks.onRaceApple?.({
+            fromId: String(msg.fromId),
+            fromName: String(msg.fromName || 'Jugador'),
+            x: Number(msg.x || 0),
+            y: Number(msg.y || 1),
+            z: Number(msg.z || 0),
+            vx: Number(msg.vx || 0),
+            vy: Number(msg.vy || 4),
+            vz: Number(msg.vz || 0),
+          });
+        } else if (type === 'race:apple_hit') {
+          this.callbacks.onRaceAppleHit?.({
+            attackerId: String(msg.attackerId || ''),
+            attackerName: String(msg.attackerName || 'Jugador'),
+            victimId: String(msg.victimId || ''),
+          });
+        } else if (type === 'race:lap') {
+          this.callbacks.onRaceLap?.({
+            playerId: String(msg.playerId || ''),
+            playerName: String(msg.playerName || 'Jugador'),
+            lap: Number(msg.lap || 1),
+            laps: (msg.laps as Record<string, number>) || {},
+          });
+        } else if (type === 'race:win') {
+          this.callbacks.onRaceWin?.({
+            winnerId: String(msg.winnerId || ''),
+            winnerName: String(msg.winnerName || 'Jugador'),
+            laps: (msg.laps as Record<string, number>) || {},
+          });
+        } else if (type === 'race:ended') {
+          this.callbacks.onRaceEnded?.({
+            byName: String(msg.byName || 'Jugador'),
+          });
+        } else if (type === 'rabbit:invite' && msg.fromId) {
+          this.callbacks.onRabbitInvite?.({
+            fromId: String(msg.fromId),
+            fromName: String(msg.fromName || 'Jugador'),
+          });
+        } else if (type === 'rabbit:start') {
+          this.callbacks.onRabbitStart?.({
+            challengerId: String(msg.challengerId || ''),
+            challengerName: String(msg.challengerName || 'Jugador'),
+            opponentId: String(msg.opponentId || ''),
+            opponentName: String(msg.opponentName || 'Jugador'),
+            targetScore: Number(msg.targetScore || 3),
+            scores: (msg.scores as Record<string, number>) || {},
+            spotIndex: Number(msg.spotIndex || 0),
+          });
+        } else if (type === 'rabbit:declined' && msg.fromId) {
+          this.callbacks.onRabbitDeclined?.({
+            fromId: String(msg.fromId),
+            fromName: String(msg.fromName || 'Jugador'),
+          });
+        } else if (type === 'rabbit:point') {
+          this.callbacks.onRabbitPoint?.({
+            finderId: String(msg.finderId || ''),
+            finderName: String(msg.finderName || 'Jugador'),
+            scores: (msg.scores as Record<string, number>) || {},
+            nextSpotIndex: Number(msg.nextSpotIndex || 0),
+          });
+        } else if (type === 'rabbit:win') {
+          this.callbacks.onRabbitWin?.({
+            winnerId: String(msg.winnerId || ''),
+            winnerName: String(msg.winnerName || 'Jugador'),
+            scores: (msg.scores as Record<string, number>) || {},
+          });
+        } else if (type === 'rabbit:ended') {
+          this.callbacks.onRabbitEnded?.({
+            byName: String(msg.byName || 'Jugador'),
+          });
         }
       };
 
@@ -522,6 +766,82 @@ export class OnlineRoomClient {
 
   public sendLavaStop() {
     this.send({ type: 'lava:stop' });
+  }
+
+  public sendRopeInvite(targetId: string) {
+    this.send({ type: 'rope:invite', targetId });
+  }
+
+  public sendRopeResponse(targetId: string, accepted: boolean) {
+    this.send({ type: 'rope:response', targetId, accepted });
+  }
+
+  public sendRopeHit() {
+    this.send({ type: 'rope:hit' });
+  }
+
+  public sendRopeStop() {
+    this.send({ type: 'rope:stop' });
+  }
+
+  public sendRaceInvite(targetId: string) {
+    this.send({ type: 'race:invite', targetId });
+  }
+
+  public sendRaceResponse(targetId: string, accepted: boolean) {
+    this.send({ type: 'race:response', targetId, accepted });
+  }
+
+  public sendRaceKart(payload: {
+    x: number;
+    z: number;
+    yaw: number;
+    speed: number;
+    turboTimer: number;
+    spinTimer: number;
+    lap: number;
+    applesLeft: number;
+  }) {
+    this.send({ type: 'race:kart', ...payload });
+  }
+
+  public sendRaceApple(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number
+  ) {
+    this.send({ type: 'race:apple', x, y, z, vx, vy, vz });
+  }
+
+  public sendRaceAppleHit(victimId: string) {
+    this.send({ type: 'race:apple_hit', victimId });
+  }
+
+  public sendRaceLap(lap: number) {
+    this.send({ type: 'race:lap', lap });
+  }
+
+  public sendRaceStop() {
+    this.send({ type: 'race:stop' });
+  }
+
+  public sendRabbitInvite(targetId: string) {
+    this.send({ type: 'rabbit:invite', targetId });
+  }
+
+  public sendRabbitResponse(targetId: string, accepted: boolean) {
+    this.send({ type: 'rabbit:response', targetId, accepted });
+  }
+
+  public sendRabbitClaim(spotIndex: number) {
+    this.send({ type: 'rabbit:claim', spotIndex });
+  }
+
+  public sendRabbitStop() {
+    this.send({ type: 'rabbit:stop' });
   }
 
   public close() {
