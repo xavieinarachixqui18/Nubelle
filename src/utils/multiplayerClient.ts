@@ -49,13 +49,10 @@ export interface RemotePlayerState {
 
 export type OnlineStatus = 'connecting' | 'connected' | 'disconnected' | 'error';
 
-export const FALLBACK_REMOTE_WS_URL =
-  'wss://ais-pre-zhcgu4wcrchm27kpear43c-583892127829.us-west1.run.app/ws';
-
 export function getDefaultWsUrl(): string {
-  if (typeof window === 'undefined') return FALLBACK_REMOTE_WS_URL;
+  if (typeof window === 'undefined') return '';
   const { protocol, host } = window.location;
-  if (!host) return FALLBACK_REMOTE_WS_URL;
+  if (!host) return '';
   const wsProto = protocol === 'https:' ? 'wss:' : 'ws:';
   return `${wsProto}//${host}/ws`;
 }
