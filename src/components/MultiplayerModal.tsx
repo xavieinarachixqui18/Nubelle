@@ -365,6 +365,11 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                     title: '🍎 Lanzamiento de Manzanotas (10 pts)',
                     desc: 'Estela arcoíris al lanzar + Slash y Salto Lateral exclusivos. ¡Primero a 10 impactos!',
                   },
+                  {
+                    id: 'floor_lava' as MultiplayerGameId,
+                    title: '🌋 El Piso es Lava (Cancha)',
+                    desc: 'Teletransporte a la cancha de fútbol, conteo de 3, cuadros de colores y ruleta. ¡El primero quemado pierde!',
+                  },
                 ].map((g) => (
                   <button
                     key={g.id}

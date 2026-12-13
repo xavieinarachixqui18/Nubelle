@@ -550,6 +550,76 @@ class RetroAudioEngine {
     osc.stop(now + 0.14);
   }
 
+  playCountdownBeep(finalGo = false, enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    if (finalGo) {
+      this.playTone(784, 0.14, 'triangle', 0.12 * volume, 0);
+      this.playTone(1046.5, 0.22, 'sine', 0.13 * volume, 0.08);
+    } else {
+      this.playTone(523.25, 0.14, 'triangle', 0.1 * volume, 0);
+    }
+  }
+
+  playRouletteTick(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    this.playTone(980, 0.04, 'square', 0.045 * volume, 0);
+  }
+
+  playRouletteLand(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    this.playTone(659.25, 0.09, 'triangle', 0.1 * volume, 0);
+    this.playTone(880, 0.11, 'triangle', 0.11 * volume, 0.07);
+    this.playTone(1174.66, 0.18, 'sine', 0.11 * volume, 0.14);
+  }
+
+  playLavaErupt(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = 0.36;
+    const bufSize = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 0.75);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(520, now);
+    lp.frequency.exponentialRampToValueAtTime(140, now + dur);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.18 * volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(lp);
+    lp.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+    this.playTone(145, 0.28, 'sawtooth', 0.09 * volume, 0);
+  }
+
+  playLavaBurn(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(88, now + 0.35);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14 * volume, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.37);
+    this.playTone(220, 0.25, 'square', 0.07 * volume, 0.05);
+  }
+
   private playSleighShake(volume: number) {
     const ctx = this.ensureContext();
     if (!ctx) return;

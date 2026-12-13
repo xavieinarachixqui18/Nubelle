@@ -8,6 +8,7 @@ import {
 import { buildParkZone } from './buildParkZone';
 import { buildRainbowCloudCity } from './buildRainbowCity';
 import { buildSchoolNPCs, PrefectSnapshot } from './buildSchoolNPCs';
+import { buildSoccerField } from './buildSoccerField';
 import {
   AABB,
   CAMPUS_BOUNDS,
@@ -2220,6 +2221,20 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     maxAnisotropy,
   });
 
+  // =========================================================================
+  // 8. SOCCER FIELD & FLOOR IS LAVA ARENA (Cancha de Fútbol Arcoíris)
+  // =========================================================================
+  const soccerField = buildSoccerField({
+    group,
+    colliders,
+    trackGeo,
+    trackMat,
+    trackTex,
+    addDarkEdges,
+    woodMat,
+    maxAnisotropy,
+  });
+
   const repairAllBreakables = () => {
     for (let i = 0; i < breakables.length; i++) {
       const b = breakables[i];
@@ -2259,6 +2274,8 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     clearPowerUpQuest: collectiblesAndShop.clearQuest,
     getPowerUpQuestInfo: collectiblesAndShop.getQuestInfo,
     repairAllBreakables,
+    setSoccerArenaMode: soccerField.setMode,
+    isSoccerLavaAt: soccerField.isLavaAt,
     getPrefects: npcSystem.getPrefects,
     updateNPCs: npcSystem.update,
     updateDynamicProps: (
@@ -2279,6 +2296,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       }
       parkSystem.update(dt, elapsed, activeSeesawId, seesawBoostPhase);
       collectiblesAndShop.update(dt, elapsed);
+      soccerField.update(elapsed);
     },
     dispose: () => {
       geometries.forEach((g) => g.dispose());

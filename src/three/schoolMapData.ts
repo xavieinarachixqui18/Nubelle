@@ -239,3 +239,47 @@ export const CAMPUS_STREETS = [
   { label: 'Diamante', x: 0, z: 93.0, rot: 0 },
   { label: 'Jardín El Sol', x: 116.0, z: 60.0, rot: 0 },
 ];
+
+export const SOCCER_FIELD = {
+  id: 'cancha-arcoiris',
+  name: 'Cancha de Fútbol Arcoíris',
+  cx: 206,
+  cz: 0,
+  width: 32,
+  depth: 24,
+  cols: 8,
+  rows: 6,
+  tileSize: 4,
+};
+
+export interface LavaColorSpec {
+  id: number;
+  name: string;
+  hex: string;
+  num: number;
+}
+
+export const LAVA_COLORS: LavaColorSpec[] = [
+  { id: 0, name: 'Rojo', hex: '#ff4769', num: 0xff4769 },
+  { id: 1, name: 'Naranja', hex: '#ff9636', num: 0xff9636 },
+  { id: 2, name: 'Amarillo', hex: '#ffe142', num: 0xffe142 },
+  { id: 3, name: 'Verde', hex: '#44d97b', num: 0x44d97b },
+  { id: 4, name: 'Azul', hex: '#38b6ff', num: 0x38b6ff },
+  { id: 5, name: 'Morado', hex: '#b06bff', num: 0xb06bff },
+];
+
+export function generateBalancedLavaBoard(): number[] {
+  const total = SOCCER_FIELD.cols * SOCCER_FIELD.rows;
+  const board: number[] = [];
+  for (let i = 0; i < total; i++) {
+    board.push(i % LAVA_COLORS.length);
+  }
+  for (let i = board.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = board[i];
+    board[i] = board[j];
+    board[j] = tmp;
+  }
+  return board;
+}
+

@@ -34,6 +34,17 @@ interface ManzanotasMatchState {
   names: Record<string, string>;
 }
 
+interface LavaMatchState {
+  active: boolean;
+  round: number;
+  phase: 'countdown' | 'seek' | 'lava';
+  boardColors: number[];
+  targetColor: number;
+  participants: string[];
+  names: Record<string, string>;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
 interface RoomState {
   code: string;
   createdAt: number;
@@ -42,6 +53,7 @@ interface RoomState {
   broken: Record<string, boolean>;
   chalkboards: Record<string, number>;
   manzanotas: ManzanotasMatchState | null;
+  lavaMatch: LavaMatchState | null;
 }
 
 const rooms = new Map<string, RoomState>();
@@ -75,6 +87,29 @@ function generateRoomCode(): string {
   return rooms.has(code) ? generateRoomCode() : code;
 }
 
+function createBalancedLavaBoard(): number[] {
+  const total = 48;
+  const board: number[] = [];
+  for (let i = 0; i < total; i++) {
+    board.push(i % 6);
+  }
+  for (let i = board.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = board[i];
+    board[i] = board[j];
+    board[j] = tmp;
+  }
+  return board;
+}
+
+function stopLavaMatch(room: RoomState) {
+  if (room.lavaMatch?.timer) {
+    clearTimeout(room.lavaMatch.timer);
+    room.lavaMatch.timer = null;
+  }
+  room.lavaMatch = null;
+}
+
 function getOrCreateRoom(code: string): RoomState {
   let room = rooms.get(code);
   if (!room) {
@@ -86,6 +121,7 @@ function getOrCreateRoom(code: string): RoomState {
       broken: {},
       chalkboards: {},
       manzanotas: null,
+      lavaMatch: null,
     };
     rooms.set(code, room);
   }
@@ -100,6 +136,49 @@ function broadcastRoom(room: RoomState, payload: unknown, exceptId?: string) {
       entry.ws.send(msg);
     }
   });
+}
+
+function startNextLavaRound(room: RoomState) {
+  const match = room.lavaMatch;
+  if (!match || !match.active) return;
+  match.round += 1;
+  match.phase = 'seek';
+  match.boardColors = createBalancedLavaBoard();
+  match.targetColor = Math.floor(Math.random() * 6);
+  const durationMs = Math.max(3800, 6800 - (match.round - 1) * 450);
+
+  broadcastRoom(room, {
+    type: 'lava:phase',
+    phase: 'seek',
+    round: match.round,
+    boardColors: match.boardColors,
+    targetColor: match.targetColor,
+    durationMs,
+  });
+
+  match.timer = setTimeout(() => {
+    triggerLavaPhase(room);
+  }, durationMs);
+}
+
+function triggerLavaPhase(room: RoomState) {
+  const match = room.lavaMatch;
+  if (!match || !match.active) return;
+  match.phase = 'lava';
+  const durationMs = 3200;
+
+  broadcastRoom(room, {
+    type: 'lava:phase',
+    phase: 'lava',
+    round: match.round,
+    boardColors: match.boardColors,
+    targetColor: match.targetColor,
+    durationMs,
+  });
+
+  match.timer = setTimeout(() => {
+    startNextLavaRound(room);
+  }, durationMs);
 }
 
 async function startServer() {
@@ -133,11 +212,20 @@ async function startServer() {
       if (!currentRoom) return;
       const room = currentRoom;
       currentRoom = null;
+      const leavingEntry = room.players.get(clientId);
       if (room.players.has(clientId)) {
         room.players.delete(clientId);
         broadcastRoom(room, { type: 'player:left', id: clientId });
       }
+      if (room.lavaMatch?.active && room.lavaMatch.participants.includes(clientId)) {
+        stopLavaMatch(room);
+        broadcastRoom(room, {
+          type: 'lava:ended',
+          byName: leavingEntry?.state.name || 'Rival',
+        });
+      }
       if (room.players.size === 0) {
+        stopLavaMatch(room);
         rooms.delete(room.code);
       }
     };
@@ -463,6 +551,89 @@ async function startServer() {
           currentRoom.manzanotas.active = false;
           broadcastRoom(currentRoom, {
             type: 'manzanotas:ended',
+            byName: entry.state.name,
+          });
+        }
+      } else if (type === 'lava:invite') {
+        const targetId = String(msg.targetId || '').slice(0, 80);
+        const targetEntry = currentRoom.players.get(targetId);
+        if (targetEntry && targetEntry.ws.readyState === WebSocket.OPEN) {
+          targetEntry.ws.send(
+            JSON.stringify({
+              type: 'lava:invite',
+              fromId: clientId,
+              fromName: entry.state.name,
+            })
+          );
+        }
+      } else if (type === 'lava:response') {
+        const targetId = String(msg.targetId || '').slice(0, 80);
+        const accepted = Boolean(msg.accepted);
+        const targetEntry = currentRoom.players.get(targetId);
+        if (accepted && targetEntry) {
+          stopLavaMatch(currentRoom);
+          currentRoom.lavaMatch = {
+            active: true,
+            round: 0,
+            phase: 'countdown',
+            boardColors: [],
+            targetColor: -1,
+            participants: [targetId, clientId],
+            names: {
+              [targetId]: targetEntry.state.name,
+              [clientId]: entry.state.name,
+            },
+            timer: null,
+          };
+          const startPayload = {
+            type: 'lava:start',
+            challengerId: targetId,
+            challengerName: targetEntry.state.name,
+            opponentId: clientId,
+            opponentName: entry.state.name,
+            countdownSec: 3,
+          };
+          if (targetEntry.ws.readyState === WebSocket.OPEN) {
+            targetEntry.ws.send(JSON.stringify(startPayload));
+          }
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify(startPayload));
+          }
+          const roomRef = currentRoom;
+          roomRef.lavaMatch.timer = setTimeout(() => {
+            startNextLavaRound(roomRef);
+          }, 3000);
+        } else if (targetEntry && targetEntry.ws.readyState === WebSocket.OPEN) {
+          targetEntry.ws.send(
+            JSON.stringify({
+              type: 'lava:declined',
+              fromId: clientId,
+              fromName: entry.state.name,
+            })
+          );
+        }
+      } else if (type === 'lava:burned') {
+        const match = currentRoom.lavaMatch;
+        if (!match || !match.active || match.phase !== 'lava') return;
+        const winnerId =
+          match.participants.find((pid) => pid !== clientId) || clientId;
+        const winnerName = match.names[winnerId] || 'Rival';
+        const loserName = entry.state.name;
+        const round = match.round;
+        stopLavaMatch(currentRoom);
+        broadcastRoom(currentRoom, {
+          type: 'lava:win',
+          loserId: clientId,
+          loserName,
+          winnerId,
+          winnerName,
+          round,
+        });
+      } else if (type === 'lava:stop') {
+        if (currentRoom.lavaMatch?.active) {
+          stopLavaMatch(currentRoom);
+          broadcastRoom(currentRoom, {
+            type: 'lava:ended',
             byName: entry.state.name,
           });
         }

@@ -1,7 +1,7 @@
 import type { CharacterId } from '../three/buildBlackDogModel';
 
 export type MultiplayerMode = 'solo' | 'local' | 'online';
-export type MultiplayerGameId = 'free' | 'window_duel' | 'manzanotas';
+export type MultiplayerGameId = 'free' | 'window_duel' | 'manzanotas' | 'floor_lava';
 
 export interface GameSessionConfig {
   mode: MultiplayerMode;
@@ -150,6 +150,30 @@ export interface OnlineClientCallbacks {
     yaw: number;
   }) => void;
   onManzanotasEnded?: (payload: { byName: string }) => void;
+  onLavaInvite?: (payload: { fromId: string; fromName: string }) => void;
+  onLavaStart?: (payload: {
+    challengerId: string;
+    challengerName: string;
+    opponentId: string;
+    opponentName: string;
+    countdownSec: number;
+  }) => void;
+  onLavaDeclined?: (payload: { fromId: string; fromName: string }) => void;
+  onLavaPhase?: (payload: {
+    phase: 'seek' | 'lava';
+    round: number;
+    boardColors: number[];
+    targetColor: number;
+    durationMs: number;
+  }) => void;
+  onLavaWin?: (payload: {
+    loserId: string;
+    loserName: string;
+    winnerId: string;
+    winnerName: string;
+    round: number;
+  }) => void;
+  onLavaEnded?: (payload: { byName: string }) => void;
 }
 
 export class OnlineRoomClient {
@@ -345,6 +369,46 @@ export class OnlineRoomClient {
           this.callbacks.onManzanotasEnded?.({
             byName: String(msg.byName || 'Jugador'),
           });
+        } else if (type === 'lava:invite' && msg.fromId) {
+          this.callbacks.onLavaInvite?.({
+            fromId: String(msg.fromId),
+            fromName: String(msg.fromName || 'Jugador'),
+          });
+        } else if (type === 'lava:start') {
+          this.callbacks.onLavaStart?.({
+            challengerId: String(msg.challengerId || ''),
+            challengerName: String(msg.challengerName || 'Jugador'),
+            opponentId: String(msg.opponentId || ''),
+            opponentName: String(msg.opponentName || 'Jugador'),
+            countdownSec: Number(msg.countdownSec || 3),
+          });
+        } else if (type === 'lava:declined' && msg.fromId) {
+          this.callbacks.onLavaDeclined?.({
+            fromId: String(msg.fromId),
+            fromName: String(msg.fromName || 'Jugador'),
+          });
+        } else if (type === 'lava:phase') {
+          this.callbacks.onLavaPhase?.({
+            phase: msg.phase === 'lava' ? 'lava' : 'seek',
+            round: Number(msg.round || 1),
+            boardColors: Array.isArray(msg.boardColors)
+              ? msg.boardColors.map((n) => Number(n))
+              : [],
+            targetColor: Number(msg.targetColor ?? 0),
+            durationMs: Number(msg.durationMs || 5000),
+          });
+        } else if (type === 'lava:win') {
+          this.callbacks.onLavaWin?.({
+            loserId: String(msg.loserId || ''),
+            loserName: String(msg.loserName || 'Jugador'),
+            winnerId: String(msg.winnerId || ''),
+            winnerName: String(msg.winnerName || 'Jugador'),
+            round: Number(msg.round || 1),
+          });
+        } else if (type === 'lava:ended') {
+          this.callbacks.onLavaEnded?.({
+            byName: String(msg.byName || 'Jugador'),
+          });
         }
       };
 
@@ -442,6 +506,22 @@ export class OnlineRoomClient {
 
   public sendManzanotasStop() {
     this.send({ type: 'manzanotas:stop' });
+  }
+
+  public sendLavaInvite(targetId: string) {
+    this.send({ type: 'lava:invite', targetId });
+  }
+
+  public sendLavaResponse(targetId: string, accepted: boolean) {
+    this.send({ type: 'lava:response', targetId, accepted });
+  }
+
+  public sendLavaBurned() {
+    this.send({ type: 'lava:burned' });
+  }
+
+  public sendLavaStop() {
+    this.send({ type: 'lava:stop' });
   }
 
   public close() {
