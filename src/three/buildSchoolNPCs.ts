@@ -478,7 +478,7 @@ export function buildSchoolNPCs(deps: BuildNPCsDeps): SchoolNPCSystem {
   });
 
   // =========================================================================
-  // 3. PLACE 3 STROLLING STUDENTS ON SCHOOL WALKWAYS
+  // 3. PLACE STROLLING STUDENTS ON ENLARGED SCHOOL WALKWAYS & PARK
   // =========================================================================
   const walkerLoops: { name: string; pts: THREE.Vector3[]; outfit: number; hair: number }[] = [
     {
@@ -486,10 +486,10 @@ export function buildSchoolNPCs(deps: BuildNPCsDeps): SchoolNPCSystem {
       outfit: 0,
       hair: 2,
       pts: [
-        new THREE.Vector3(-6, 0, -12),
-        new THREE.Vector3(-6, 0, 12),
-        new THREE.Vector3(-12, 0, 12),
-        new THREE.Vector3(-12, 0, 1.5),
+        new THREE.Vector3(-8.4, 0, -16.8),
+        new THREE.Vector3(-8.4, 0, 18.8),
+        new THREE.Vector3(-16.8, 0, 18.8),
+        new THREE.Vector3(-16.8, 0, 2.1),
       ],
     },
     {
@@ -497,10 +497,10 @@ export function buildSchoolNPCs(deps: BuildNPCsDeps): SchoolNPCSystem {
       outfit: 2,
       hair: 0,
       pts: [
-        new THREE.Vector3(-18, 0, 1.5),
-        new THREE.Vector3(-4, 0, 1.5),
-        new THREE.Vector3(-4, 0, 13.5),
-        new THREE.Vector3(-12, 0, 13.5),
+        new THREE.Vector3(-25.2, 0, 2.1),
+        new THREE.Vector3(-5.6, 0, 2.1),
+        new THREE.Vector3(-5.6, 0, 18.8),
+        new THREE.Vector3(-16.8, 0, 18.8),
       ],
     },
     {
@@ -508,15 +508,38 @@ export function buildSchoolNPCs(deps: BuildNPCsDeps): SchoolNPCSystem {
       outfit: 4,
       hair: 3,
       pts: [
-        new THREE.Vector3(12, 0, 13.5),
-        new THREE.Vector3(-2, 0, 13.5),
-        new THREE.Vector3(-2, 0, 1.5),
-        new THREE.Vector3(12, 0, 1.5),
+        new THREE.Vector3(16.8, 0, 18.8),
+        new THREE.Vector3(-2.8, 0, 18.8),
+        new THREE.Vector3(-2.8, 0, 2.1),
+        new THREE.Vector3(16.8, 0, 2.1),
+      ],
+    },
+    {
+      name: 'Leo',
+      outfit: 1,
+      hair: 1,
+      pts: [
+        new THREE.Vector3(-42.5, 0, 21.8),
+        new THREE.Vector3(-42.5, 0, 35.0),
+        new THREE.Vector3(-36.7, 0, 35.0),
+        new THREE.Vector3(-33.5, 0, 34.5),
+      ],
+    },
+    {
+      name: 'Mía P.',
+      outfit: 5,
+      hair: 2,
+      pts: [
+        new THREE.Vector3(-27.0, 0, 22.0),
+        new THREE.Vector3(-27.0, 0, 34.0),
+        new THREE.Vector3(-33.0, 0, 34.0),
+        new THREE.Vector3(-33.0, 0, 22.0),
       ],
     },
   ];
 
   walkerLoops.forEach((w, idx) => {
+    const isParkWalker = idx >= 3;
     const rig = createChibiRig(
       `npc-walker-${idx}`,
       w.name,
@@ -524,11 +547,17 @@ export function buildSchoolNPCs(deps: BuildNPCsDeps): SchoolNPCSystem {
       w.outfit,
       w.hair,
       0.8,
-      [
-        `${w.name}: ¡Voy camino a mi siguiente clase!`,
-        `${w.name}: ¡Qué grande está la Academia Arcoíris!`,
-        `${w.name}: ¿Ya probaste abrir los grifos del baño?`,
-      ]
+      isParkWalker
+        ? [
+            `${w.name}: ¡El puente arcoíris del parquesito está súper divertido!`,
+            `${w.name}: ¿Ya te subiste al subibaja o a la resbaladilla del castillo?`,
+            `${w.name}: ¡Mira la casita túnel con aros de colores!`,
+          ]
+        : [
+            `${w.name}: ¡Voy camino a mi siguiente clase!`,
+            `${w.name}: ¡Qué grande y espaciosa está la Academia Arcoíris!`,
+            `${w.name}: ¿Ya visitaste el nuevo Parquesito Arcoíris al suroeste?`,
+          ]
     );
     rig.waypoints = w.pts;
     rig.wpIndex = 1;

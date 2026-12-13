@@ -10,7 +10,7 @@ import {
   InteractiveObject,
   SchoolWorld,
 } from '../three/buildSchoolWorld';
-import { SCHOOL_BUILDINGS } from '../three/schoolMapData';
+import { PARK_ZONE, SCHOOL_BUILDINGS } from '../three/schoolMapData';
 import { retroAudio, triggerAndroidHaptic } from '../utils/retroAudio';
 
 interface AcademyGame3DProps {
@@ -52,7 +52,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
-  const [playerMapPos, setPlayerMapPos] = useState({ x: -7, z: 1.5 });
+  const [playerMapPos, setPlayerMapPos] = useState({ x: -9.5, z: 2.1 });
   const [isSitting, setIsSitting] = useState(false);
 
   // Mutable refs accessed cleanly inside Three.js animation loop
@@ -87,7 +87,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const isSoftwareGl = detectSoftwareWebGL();
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xdff2ff);
-    scene.fog = new THREE.FogExp2(0xdff2ff, 0.0055);
+    scene.fog = new THREE.FogExp2(0xdff2ff, 0.0042);
 
     const w = mountEl.clientWidth || 390;
     const h = mountEl.clientHeight || 740;
@@ -124,13 +124,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     sun.position.set(24, 38, 22);
     sun.castShadow = !isSoftwareGl;
     sun.shadow.mapSize.set(1024, 1024);
-    const d = 44;
+    const d = 58;
     sun.shadow.camera.left = -d;
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
     sun.shadow.camera.bottom = -d;
     sun.shadow.camera.near = 2;
-    sun.shadow.camera.far = 110;
+    sun.shadow.camera.far = 135;
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.02;
     scene.add(sun);
@@ -139,10 +139,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const world: SchoolWorld = buildSchoolWorld(maxAniso);
     scene.add(world.group);
 
-    // Spawn playable Nubelle
+    // Spawn playable Nubelle in the enlarged central plaza
     const nubelle: NubelleRig = buildNubelleModel(maxAniso);
     nubelle.root.scale.setScalar(0.84);
-    nubelle.root.position.set(-7, 0, 1.5);
+    nubelle.root.position.set(-9.5, 0, 2.1);
     nubelle.root.rotation.y = Math.PI / 2;
     scene.add(nubelle.root);
 
@@ -152,13 +152,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
     // Player physics & camera state
     const player = {
-      x: -7,
+      x: -9.5,
       y: 0,
-      z: 1.5,
+      z: 2.1,
       vy: 0,
       yaw: Math.PI / 2,
       grounded: true,
       sittingOn: null as InteractiveObject | null,
+      slideAnim: null as {
+        start: THREE.Vector3;
+        end: THREE.Vector3;
+        progress: number;
+      } | null,
     };
 
     const camState = {
@@ -257,6 +262,38 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const lineIdx = item.npcLineIndex ?? 0;
         showToast(item.npcLines[lineIdx % item.npcLines.length]);
         item.npcLineIndex = (lineIdx + 1) % item.npcLines.length;
+      } else if (item.kind === 'seesaw') {
+        if (player.sittingOn?.id === item.id) {
+          player.sittingOn = null;
+          player.y = 0;
+          setIsSitting(false);
+          retroAudio.playBack(sfx, vol);
+        } else if (item.seatPos) {
+          player.sittingOn = item;
+          player.x = item.seatPos.x;
+          player.z = item.seatPos.z;
+          player.y = item.seatPos.y;
+          player.yaw = item.seatYaw ?? 0;
+          setIsSitting(true);
+          retroAudio.playSit(sfx, vol);
+          triggerAndroidHaptic(hap, 14);
+          showToast('¡Subida en el subibaja! (muévete para bajarte)');
+        }
+      } else if (item.kind === 'slide' && item.slideStartPos && item.slideEndPos) {
+        player.sittingOn = null;
+        setIsSitting(false);
+        player.slideAnim = {
+          start: item.slideStartPos,
+          end: item.slideEndPos,
+          progress: 0,
+        };
+        player.x = item.slideStartPos.x;
+        player.y = item.slideStartPos.y;
+        player.z = item.slideStartPos.z;
+        player.yaw = item.seatYaw ?? 0;
+        retroAudio.playJump(sfx, vol);
+        triggerAndroidHaptic(hap, 18);
+        showToast('¡Wii! Bajando por la resbaladilla arcoíris');
       }
     };
 
@@ -353,10 +390,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     };
     window.addEventListener('resize', onResize);
 
-    // Collision check helper (circle vs AABB)
+    // Collision check helper (circle vs AABB) + Walkable bridge elevation lookup
     const collidesAt = (nx: number, nz: number): boolean => {
       const r = 0.42;
-      if (nx < -64 || nx > 64 || nz < -56 || nz > 56) return true;
+      if (nx < -90 || nx > 90 || nz < -79 || nz > 79) return true;
       for (let i = 0; i < world.colliders.length; i++) {
         if (openDoorsSet.has(i)) continue;
         const c = world.colliders[i];
@@ -370,6 +407,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
       return false;
+    };
+
+    const groundHeightAt = (gx: number, gz: number): number => {
+      let maxH = 0;
+      for (let i = 0; i < world.elevatedSurfaces.length; i++) {
+        const s = world.elevatedSurfaces[i];
+        if (gx >= s.minX && gx <= s.maxX && gz >= s.minZ && gz <= s.maxZ) {
+          const h = s.getHeight(gx, gz);
+          if (h > maxH) maxH = h;
+        }
+      }
+      return maxH;
     };
 
     // Main Game Loop
@@ -468,22 +517,47 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         player.yaw += diff * Math.min(1, delta * 12);
       }
 
-      // 2. Jump Physics
-      if (jumpQueuedRef.current && player.grounded && !player.sittingOn) {
-        player.vy = 7.4;
-        player.grounded = false;
-        retroAudio.playJump(settingsRef.current.sfxEnabled, settingsRef.current.volume);
-        triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 14);
-      }
-      jumpQueuedRef.current = false;
-
-      if (!player.sittingOn && (!player.grounded || player.y > 0)) {
-        player.vy -= 19.5 * delta;
-        player.y += player.vy * delta;
-        if (player.y <= 0) {
+      // 1b. Castle Slide Animation Override
+      if (player.slideAnim) {
+        player.slideAnim.progress = Math.min(1, player.slideAnim.progress + delta * 1.15);
+        const p = player.slideAnim.progress;
+        const ease = p * p * (3 - 2 * p);
+        player.x = THREE.MathUtils.lerp(player.slideAnim.start.x, player.slideAnim.end.x, ease);
+        player.z = THREE.MathUtils.lerp(player.slideAnim.start.z, player.slideAnim.end.z, ease);
+        player.y =
+          THREE.MathUtils.lerp(player.slideAnim.start.y, player.slideAnim.end.y, ease) +
+          Math.sin(p * Math.PI) * 0.14;
+        if (p >= 1) {
+          player.slideAnim = null;
           player.y = 0;
-          player.vy = 0;
           player.grounded = true;
+        }
+      } else {
+        // 2. Jump Physics + Walkable Rainbow Bridge Elevation
+        const floorY = groundHeightAt(player.x, player.z);
+        if (jumpQueuedRef.current && player.grounded && !player.sittingOn) {
+          player.vy = 7.4;
+          player.grounded = false;
+          retroAudio.playJump(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+          triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 14);
+        }
+        jumpQueuedRef.current = false;
+
+        if (player.sittingOn?.kind === 'seesaw' && player.sittingOn.pivot) {
+          player.y = 0.68 + Math.sin(player.sittingOn.pivot.rotation.z) * 1.48;
+        } else if (!player.sittingOn) {
+          if (!player.grounded || player.y > floorY + 0.02) {
+            player.vy -= 19.5 * delta;
+            player.y += player.vy * delta;
+            if (player.y <= floorY) {
+              player.y = floorY;
+              player.vy = 0;
+              player.grounded = true;
+            }
+          } else {
+            player.y = floorY;
+            player.grounded = true;
+          }
         }
       }
 
@@ -604,11 +678,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
-      // 4b. Update Teachers & Students Classroom Behaviors
+      // 4b. Update Teachers, Students & Park Seesaws
       world.updateNPCs(delta, t);
+      world.updateDynamicProps(delta, t);
 
       // 5. Roof Cutaway & Current Room Detection (also hide roof near doorways/camera)
       let activeZone = 'Patio Central';
+      if (
+        player.x >= PARK_ZONE.cx - PARK_ZONE.width / 2 &&
+        player.x <= PARK_ZONE.cx + PARK_ZONE.width / 2 &&
+        player.z >= PARK_ZONE.cz - PARK_ZONE.depth / 2 &&
+        player.z <= PARK_ZONE.cz + PARK_ZONE.depth / 2
+      ) {
+        activeZone = PARK_ZONE.name;
+      }
       const camX = camera.position.x;
       const camZ = camera.position.z;
       for (let i = 0; i < world.buildings.length; i++) {
@@ -994,12 +1077,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 Diamante
               </span>
 
-              {/* Clickable Buildings mapped to X: -40..40, Z: -32..32 */}
+              {/* Clickable Buildings mapped to enlarged campus X: -54..54, Z: -42..42 */}
               {SCHOOL_BUILDINGS.map((b) => {
-                const leftPct = ((b.cx - b.width / 2 + 40) / 80) * 100;
-                const topPct = ((b.cz - b.depth / 2 + 30) / 60) * 100;
-                const wPct = (b.width / 80) * 100;
-                const hPct = (b.depth / 60) * 100;
+                const leftPct = ((b.cx - b.width / 2 + 54) / 108) * 100;
+                const topPct = ((b.cz - b.depth / 2 + 42) / 84) * 100;
+                const wPct = (b.width / 108) * 100;
+                const hPct = (b.depth / 84) * 100;
                 return (
                   <button
                     key={b.id}
@@ -1008,15 +1091,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                       const doorOffset = b.doorOffset ?? 0;
                       const tx =
                         b.doorSide === 'east'
-                          ? b.cx + b.width / 2 + 2.2
+                          ? b.cx + b.width / 2 + 2.6
                           : b.doorSide === 'west'
-                            ? b.cx - b.width / 2 - 2.2
+                            ? b.cx - b.width / 2 - 2.6
                             : b.cx + doorOffset;
                       const tz =
                         b.doorSide === 'south'
-                          ? b.cz + b.depth / 2 + 2.2
+                          ? b.cz + b.depth / 2 + 2.6
                           : b.doorSide === 'north'
-                            ? b.cz - b.depth / 2 - 2.2
+                            ? b.cz - b.depth / 2 - 2.6
                             : b.cz + doorOffset;
                       teleportQueueRef.current = { x: tx, z: tz };
                       setMapOpen(false);
@@ -1035,11 +1118,30 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 );
               })}
 
+              {/* Clickable Parquesito Arcoíris on Mini-Map */}
+              <button
+                type="button"
+                onClick={() => {
+                  teleportQueueRef.current = { x: -36.7, z: 34.5 };
+                  setMapOpen(false);
+                  showToast('¡Llegaste al Parquesito Arcoíris!');
+                }}
+                style={{
+                  left: `${((PARK_ZONE.cx - PARK_ZONE.width / 2 + 54) / 108) * 100}%`,
+                  top: `${((PARK_ZONE.cz - PARK_ZONE.depth / 2 + 42) / 84) * 100}%`,
+                  width: `${(PARK_ZONE.width / 108) * 100}%`,
+                  height: `${(PARK_ZONE.depth / 84) * 100}%`,
+                }}
+                className="absolute bg-[#2d5a4c] hover:bg-[#3f7a67] border border-[#8ce8b5] text-[9px] text-[#eafff2] font-body leading-tight flex items-center justify-center p-0.5 text-center transition-colors"
+              >
+                {PARK_ZONE.name}
+              </button>
+
               {/* Nubelle's live position indicator on the map */}
               <div
                 style={{
-                  left: `${((playerMapPos.x + 40) / 80) * 100}%`,
-                  top: `${((playerMapPos.z + 30) / 60) * 100}%`,
+                  left: `${Math.max(2, Math.min(98, ((playerMapPos.x + 54) / 108) * 100))}%`,
+                  top: `${Math.max(2, Math.min(98, ((playerMapPos.z + 42) / 84) * 100))}%`,
                 }}
                 className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-[#ff7db8] border-2 border-white shadow"
               />

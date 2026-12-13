@@ -65,9 +65,9 @@ function createGarageRainbowTexture(maxAniso: number): THREE.CanvasTexture {
     ctx.fill();
   });
 
-  ctx.strokeStyle = '#221730';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(5, 5, 502, 310);
+  ctx.strokeStyle = '#24192e';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 504, 312);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -75,13 +75,8 @@ function createGarageRainbowTexture(maxAniso: number): THREE.CanvasTexture {
   return tex;
 }
 
-function toWorldPos(
-  cx: number,
-  cz: number,
-  rotY: number,
-  lx: number,
-  lz: number
-): { x: number; z: number } {
+// Local -> World rotated coordinate helpers (Three.js rotation.y = theta)
+function toWorldPos(cx: number, cz: number, rotY: number, lx: number, lz: number) {
   const c = Math.cos(rotY);
   const s = Math.sin(rotY);
   return {
@@ -99,16 +94,26 @@ function toWorldBox(
   minLz: number,
   maxLz: number
 ): AABB {
-  const p1 = toWorldPos(cx, cz, rotY, minLx, minLz);
-  const p2 = toWorldPos(cx, cz, rotY, maxLx, maxLz);
+  const corners = [
+    toWorldPos(cx, cz, rotY, minLx, minLz),
+    toWorldPos(cx, cz, rotY, maxLx, minLz),
+    toWorldPos(cx, cz, rotY, minLx, maxLz),
+    toWorldPos(cx, cz, rotY, maxLx, maxLz),
+  ];
   return {
-    minX: Math.min(p1.x, p2.x),
-    maxX: Math.max(p1.x, p2.x),
-    minZ: Math.min(p1.z, p2.z),
-    maxZ: Math.max(p1.z, p2.z),
+    minX: Math.min(...corners.map((p) => p.x)),
+    maxX: Math.max(...corners.map((p) => p.x)),
+    minZ: Math.min(...corners.map((p) => p.z)),
+    maxZ: Math.max(...corners.map((p) => p.z)),
   };
 }
 
+/**
+ * Builds the surrounding city around Academia Arcoíris (~1.4x larger scale):
+ * - 14 Explorable Rainbow-Cloud Houses (~20.3m wide x 12.6m deep)
+ * - Wide 2.6m arched front doorway with hinged pink door & fadeable walls
+ * - See-through flower-shaped window & furnished spacious interiors
+ */
 export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
   const {
     group,
@@ -131,138 +136,135 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
     maxAnisotropy,
   } = deps;
 
-  // Shared House Materials
+  // Shared Materials
   const stuccoWhiteMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xfbf9ff, roughness: 0.72, metalness: 0.02 })
   );
-  const houseFloorMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xfff6ec, roughness: 0.78, metalness: 0.02 })
+  const interiorFloorMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xfff5fb, roughness: 0.78, metalness: 0.02 })
+  );
+  const pastelRoofMats = [0xffb8d9, 0xffe49c, 0xa8e6ff, 0xcab8ff, 0xa9f2c2].map((hex) =>
+    trackMat(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.56, metalness: 0.04 }))
   );
   const drivewayMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xc5ccd9, roughness: 0.55, metalness: 0.06 })
+    new THREE.MeshStandardMaterial({ color: 0xd0d6e4, roughness: 0.42, metalness: 0.08 })
   );
   const darkRoadLineMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xfff8fc, roughness: 0.7 })
+    new THREE.MeshStandardMaterial({ color: 0xffe5f0, roughness: 0.5 })
+  );
+  const foliageGreenMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x4fb35e, roughness: 0.75 })
   );
   const warmDoorGlowMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xffd7b0,
-      emissive: 0xffb370,
-      emissiveIntensity: 0.42,
-      roughness: 0.45,
+      color: 0xffd19c,
+      emissive: 0xffa652,
+      emissiveIntensity: 0.65,
+      roughness: 0.3,
     })
   );
-  const sofaMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xffb8d9, roughness: 0.62 })
-  );
-  const bedBlanketMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xbde0ff, roughness: 0.68 })
-  );
-  const rugMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xffe6f2, roughness: 0.82 })
-  );
   const railGreyBlueMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x8d9eb8, roughness: 0.45, metalness: 0.18 })
-  );
-  const foliageGreenMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x5ca864, roughness: 0.85 })
+    new THREE.MeshStandardMaterial({ color: 0xc9d6e8, roughness: 0.45, metalness: 0.15 })
   );
 
   const garageTex = trackTex(createGarageRainbowTexture(maxAnisotropy));
   const garageMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: garageTex, roughness: 0.55, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ map: garageTex, roughness: 0.45 })
   );
 
-  const rainbowStripeMats = [
-    0xff7499,
-    0xffa858,
-    0xffe464,
-    0x7de08e,
-    0x6bc6ff,
-    0xb584ff,
-  ].map((c) =>
-    trackMat(new THREE.MeshStandardMaterial({ color: c, roughness: 0.48, metalness: 0.02 }))
+  const rainbowStripeHex = [0xff6b93, 0xff9f50, 0xffe055, 0x72db87, 0x5cc2ff, 0xb082ff];
+  const rainbowStripeMats = rainbowStripeHex.map((hex) =>
+    trackMat(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.42 }))
   );
 
-  const stepMats = [
-    trackMat(new THREE.MeshStandardMaterial({ color: 0xff94c2, roughness: 0.5 })),
-    trackMat(new THREE.MeshStandardMaterial({ color: 0x8cc9ff, roughness: 0.5 })),
-    trackMat(new THREE.MeshStandardMaterial({ color: 0x99e8a8, roughness: 0.5 })),
-    trackMat(new THREE.MeshStandardMaterial({ color: 0xffe478, roughness: 0.5 })),
-  ];
+  const stepMats = [0xff9dc4, 0x99d9ff, 0xffe373, 0xb8f0aa].map((hex) =>
+    trackMat(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.42 }))
+  );
 
-  const flowerBulbMats = [0xff85b8, 0xffe66d, 0x8ce8ff, 0xa8f0a4, 0xd19eff].map((c) =>
+  const flowerBulbMats = [0xff8cc3, 0xffe670, 0x9effae, 0x8ad8ff, 0xd4a6ff].map((hex) =>
     trackMat(
       new THREE.MeshStandardMaterial({
-        color: c,
-        emissive: c,
-        emissiveIntensity: 0.55,
-        roughness: 0.35,
+        color: hex,
+        emissive: hex,
+        emissiveIntensity: 0.72,
+        roughness: 0.25,
       })
     )
   );
 
+  const sofaMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xffb3d6, roughness: 0.62 })
+  );
+  const bedBlanketMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x9fd8ff, roughness: 0.65 })
+  );
+  const rugMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xffe39e, roughness: 0.85 })
+  );
+
   // =========================================================================
-  // 1. SHARED CLOUD-WAVE FRONT FACADE (Hollow Doorway + See-Through Flower Window)
+  // 1. SCALED (~1.4x) CLOUD-WAVE FRONT FACADE GEOMETRY WITH ARCHED DOORWAY + FLOWER WINDOW
   // =========================================================================
+  const S = 1.4; // Unified architectural scale multiplier!
+  const doorHalfW = 1.3; // 2.6m wide arched doorway!
+  const doorArchBaseY = 2.4;
+
   const frontWallShape = new THREE.Shape();
-  frontWallShape.moveTo(-7.25, 0);
-  frontWallShape.lineTo(-7.25, 2.8);
-  frontWallShape.bezierCurveTo(-7.25, 4.4, -5.6, 5.2, -4.1, 5.2);
-  frontWallShape.bezierCurveTo(-2.9, 5.2, -2.3, 4.45, -1.6, 4.5);
-  frontWallShape.bezierCurveTo(-1.1, 5.7, -0.55, 6.25, 0, 6.25);
-  frontWallShape.bezierCurveTo(0.75, 6.25, 1.3, 5.55, 1.8, 4.45);
-  frontWallShape.bezierCurveTo(2.7, 4.1, 3.8, 4.75, 5.2, 4.7);
-  frontWallShape.bezierCurveTo(6.4, 4.65, 7.25, 4.0, 7.25, 2.9);
-  frontWallShape.lineTo(7.25, 0);
-  // Carve arched entryway directly into bottom contour (0.94 half-width -> 1.88m door gap)
-  frontWallShape.lineTo(0.94, 0);
-  frontWallShape.lineTo(0.94, 1.9);
-  frontWallShape.absarc(0, 1.9, 0.94, 0, Math.PI, false);
-  frontWallShape.lineTo(-0.94, 0);
+  frontWallShape.moveTo(-7.25 * S, 0);
+  frontWallShape.lineTo(-doorHalfW, 0);
+  frontWallShape.lineTo(-doorHalfW, doorArchBaseY);
+  frontWallShape.absarc(0, doorArchBaseY, doorHalfW, Math.PI, 0, true);
+  frontWallShape.lineTo(doorHalfW, 0);
+  frontWallShape.lineTo(7.25 * S, 0);
+  frontWallShape.lineTo(7.25 * S, 2.55 * S);
+  frontWallShape.bezierCurveTo(6.85 * S, 3.65 * S, 5.2 * S, 4.32 * S, 3.6 * S, 4.3 * S);
+  frontWallShape.bezierCurveTo(2.45 * S, 4.28 * S, 1.85 * S, 3.85 * S, 1.1 * S, 3.88 * S);
+  frontWallShape.bezierCurveTo(0.45 * S, 4.3 * S, -0.55 * S, 4.3 * S, -1.25 * S, 3.85 * S);
+  frontWallShape.bezierCurveTo(-2.1 * S, 3.85 * S, -2.55 * S, 4.75 * S, -4.15 * S, 4.78 * S);
+  frontWallShape.bezierCurveTo(-5.8 * S, 4.8 * S, -7.25 * S, 3.7 * S, -7.25 * S, 2.35 * S);
   frontWallShape.closePath();
 
-  // Carve see-through circular flower window hole on the left
+  // See-through Circular Flower Window Hole
   const winHole = new THREE.Path();
-  winHole.absarc(-4.15, 2.45, 1.05, 0, Math.PI * 2, true);
+  winHole.absarc(-4.15 * S, 2.25 * S, 1.08 * S, 0, Math.PI * 2, true);
   frontWallShape.holes.push(winHole);
 
   const frontFacadeGeo = trackGeo(
     new THREE.ExtrudeGeometry(frontWallShape, {
-      depth: 0.38,
+      depth: 0.45,
       bevelEnabled: false,
       curveSegments: 16,
     })
   );
-  frontFacadeGeo.translate(0, 0, -0.38);
+  frontFacadeGeo.translate(0, 0, -0.45);
 
-  // Rear upper cloud dome (sits inside roofGroup so it disappears when you enter!)
+  // Rear upper cloud dome
   const upperDomeShape = new THREE.Shape();
-  upperDomeShape.moveTo(-2.7, 3.8);
-  upperDomeShape.bezierCurveTo(-2.7, 5.4, -1.5, 6.45, 0, 6.45);
-  upperDomeShape.bezierCurveTo(1.5, 6.45, 2.7, 5.4, 2.7, 3.8);
-  upperDomeShape.lineTo(2.7, 3.4);
-  upperDomeShape.lineTo(-2.7, 3.4);
+  upperDomeShape.moveTo(-2.7 * S, 3.45 * S);
+  upperDomeShape.bezierCurveTo(-2.7 * S, 4.8 * S, -1.5 * S, 5.75 * S, 0, 5.75 * S);
+  upperDomeShape.bezierCurveTo(1.5 * S, 5.75 * S, 2.7 * S, 4.8 * S, 2.7 * S, 3.45 * S);
+  upperDomeShape.lineTo(2.7 * S, 3.1 * S);
+  upperDomeShape.lineTo(-2.7 * S, 3.1 * S);
   upperDomeShape.closePath();
   const upperDomeGeo = trackGeo(
     new THREE.ExtrudeGeometry(upperDomeShape, {
-      depth: 4.5,
+      depth: 4.5 * S,
       bevelEnabled: false,
       curveSegments: 14,
     })
   );
-  upperDomeGeo.translate(0, 0, -5.2);
+  upperDomeGeo.translate(0, 0, -5.2 * S);
 
-  // Sweeping Rainbow Band Ribbons across the front facade (above window & doorway)
+  // Sweeping Rainbow Band Ribbons
   const rainbowCurvePts = [
-    new THREE.Vector2(-7.15, 3.45),
-    new THREE.Vector2(-5.5, 4.35),
-    new THREE.Vector2(-4.0, 4.52),
-    new THREE.Vector2(-2.1, 3.72),
-    new THREE.Vector2(-0.4, 3.52),
-    new THREE.Vector2(1.5, 3.82),
-    new THREE.Vector2(4.2, 4.02),
-    new THREE.Vector2(7.15, 3.05),
+    new THREE.Vector2(-7.15 * S, 3.45 * S),
+    new THREE.Vector2(-5.5 * S, 4.35 * S),
+    new THREE.Vector2(-4.0 * S, 4.52 * S),
+    new THREE.Vector2(-2.1 * S, 3.72 * S),
+    new THREE.Vector2(-0.4 * S, 3.58 * S),
+    new THREE.Vector2(1.5 * S, 3.82 * S),
+    new THREE.Vector2(4.2 * S, 4.02 * S),
+    new THREE.Vector2(7.15 * S, 3.05 * S),
   ];
   const rainbowSpline = new THREE.SplineCurve(rainbowCurvePts);
   const sampledPts = rainbowSpline.getPoints(36);
@@ -283,72 +285,74 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
     );
   };
 
-  const rainbowBackingGeo = buildBandGeo(0.1, 1.06, 0.05);
+  const rainbowBackingGeo = buildBandGeo(0.14, 1.38, 0.06);
   const rainbowBandGeos = rainbowStripeMats.map((_, idx) =>
-    buildBandGeo(0.02 - idx * 0.145, 0.145, 0.075)
+    buildBandGeo(0.03 - idx * 0.19, 0.19, 0.085)
   );
 
-  // Shared Architectural & Interior Geometries
-  const flowerFrameDiskGeo = trackGeo(new THREE.CylinderGeometry(0.55, 0.55, 0.14, 16));
-  const flowerWindowGlassGeo = trackGeo(new THREE.CircleGeometry(1.08, 24));
-  const flowerWindowBackRimGeo = trackGeo(new THREE.RingGeometry(1.06, 1.24, 24));
+  // Shared Scaled Architectural & Interior Geometries
+  const flowerFrameDiskGeo = trackGeo(new THREE.CylinderGeometry(0.75, 0.75, 0.16, 16));
+  const flowerWindowGlassGeo = trackGeo(new THREE.CircleGeometry(1.08 * S, 24));
+  const flowerWindowBackRimGeo = trackGeo(new THREE.RingGeometry(1.06 * S, 1.24 * S, 24));
 
   const doorRimShape = new THREE.Shape();
-  doorRimShape.moveTo(-1.06, 0);
-  doorRimShape.lineTo(-1.06, 1.9);
-  doorRimShape.absarc(0, 1.9, 1.06, Math.PI, 0, true);
-  doorRimShape.lineTo(1.06, 0);
-  doorRimShape.lineTo(0.92, 0);
-  doorRimShape.lineTo(0.92, 1.9);
-  doorRimShape.absarc(0, 1.9, 0.92, 0, Math.PI, false);
-  doorRimShape.lineTo(-0.92, 0);
+  doorRimShape.moveTo(-doorHalfW - 0.14, 0);
+  doorRimShape.lineTo(-doorHalfW - 0.14, doorArchBaseY);
+  doorRimShape.absarc(0, doorArchBaseY, doorHalfW + 0.14, Math.PI, 0, true);
+  doorRimShape.lineTo(doorHalfW + 0.14, 0);
+  doorRimShape.lineTo(doorHalfW, 0);
+  doorRimShape.lineTo(doorHalfW, doorArchBaseY);
+  doorRimShape.absarc(0, doorArchBaseY, doorHalfW, 0, Math.PI, false);
+  doorRimShape.lineTo(-doorHalfW, 0);
   doorRimShape.closePath();
   const doorRimGeo = trackGeo(
-    new THREE.ExtrudeGeometry(doorRimShape, { depth: 0.44, bevelEnabled: false })
+    new THREE.ExtrudeGeometry(doorRimShape, { depth: 0.52, bevelEnabled: false })
   );
-  doorRimGeo.translate(0, 0, -0.4);
+  doorRimGeo.translate(0, 0, -0.47);
 
-  const garageGeo = trackGeo(new THREE.BoxGeometry(4.4, 2.65, 0.14));
+  const garageGeo = trackGeo(new THREE.BoxGeometry(4.4 * S, 2.65 * S, 0.16));
   const stepGeos = stepMats.map((_, i) =>
-    trackGeo(new THREE.BoxGeometry(2.4 + i * 0.34, 0.06, 0.32))
+    trackGeo(new THREE.BoxGeometry(3.2 + i * 0.44, 0.06, 0.36))
   );
-  const planterBoxGeo = trackGeo(new THREE.BoxGeometry(4.2, 0.62, 0.9));
-  const planterRoundGeo = trackGeo(new THREE.CylinderGeometry(0.62, 0.62, 0.62, 18));
-  const bushGeo = trackGeo(new THREE.BoxGeometry(3.9, 0.24, 0.7));
-  const bushRoundGeo = trackGeo(new THREE.CylinderGeometry(0.5, 0.5, 0.24, 14));
-  const stemGeo = trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.38, 6));
-  const flowerHeadGeo = trackGeo(new THREE.CylinderGeometry(0.15, 0.15, 0.05, 8));
-  const bulbGeo = trackGeo(new THREE.SphereGeometry(0.14, 10, 10));
-  const drivewayGeo = trackGeo(new THREE.BoxGeometry(14.5, 0.04, 4.75));
-  const balconyRailBarGeo = trackGeo(new THREE.BoxGeometry(0.07, 0.62, 0.07));
-  const balconyTopRailGeo = trackGeo(new THREE.BoxGeometry(2.3, 0.09, 0.1));
-  const upperWinGeo = trackGeo(new THREE.BoxGeometry(1.1, 1.15, 0.14));
-  const ventStarGeo = trackGeo(new THREE.CylinderGeometry(0.22, 0.22, 0.1, 6));
-  const decalFlowerGeo = trackGeo(new THREE.CylinderGeometry(0.26, 0.26, 0.06, 12));
+  const planterBoxGeo = trackGeo(new THREE.BoxGeometry(4.2 * S, 0.65, 1.05));
+  const planterRoundGeo = trackGeo(new THREE.CylinderGeometry(0.82, 0.82, 0.65, 18));
+  const bushGeo = trackGeo(new THREE.BoxGeometry(3.9 * S, 0.26, 0.8));
+  const bushRoundGeo = trackGeo(new THREE.CylinderGeometry(0.68, 0.68, 0.26, 14));
+  const stemGeo = trackGeo(new THREE.CylinderGeometry(0.03, 0.03, 0.44, 6));
+  const flowerHeadGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.06, 8));
+  const bulbGeo = trackGeo(new THREE.SphereGeometry(0.17, 10, 10));
+  const drivewayGeo = trackGeo(new THREE.BoxGeometry(14.5 * S, 0.04, 5.5));
+  const balconyRailBarGeo = trackGeo(new THREE.BoxGeometry(0.08, 0.72, 0.08));
+  const balconyTopRailGeo = trackGeo(new THREE.BoxGeometry(3.1, 0.1, 0.12));
+  const upperWinGeo = trackGeo(new THREE.BoxGeometry(1.4, 1.45, 0.16));
+  const ventStarGeo = trackGeo(new THREE.CylinderGeometry(0.28, 0.28, 0.12, 6));
+  const decalFlowerGeo = trackGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.07, 12));
 
-  // Shared house interior geometries
-  const houseFloorGeo = trackGeo(new THREE.BoxGeometry(14.2, 0.1, 8.8));
-  const sideWallGeo = trackGeo(new THREE.BoxGeometry(0.34, 3.85, 9.0));
-  const backWallGeo = trackGeo(new THREE.BoxGeometry(14.5, 3.85, 0.34));
-  const sidePlinthGeo = trackGeo(new THREE.BoxGeometry(0.4, 0.18, 9.0));
-  const backPlinthGeo = trackGeo(new THREE.BoxGeometry(14.56, 0.18, 0.4));
-  const roofSlabGeo = trackGeo(new THREE.BoxGeometry(14.8, 0.36, 9.4));
-  const roofEaveGeo = trackGeo(new THREE.BoxGeometry(14.88, 0.1, 9.48));
-  const rugGeo = trackGeo(new THREE.CircleGeometry(1.7, 24));
-  const sofaBaseGeo = trackGeo(new THREE.BoxGeometry(2.4, 0.48, 0.9));
-  const sofaBackGeo = trackGeo(new THREE.BoxGeometry(2.4, 0.6, 0.22));
-  const coffeeTableGeo = trackGeo(new THREE.BoxGeometry(1.3, 0.1, 0.8));
-  const tableLegGeo = trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 0.46, 8));
-  const vaseGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.14, 0.26, 10));
-  const bedFrameGeo = trackGeo(new THREE.BoxGeometry(1.9, 0.42, 2.5));
-  const pillowGeo = trackGeo(new THREE.BoxGeometry(1.1, 0.16, 0.45));
-  const counterGeo = trackGeo(new THREE.BoxGeometry(0.95, 0.88, 2.2));
-  const sinkBasinGeo = trackGeo(new THREE.BoxGeometry(0.6, 0.16, 0.72));
-  const spoutBaseGeo = trackGeo(new THREE.CylinderGeometry(0.04, 0.05, 0.2, 8));
-  const spoutArmGeo = trackGeo(new THREE.BoxGeometry(0.2, 0.05, 0.05));
-  const waterStreamGeo = trackGeo(new THREE.CylinderGeometry(0.03, 0.04, 0.3, 8));
+  // Spacious 1.4x interior geometries
+  const houseW = 14.5 * S; // 20.3m
+  const houseD = 9.0 * S;  // 12.6m
+  const wallH = 4.8;
+  const houseFloorGeo = trackGeo(new THREE.BoxGeometry(houseW - 0.3, 0.1, houseD - 0.2));
+  const sideWallGeo = trackGeo(new THREE.BoxGeometry(0.38, wallH, houseD));
+  const backWallGeo = trackGeo(new THREE.BoxGeometry(houseW, wallH, 0.38));
+  const sidePlinthGeo = trackGeo(new THREE.BoxGeometry(0.45, 0.2, houseD));
+  const backPlinthGeo = trackGeo(new THREE.BoxGeometry(houseW + 0.08, 0.2, 0.45));
+  const roofSlabGeo = trackGeo(new THREE.BoxGeometry(houseW + 0.4, 0.38, houseD + 0.5));
+  const roofEaveGeo = trackGeo(new THREE.BoxGeometry(houseW + 0.5, 0.12, houseD + 0.6));
+  const rugGeo = trackGeo(new THREE.CircleGeometry(2.3, 24));
+  const sofaBaseGeo = trackGeo(new THREE.BoxGeometry(3.1, 0.5, 1.05));
+  const sofaBackGeo = trackGeo(new THREE.BoxGeometry(3.1, 0.65, 0.24));
+  const coffeeTableGeo = trackGeo(new THREE.BoxGeometry(1.6, 0.12, 0.95));
+  const tableLegGeo = trackGeo(new THREE.CylinderGeometry(0.045, 0.045, 0.48, 8));
+  const vaseGeo = trackGeo(new THREE.CylinderGeometry(0.13, 0.16, 0.3, 10));
+  const bedFrameGeo = trackGeo(new THREE.BoxGeometry(2.3, 0.46, 3.1));
+  const pillowGeo = trackGeo(new THREE.BoxGeometry(1.35, 0.18, 0.55));
+  const counterGeo = trackGeo(new THREE.BoxGeometry(1.1, 0.92, 2.8));
+  const sinkBasinGeo = trackGeo(new THREE.BoxGeometry(0.7, 0.18, 0.85));
+  const spoutBaseGeo = trackGeo(new THREE.CylinderGeometry(0.045, 0.055, 0.22, 8));
+  const spoutArmGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.06, 0.06));
+  const waterStreamGeo = trackGeo(new THREE.CylinderGeometry(0.035, 0.045, 0.34, 8));
 
-  // Helper to construct one Explorable Rainbow-Cloud City House at (cx, cz) rotated by rotY
   const buildRainbowCloudHouse = (
     houseIdx: number,
     cx: number,
@@ -358,57 +362,29 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
     const hGroup = new THREE.Group();
     hGroup.position.set(cx, 0, cz);
     hGroup.rotation.y = rotY;
+    const houseRoofMat = pastelRoofMats[houseIdx % pastelRoofMats.length];
+    const houseColorHex = houseRoofMat.color.getHex();
 
-    const houseColorHex = [0xffc6de, 0xbde2ff, 0xffe39e, 0xc9f2c7, 0xdec7ff][
-      houseIdx % 5
-    ];
-    const houseRoofMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: houseColorHex, roughness: 0.55 })
-    );
-
-    // 1. Floor Slab
-    const floorMesh = new THREE.Mesh(houseFloorGeo, houseFloorMat);
-    floorMesh.position.set(0, 0.04, -4.5);
-    floorMesh.receiveShadow = true;
-    addDarkEdges(floorMesh);
-    hGroup.add(floorMesh);
+    // 1. Floor Slab + Cozy Round Rug
+    const floor = new THREE.Mesh(houseFloorGeo, interiorFloorMat);
+    floor.position.set(0, 0.04, -houseD / 2);
+    floor.receiveShadow = true;
+    addDarkEdges(floor);
 
     const rug = new THREE.Mesh(rugGeo, rugMat);
     rug.rotation.x = -Math.PI / 2;
-    rug.position.set(-4.0, 0.095, -4.4);
-    addDarkEdges(rug);
-    hGroup.add(rug);
+    rug.position.set(-4.0 * S, 0.1, -5.0 * S);
+    hGroup.add(floor, rug);
 
-    // 2. Front Cloud-Wave Wall (with arched doorway & see-through flower window)
+    // 2. Cloud-Wave Front Facade
     const frontWallMesh = new THREE.Mesh(frontFacadeGeo, stuccoWhiteMat);
     frontWallMesh.castShadow = true;
     frontWallMesh.receiveShadow = true;
-    addDarkEdges(frontWallMesh, 22);
+    addDarkEdges(frontWallMesh, 30);
     hGroup.add(frontWallMesh);
 
-    // Translucent glass inside the flower window so you can see inside & outside!
-    const winX = -4.15;
-    const winY = 2.45;
-    const winGlass = new THREE.Mesh(flowerWindowGlassGeo, glassMat);
-    winGlass.position.set(winX, winY, -0.18);
-    hGroup.add(winGlass);
-
-    const winInnerRim = new THREE.Mesh(flowerWindowBackRimGeo, darkTrimMat);
-    winInnerRim.position.set(winX, winY, 0.02);
-    hGroup.add(winInnerRim);
-
-    for (let p = 0; p < 6; p++) {
-      const a = (p / 6) * Math.PI * 2;
-      const petal = new THREE.Mesh(flowerFrameDiskGeo, stuccoWhiteMat);
-      petal.rotation.x = Math.PI / 2;
-      petal.position.set(winX + Math.cos(a) * 1.15, winY + Math.sin(a) * 1.15, 0.03);
-      addDarkEdges(petal, 24);
-      hGroup.add(petal);
-    }
-
-    // Sweeping Rainbow Band on Front Wall
     const rBack = new THREE.Mesh(rainbowBackingGeo, darkTrimMat);
-    rBack.position.z = 0.005;
+    rBack.position.z = 0.012;
     hGroup.add(rBack);
     const rainbowBands: THREE.Mesh[] = [];
     rainbowBandGeos.forEach((bGeo, idx) => {
@@ -418,91 +394,97 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
       rainbowBands.push(band);
     });
 
-    // Door Arch Trim + Walkable Low Rainbow Steps
+    // Flower-Shaped See-Through Window
+    const winCx = -4.15 * S;
+    const winCy = 2.25 * S;
+    for (let p = 0; p < 7; p++) {
+      const a = (p / 7) * Math.PI * 2;
+      const lobe = new THREE.Mesh(flowerFrameDiskGeo, stuccoWhiteMat);
+      lobe.rotation.x = Math.PI / 2;
+      lobe.position.set(winCx + Math.cos(a) * 1.4, winCy + Math.sin(a) * 1.4, 0.03);
+      addDarkEdges(lobe, 35);
+      hGroup.add(lobe);
+    }
+    const fWinGlass = new THREE.Mesh(flowerWindowGlassGeo, glassMat);
+    fWinGlass.position.set(winCx, winCy, -0.18);
+    const fWinBackRim = new THREE.Mesh(flowerWindowBackRimGeo, darkTrimMat);
+    fWinBackRim.position.set(winCx, winCy, -0.45);
+    hGroup.add(fWinGlass, fWinBackRim);
+
+    // Arched Door Rim + Walkable Rainbow Steps
     const doorRim = new THREE.Mesh(doorRimGeo, darkTrimMat);
     hGroup.add(doorRim);
-    stepGeos.forEach((sGeo, i) => {
-      const step = new THREE.Mesh(sGeo, stepMats[stepMats.length - 1 - i]);
-      step.position.set(0, 0.21 - i * 0.055, 0.16 + i * 0.3);
-      step.receiveShadow = true;
+
+    stepGeos.forEach((sGeo, idx) => {
+      const step = new THREE.Mesh(sGeo, stepMats[idx]);
+      step.position.set(0, 0.03 + (3 - idx) * 0.055, 0.25 + idx * 0.34);
       addDarkEdges(step);
       hGroup.add(step);
     });
 
-    // Garage Door Visual on Right Exterior
+    // Garage Door Decal
     const garage = new THREE.Mesh(garageGeo, garageMat);
-    garage.position.set(4.25, 1.38, 0.02);
+    garage.position.set(4.5 * S, 1.38 * S, 0.04);
     addDarkEdges(garage);
     hGroup.add(garage);
 
-    [3.2, 4.25, 5.3].forEach((vx, vi) => {
-      const vent = new THREE.Mesh(
-        ventStarGeo,
-        flowerBulbMats[(vi + 1) % flowerBulbMats.length]
-      );
+    // Decorative Pastel Flowers & Star Vents
+    const bigFlowerG = new THREE.Group();
+    bigFlowerG.position.set(-1.3 * S, 4.35 * S, 0.06);
+    for (let p = 0; p < 5; p++) {
+      const a = (p / 5) * Math.PI * 2;
+      const pet = new THREE.Mesh(decalFlowerGeo, flowerBulbMats[0]);
+      pet.rotation.x = Math.PI / 2;
+      pet.position.set(Math.cos(a) * 0.44, Math.sin(a) * 0.44, 0);
+      addDarkEdges(pet);
+      bigFlowerG.add(pet);
+    }
+    const fCenter = new THREE.Mesh(decalFlowerGeo, flowerBulbMats[1]);
+    fCenter.rotation.x = Math.PI / 2;
+    fCenter.position.z = 0.04;
+    bigFlowerG.add(fCenter);
+    hGroup.add(bigFlowerG);
+
+    [2.7 * S, 3.6 * S, 4.5 * S, 5.4 * S].forEach((vx) => {
+      const vent = new THREE.Mesh(ventStarGeo, darkTrimMat);
       vent.rotation.x = Math.PI / 2;
-      vent.position.set(vx, 3.8, 0.04);
-      addDarkEdges(vent);
+      vent.position.set(vx, 3.45 * S, 0.03);
       hGroup.add(vent);
     });
 
-    // Pink Flower Decals on Facade
-    [
-      { x: -0.95, y: 4.35, s: 0.95, c: 0 },
-      { x: 1.55, y: 2.65, s: 0.65, c: 4 },
-    ].forEach((fd) => {
-      const fCenter = new THREE.Mesh(decalFlowerGeo, flowerBulbMats[1]);
-      fCenter.rotation.x = Math.PI / 2;
-      fCenter.scale.setScalar(fd.s * 0.6);
-      fCenter.position.set(fd.x, fd.y, 0.05);
-      hGroup.add(fCenter);
-      for (let p = 0; p < 5; p++) {
-        const a = (p / 5) * Math.PI * 2;
-        const fPetal = new THREE.Mesh(decalFlowerGeo, flowerBulbMats[fd.c]);
-        fPetal.rotation.x = Math.PI / 2;
-        fPetal.scale.setScalar(fd.s * 0.65);
-        fPetal.position.set(
-          fd.x + Math.cos(a) * 0.24 * fd.s,
-          fd.y + Math.sin(a) * 0.24 * fd.s,
-          0.03
-        );
-        hGroup.add(fPetal);
-      }
-    });
-
-    // 3. Left, Right & Back Perimeter Walls + Dark Plinths
+    // 3. Left, Right & Back Interior Walls + Dark Plinths
     const leftWall = new THREE.Mesh(sideWallGeo, stuccoWhiteMat);
-    leftWall.position.set(-7.08, 1.925, -4.5);
+    leftWall.position.set(-houseW / 2 + 0.18, wallH / 2, -houseD / 2);
     leftWall.castShadow = true;
     leftWall.receiveShadow = true;
     addDarkEdges(leftWall);
-    const leftPlinth = new THREE.Mesh(sidePlinthGeo, darkTrimMat);
-    leftPlinth.position.set(-7.08, 0.09, -4.5);
 
     const rightWall = new THREE.Mesh(sideWallGeo, stuccoWhiteMat);
-    rightWall.position.set(7.08, 1.925, -4.5);
+    rightWall.position.set(houseW / 2 - 0.18, wallH / 2, -houseD / 2);
     rightWall.castShadow = true;
     rightWall.receiveShadow = true;
     addDarkEdges(rightWall);
-    const rightPlinth = new THREE.Mesh(sidePlinthGeo, darkTrimMat);
-    rightPlinth.position.set(7.08, 0.09, -4.5);
 
     const backWall = new THREE.Mesh(backWallGeo, stuccoWhiteMat);
-    backWall.position.set(0, 1.925, -8.83);
+    backWall.position.set(0, wallH / 2, -houseD + 0.18);
     backWall.castShadow = true;
     backWall.receiveShadow = true;
     addDarkEdges(backWall);
+
+    const leftPlinth = new THREE.Mesh(sidePlinthGeo, darkTrimMat);
+    leftPlinth.position.set(-houseW / 2 + 0.18, 0.1, -houseD / 2);
+    const rightPlinth = new THREE.Mesh(sidePlinthGeo, darkTrimMat);
+    rightPlinth.position.set(houseW / 2 - 0.18, 0.1, -houseD / 2);
     const backPlinth = new THREE.Mesh(backPlinthGeo, darkTrimMat);
-    backPlinth.position.set(0, 0.09, -8.83);
+    backPlinth.position.set(0, 0.1, -houseD + 0.18);
+    hGroup.add(leftWall, rightWall, backWall, leftPlinth, rightPlinth, backPlinth);
 
-    hGroup.add(leftWall, leftPlinth, rightWall, rightPlinth, backWall, backPlinth);
-
-    // 4. Removable Roof Group (Hides automatically when Nubelle walks inside!)
+    // 4. Removable Roof Group
     const roofGroup = new THREE.Group();
     const roofEave = new THREE.Mesh(roofEaveGeo, darkTrimMat);
-    roofEave.position.set(0, 3.86, -4.5);
+    roofEave.position.set(0, wallH + 0.02, -houseD / 2);
     const roofSlab = new THREE.Mesh(roofSlabGeo, houseRoofMat);
-    roofSlab.position.set(0, 4.02, -4.5);
+    roofSlab.position.set(0, wallH + 0.2, -houseD / 2);
     roofSlab.castShadow = true;
     addDarkEdges(roofSlab);
 
@@ -510,99 +492,99 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
     upperDome.castShadow = true;
     addDarkEdges(upperDome, 24);
     const upperWin = new THREE.Mesh(upperWinGeo, warmDoorGlowMat);
-    upperWin.position.set(0, 4.95, -0.4);
+    upperWin.position.set(0, 4.45 * S, -0.55);
     addDarkEdges(upperWin);
 
     const railTop = new THREE.Mesh(balconyTopRailGeo, railGreyBlueMat);
-    railTop.position.set(0, 4.82, 0.25);
+    railTop.position.set(0, 4.28 * S, 0.32);
     addDarkEdges(railTop);
     roofGroup.add(roofEave, roofSlab, upperDome, upperWin, railTop);
     for (let r = -4; r <= 4; r++) {
       const bar = new THREE.Mesh(balconyRailBarGeo, railGreyBlueMat);
-      bar.position.set(r * 0.25, 4.5, 0.25);
+      bar.position.set(r * 0.34, 3.98 * S, 0.32);
       addDarkEdges(bar);
       roofGroup.add(bar);
     }
 
     const ridgeBulbs: [number, number][] = [
-      [-6.1, 4.25],
-      [-4.9, 5.05],
-      [-3.5, 5.15],
-      [-2.1, 4.65],
-      [-1.0, 5.75],
-      [0.0, 6.22],
-      [1.05, 5.7],
-      [2.3, 4.65],
-      [3.9, 4.72],
+      [-6.1 * S, 3.8 * S],
+      [-4.9 * S, 4.55 * S],
+      [-3.5 * S, 4.65 * S],
+      [-2.1 * S, 4.15 * S],
+      [-1.0 * S, 5.1 * S],
+      [0.0, 5.55 * S],
+      [1.05 * S, 5.05 * S],
+      [2.3 * S, 4.15 * S],
+      [3.9 * S, 4.22 * S],
     ];
     ridgeBulbs.forEach(([bx, by], idx) => {
       const bulb = new THREE.Mesh(bulbGeo, flowerBulbMats[idx % flowerBulbMats.length]);
-      bulb.position.set(bx, by, 0.08);
+      bulb.position.set(bx, by, 0.12);
       roofGroup.add(bulb);
     });
     hGroup.add(roofGroup);
 
-    // 5. Front Planters & Driveway Pad (kept clear of doorway center x = -1.3..+1.3!)
+    // 5. Front Planters & Driveway Pad (clear of doorway -1.8..+1.8!)
     const leftPlanter = new THREE.Mesh(planterBoxGeo, stuccoWhiteMat);
-    leftPlanter.position.set(-4.15, 0.31, 0.45);
+    leftPlanter.position.set(-4.35 * S, 0.32, 0.56);
     leftPlanter.castShadow = true;
     addDarkEdges(leftPlanter);
     const leftBush = new THREE.Mesh(bushGeo, foliageGreenMat);
-    leftBush.position.set(-4.15, 0.65, 0.45);
+    leftBush.position.set(-4.35 * S, 0.68, 0.56);
     hGroup.add(leftPlanter, leftBush);
 
     const rightPlanter = new THREE.Mesh(planterRoundGeo, stuccoWhiteMat);
-    rightPlanter.position.set(1.9, 0.31, 0.45);
+    rightPlanter.position.set(2.15 * S, 0.32, 0.56);
     addDarkEdges(rightPlanter);
     const rightBush = new THREE.Mesh(bushRoundGeo, foliageGreenMat);
-    rightBush.position.set(1.9, 0.65, 0.45);
+    rightBush.position.set(2.15 * S, 0.68, 0.56);
     hGroup.add(rightPlanter, rightBush);
 
-    [-5.8, -4.9, -4.15, -3.3, -2.5, 1.75, 2.05].forEach((fx, fi) => {
+    [-5.8 * S, -4.9 * S, -4.15 * S, -3.3 * S, -2.5 * S, 1.95 * S, 2.35 * S].forEach((fx, fi) => {
       const stem = new THREE.Mesh(stemGeo, foliageGreenMat);
-      stem.position.set(fx, 0.88, 0.55);
+      stem.position.set(fx, 0.94, 0.66);
       const blossom = new THREE.Mesh(
         flowerHeadGeo,
         flowerBulbMats[fi % flowerBulbMats.length]
       );
       blossom.rotation.x = Math.PI / 2 - 0.3;
-      blossom.position.set(fx, 1.08, 0.58);
+      blossom.position.set(fx, 1.16, 0.7);
       addDarkEdges(blossom);
       hGroup.add(stem, blossom);
     });
 
     const driveway = new THREE.Mesh(drivewayGeo, drivewayMat);
-    driveway.position.set(0, 0.02, 2.38);
+    driveway.position.set(0, 0.02, 2.75);
     driveway.receiveShadow = true;
     addDarkEdges(driveway);
     hGroup.add(driveway);
 
-    // 6. Interactive Front Pink Door (with Hinge & Collider!)
-    const doorWorld = toWorldPos(cx, cz, rotY, 0, -0.18);
+    // 6. Wide Interactive Front Pink Door (2.6m wide!)
+    const doorWorld = toWorldPos(cx, cz, rotY, 0, -0.2);
     buildDoorWithPivot(
       `house-${houseIdx}-door`,
       `Puerta Casa ${houseIdx}`,
       doorWorld.x,
       doorWorld.z,
       rotY,
-      1.84,
-      2.65
+      2.6,
+      3.35
     );
 
-    // 7. Furnished Interior inside Every House!
-    // 7a. Living Room Sofa (interactive to sit!) & Coffee Table
+    // 7. Spacious Furnished Interior
+    // 7a. Living Room Sofa & Coffee Table (Back-Left)
     const sofaG = new THREE.Group();
-    sofaG.position.set(-4.1, 0, -5.8);
+    sofaG.position.set(-4.2 * S, 0, -6.2 * S);
     const sofaSeat = new THREE.Mesh(sofaBaseGeo, sofaMat);
     sofaSeat.position.y = 0.28;
     addDarkEdges(sofaSeat);
     const sofaBack = new THREE.Mesh(sofaBackGeo, sofaMat);
-    sofaBack.position.set(0, 0.66, -0.34);
+    sofaBack.position.set(0, 0.68, -0.4);
     addDarkEdges(sofaBack);
     sofaG.add(sofaSeat, sofaBack);
     hGroup.add(sofaG);
 
-    const sofaWorld = toWorldPos(cx, cz, rotY, -4.1, -5.8);
+    const sofaWorld = toWorldPos(cx, cz, rotY, -4.2 * S, -6.2 * S);
     registerInteractive(
       {
         id: `house-${houseIdx}-sofa`,
@@ -611,7 +593,7 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
         actionLabel: 'Sentarse en Sofá',
         mesh: sofaG,
         worldPos: new THREE.Vector3(sofaWorld.x, 0.55, sofaWorld.z),
-        radius: 2.1,
+        radius: 2.4,
         seatPos: new THREE.Vector3(sofaWorld.x, 0.54, sofaWorld.z),
         seatYaw: rotY,
       },
@@ -619,31 +601,31 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
     );
 
     const cTableG = new THREE.Group();
-    cTableG.position.set(-4.1, 0, -4.2);
+    cTableG.position.set(-4.2 * S, 0, -4.3 * S);
     const cTop = new THREE.Mesh(coffeeTableGeo, woodMat);
-    cTop.position.y = 0.48;
+    cTop.position.y = 0.5;
     addDarkEdges(cTop);
     cTableG.add(cTop);
     [
-      [-0.52, -0.28],
-      [0.52, -0.28],
-      [-0.52, 0.28],
-      [0.52, 0.28],
+      [-0.62, -0.34],
+      [0.62, -0.34],
+      [-0.62, 0.34],
+      [0.62, 0.34],
     ].forEach(([lx, lz]) => {
       const leg = new THREE.Mesh(tableLegGeo, darkTrimMat);
-      leg.position.set(lx, 0.24, lz);
+      leg.position.set(lx, 0.25, lz);
       cTableG.add(leg);
     });
     const propG = new THREE.Group();
     propG.position.set(0, 0.88, 0);
     const vase = new THREE.Mesh(vaseGeo, flowerBulbMats[houseIdx % flowerBulbMats.length]);
-    vase.position.y = -0.22;
+    vase.position.y = -0.2;
     addDarkEdges(vase);
     propG.add(vase);
     cTableG.add(propG);
     hGroup.add(cTableG);
-    colliders.push(toWorldBox(cx, cz, rotY, -4.75, -3.45, -4.6, -3.8));
-    const tableWorld = toWorldPos(cx, cz, rotY, -4.1, -4.2);
+    colliders.push(toWorldBox(cx, cz, rotY, -4.2 * S - 0.85, -4.2 * S + 0.85, -4.3 * S - 0.5, -4.3 * S + 0.5));
+    const tableWorld = toWorldPos(cx, cz, rotY, -4.2 * S, -4.3 * S);
     registerInteractive(
       {
         id: `house-${houseIdx}-table`,
@@ -652,25 +634,25 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
         actionLabel: 'Ver Mesa',
         mesh: cTableG,
         worldPos: new THREE.Vector3(tableWorld.x, 0.6, tableWorld.z),
-        radius: 2.0,
+        radius: 2.3,
         propGroup: propG,
       },
       cTableG
     );
 
-    // 7b. Cozy Pastel Bed (Back-Right) - interactive to sit/rest!
+    // 7b. Cozy Pastel Bed (Back-Right)
     const bedG = new THREE.Group();
-    bedG.position.set(4.1, 0, -6.7);
+    bedG.position.set(4.1 * S, 0, -6.8 * S);
     const bedBase = new THREE.Mesh(bedFrameGeo, bedBlanketMat);
-    bedBase.position.y = 0.25;
+    bedBase.position.y = 0.26;
     addDarkEdges(bedBase);
     const pillow = new THREE.Mesh(pillowGeo, stuccoWhiteMat);
-    pillow.position.set(0, 0.52, -0.85);
+    pillow.position.set(0, 0.54, -1.05);
     addDarkEdges(pillow);
     bedG.add(bedBase, pillow);
     hGroup.add(bedG);
 
-    const bedWorld = toWorldPos(cx, cz, rotY, 4.1, -6.5);
+    const bedWorld = toWorldPos(cx, cz, rotY, 4.1 * S, -6.5 * S);
     registerInteractive(
       {
         id: `house-${houseIdx}-bed`,
@@ -679,7 +661,7 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
         actionLabel: 'Descansar en Cama',
         mesh: bedG,
         worldPos: new THREE.Vector3(bedWorld.x, 0.5, bedWorld.z),
-        radius: 2.2,
+        radius: 2.5,
         seatPos: new THREE.Vector3(bedWorld.x, 0.48, bedWorld.z),
         seatYaw: rotY,
       },
@@ -688,24 +670,26 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
 
     // 7c. Mini Kitchenette Counter + Interactive Faucet (Right Wall)
     const kitG = new THREE.Group();
-    kitG.position.set(6.1, 0, -3.3);
+    kitG.position.set(houseW / 2 - 0.95, 0, -3.5 * S);
     const counter = new THREE.Mesh(counterGeo, stuccoWhiteMat);
-    counter.position.y = 0.44;
+    counter.position.y = 0.46;
     addDarkEdges(counter);
     const basin = new THREE.Mesh(sinkBasinGeo, ceramicMat);
-    basin.position.set(0, 0.92, 0);
+    basin.position.set(0, 0.96, 0);
     addDarkEdges(basin);
     const spoutB = new THREE.Mesh(spoutBaseGeo, chromeMat);
-    spoutB.position.set(0.2, 1.06, 0);
+    spoutB.position.set(0.24, 1.12, 0);
     const spoutA = new THREE.Mesh(spoutArmGeo, chromeMat);
-    spoutA.position.set(0.1, 1.15, 0);
+    spoutA.position.set(0.12, 1.22, 0);
     const waterStream = new THREE.Mesh(waterStreamGeo, waterMat);
-    waterStream.position.set(0.02, 0.99, 0);
+    waterStream.position.set(0.02, 1.04, 0);
     waterStream.visible = false;
     kitG.add(counter, basin, spoutB, spoutA, waterStream);
     hGroup.add(kitG);
-    colliders.push(toWorldBox(cx, cz, rotY, 5.55, 6.65, -4.45, -2.15));
-    const kitWorld = toWorldPos(cx, cz, rotY, 6.1, -3.3);
+    colliders.push(
+      toWorldBox(cx, cz, rotY, houseW / 2 - 1.55, houseW / 2 - 0.35, -3.5 * S - 1.45, -3.5 * S + 1.45)
+    );
+    const kitWorld = toWorldPos(cx, cz, rotY, houseW / 2 - 0.95, -3.5 * S);
     registerInteractive(
       {
         id: `house-${houseIdx}-faucet`,
@@ -713,8 +697,8 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
         label: 'Grifo de Cocina',
         actionLabel: 'Abrir Grifo',
         mesh: kitG,
-        worldPos: new THREE.Vector3(kitWorld.x, 1.0, kitWorld.z),
-        radius: 2.2,
+        worldPos: new THREE.Vector3(kitWorld.x, 1.05, kitWorld.z),
+        radius: 2.5,
         isOpen: false,
         waterMesh: waterStream,
       },
@@ -723,7 +707,7 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
 
     group.add(hGroup);
 
-    // 8. Wall Colliders & FadeOccluders (so walls behind Nubelle turn transparent!)
+    // 8. Wall Colliders & FadeOccluders
     const addHouseWallColliderAndFade = (
       minLx: number,
       maxLx: number,
@@ -759,27 +743,39 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
       });
     };
 
-    // Front wall split around doorway (-0.94..+0.94) + full front facade fade
-    addHouseWallColliderAndFade(-7.25, -0.94, -0.4, 0.05, 0, 5.4, [
+    // Front wall split around wide 2.6m doorway (-1.3..+1.3)
+    addHouseWallColliderAndFade(-houseW / 2, -doorHalfW, -0.45, 0.05, 0, 6.8, [
       frontWallMesh,
       rBack,
       ...rainbowBands,
       garage,
     ]);
-    addHouseWallColliderAndFade(0.94, 7.25, -0.4, 0.05, 0, 5.4, [
+    addHouseWallColliderAndFade(doorHalfW, houseW / 2, -0.45, 0.05, 0, 6.8, [
       frontWallMesh,
       rBack,
       ...rainbowBands,
       garage,
     ]);
-    addHouseWallColliderAndFade(-7.25, -6.9, -9.0, 0, 0, 3.85, [leftWall, leftPlinth]);
-    addHouseWallColliderAndFade(6.9, 7.25, -9.0, 0, 0, 3.85, [rightWall, rightPlinth]);
-    addHouseWallColliderAndFade(-7.25, 7.25, -9.0, -8.65, 0, 3.85, [backWall, backPlinth]);
-    // Front planters colliders
-    colliders.push(toWorldBox(cx, cz, rotY, -6.25, -2.05, -0.05, 0.92));
-    colliders.push(toWorldBox(cx, cz, rotY, 1.25, 2.55, -0.18, 1.1));
+    addHouseWallColliderAndFade(-houseW / 2, -houseW / 2 + 0.4, -houseD, 0, 0, wallH, [
+      leftWall,
+      leftPlinth,
+    ]);
+    addHouseWallColliderAndFade(houseW / 2 - 0.4, houseW / 2, -houseD, 0, 0, wallH, [
+      rightWall,
+      rightPlinth,
+    ]);
+    addHouseWallColliderAndFade(-houseW / 2, houseW / 2, -houseD, -houseD + 0.4, 0, wallH, [
+      backWall,
+      backPlinth,
+    ]);
+    // Front planters colliders (well clear of central 3.6m doorway zone!)
+    colliders.push(
+      toWorldBox(cx, cz, rotY, -4.35 * S - 2.95, -4.35 * S + 2.95, -0.05, 1.15)
+    );
+    colliders.push(
+      toWorldBox(cx, cz, rotY, 2.15 * S - 0.85, 2.15 * S + 0.85, -0.25, 1.4)
+    );
 
-    // Register house in buildings so entering hides its roof & updates the zone title!
     buildings.push({
       spec: {
         id: `casa-arcoiris-${houseIdx}`,
@@ -787,20 +783,20 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
         kind: 'house',
         cx,
         cz,
-        width: 14.5,
-        depth: 9.0,
-        height: 4.0,
+        width: houseW,
+        depth: houseD,
+        height: wallH,
         wallColor: 0xfbf9ff,
         roofColor: houseColorHex,
         doorSide: 'south',
       },
       roofGroup,
-      interiorBounds: toWorldBox(cx, cz, rotY, -6.9, 6.9, -8.65, -0.35),
+      interiorBounds: toWorldBox(cx, cz, rotY, -houseW / 2 + 0.35, houseW / 2 - 0.35, -houseD + 0.35, -0.4),
     });
   };
 
   // =========================================================================
-  // 2. SURROUNDING CITY ROAD STRIPS, LANE DASHES & 14 EXPLORABLE HOUSES
+  // 2. EXPANDED CITY ROAD STRIPS, LANE DASHES & 14 EXPLORABLE HOUSES (~1.4x)
   // =========================================================================
   const citySidewalkMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xd9e0ee, roughness: 0.78 })
@@ -810,21 +806,21 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
   );
 
   const eastRoad = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(11, 160)),
+    trackGeo(new THREE.PlaneGeometry(13, 210)),
     asphaltEastMat
   );
   eastRoad.rotation.x = -Math.PI / 2;
-  eastRoad.position.set(43.5, -0.02, 0);
+  eastRoad.position.set(60.5, -0.02, 0);
   eastRoad.receiveShadow = true;
   group.add(eastRoad);
 
-  const dashGeo = trackGeo(new THREE.PlaneGeometry(2.4, 0.24));
+  const dashGeo = trackGeo(new THREE.PlaneGeometry(2.8, 0.28));
   const dashesNS: [number, number, number][] = [];
-  for (let x = -56; x <= 56; x += 6) {
-    dashesNS.push([x, -35.5, 0], [x, 35.5, 0]);
+  for (let x = -72; x <= 72; x += 7) {
+    dashesNS.push([x, -49.5, 0], [x, 49.5, 0]);
   }
-  for (let z = -44; z <= 44; z += 6) {
-    dashesNS.push([-43.5, z, Math.PI / 2], [43.5, z, Math.PI / 2]);
+  for (let z = -60; z <= 60; z += 7) {
+    dashesNS.push([-60.5, z, Math.PI / 2], [60.5, z, Math.PI / 2]);
   }
   const dashInst = new THREE.InstancedMesh(dashGeo, darkRoadLineMat, dashesNS.length);
   const dummy = new THREE.Object3D();
@@ -839,10 +835,10 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
   group.add(dashInst);
 
   const outerWalkSpecs: [number, number, number, number][] = [
-    [0, -42.6, 110, 3.2],
-    [0, 42.6, 110, 3.2],
-    [-50.6, 0, 3.2, 82],
-    [50.6, 0, 3.2, 82],
+    [0, -57.8, 146, 3.6],
+    [0, 57.8, 146, 3.6],
+    [-68.8, 0, 3.6, 114],
+    [68.8, 0, 3.6, 114],
   ];
   outerWalkSpecs.forEach(([sx, sz, sw, sd]) => {
     const swMesh = new THREE.Mesh(
@@ -858,11 +854,11 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
 
   let houseNumber = 1;
   // North Row along Av. del Sol
-  [-32, -11, 11, 32].forEach((hx) => buildRainbowCloudHouse(houseNumber++, hx, -45.75, 0));
+  [-45, -15, 15, 45].forEach((hx) => buildRainbowCloudHouse(houseNumber++, hx, -64.5, 0));
   // South Row along Diamante
-  [-32, -11, 11, 32].forEach((hx) => buildRainbowCloudHouse(houseNumber++, hx, 45.75, Math.PI));
+  [-45, -15, 15, 45].forEach((hx) => buildRainbowCloudHouse(houseNumber++, hx, 64.5, Math.PI));
   // West Row along Vía Láctea
-  [-22, 0, 22].forEach((hz) => buildRainbowCloudHouse(houseNumber++, -53.75, hz, Math.PI / 2));
+  [-30, 0, 30].forEach((hz) => buildRainbowCloudHouse(houseNumber++, -75.5, hz, Math.PI / 2));
   // East Row across East Avenue
-  [-22, 0, 22].forEach((hz) => buildRainbowCloudHouse(houseNumber++, 53.75, hz, -Math.PI / 2));
+  [-30, 0, 30].forEach((hz) => buildRainbowCloudHouse(houseNumber++, 75.5, hz, -Math.PI / 2));
 }
