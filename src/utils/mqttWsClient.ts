@@ -2,8 +2,9 @@
 // Enables instant serverless real-time multiplayer & WebRTC signaling across APK, 4G, and Wi-Fi.
 
 export const MQTT_BROKERS = [
-  'wss://broker.emqx.io:8884/mqtt',
   'wss://broker.hivemq.com:8884/mqtt',
+  'wss://broker.emqx.io:8884/mqtt',
+  'wss://test.mosquitto.org:8081/mqtt',
 ] as const;
 
 const textEncoder = new TextEncoder();
@@ -143,7 +144,15 @@ export class MqttWsClient {
     window.clearTimeout(this.connectTimeoutTimer);
     window.clearInterval(this.pingTimer);
 
-    const url = MQTT_BROKERS[this.brokerIndex % MQTT_BROKERS.length];
+    const attemptIdx = this.brokerIndex % MQTT_BROKERS.length;
+    const url = MQTT_BROKERS[attemptIdx];
+    let rotated = false;
+    const rotateBrokerOnce = () => {
+      if (rotated) return;
+      rotated = true;
+      this.brokerIndex = (attemptIdx + 1) % MQTT_BROKERS.length;
+    };
+
     try {
       const ws = new WebSocket(url, 'mqtt');
       ws.binaryType = 'arraybuffer';
@@ -152,14 +161,14 @@ export class MqttWsClient {
 
       this.connectTimeoutTimer = window.setTimeout(() => {
         if (!this.connected && !this.closedByUser) {
-          this.brokerIndex = (this.brokerIndex + 1) % MQTT_BROKERS.length;
+          rotateBrokerOnce();
           try {
             ws.close();
           } catch {
             // Ignore close failure
           }
         }
-      }, 4500);
+      }, 3500);
 
       ws.onopen = () => {
         if (this.closedByUser) {
@@ -194,18 +203,18 @@ export class MqttWsClient {
         }
         if (this.closedByUser) return;
         if (!wasConnected) {
-          this.brokerIndex = (this.brokerIndex + 1) % MQTT_BROKERS.length;
+          rotateBrokerOnce();
         }
         window.clearTimeout(this.reconnectTimer);
         this.reconnectTimer = window.setTimeout(() => {
           this.openSocket();
-        }, 1400);
+        }, 700);
       };
     } catch {
-      this.brokerIndex = (this.brokerIndex + 1) % MQTT_BROKERS.length;
+      rotateBrokerOnce();
       this.reconnectTimer = window.setTimeout(() => {
         this.openSocket();
-      }, 1600);
+      }, 900);
     }
   }
 

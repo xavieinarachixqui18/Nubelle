@@ -140,7 +140,9 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
 
   const [selfId, setSelfId] = useState<string>('local-p1');
   const [roomCode, setRoomCode] = useState<string>(
-    (sessionConfig.roomCode || 'SOL1').toUpperCase()
+    sessionConfig.createNewRoom && !sessionConfig.roomCode
+      ? '...'
+      : (sessionConfig.roomCode || 'SOL1').toUpperCase()
   );
   const [onlineStatus, setOnlineStatus] = useState<OnlineStatus>(
     sessionConfig.mode === 'online' ? 'connecting' : 'connected'
@@ -331,6 +333,7 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
 
     clientRef.current = client;
     setSelfId(client.selfId);
+    setRoomCode(client.roomCode);
 
     return () => {
       if (!launchedRef.current) {
@@ -495,9 +498,9 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
 
     const width = container.clientWidth || 360;
     const height = container.clientHeight || 480;
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 40);
-    camera.position.set(0, 1.55, 6.2);
-    camera.lookAt(0, 0.95, 0);
+    const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 40);
+    camera.position.set(0, 1.85, 7.2);
+    camera.lookAt(0, 1.48, 0);
 
     // Warm key + cool/bright studio fill
     const hemi = new THREE.HemisphereLight(0xffffff, 0xf2ecf6, 1.05);
@@ -606,11 +609,11 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
           const labelMat = new THREE.SpriteMaterial({
             map: labelTexture,
             transparent: true,
-            depthTest: false,
+            depthTest: true,
           });
           const labelSprite = new THREE.Sprite(labelMat);
-          labelSprite.scale.set(1.55, 0.54, 1);
-          labelSprite.position.set(targetX, 2.28, 0);
+          labelSprite.scale.set(1.62, 0.56, 1);
+          labelSprite.position.set(targetX, 3.42, 0);
           scene.add(labelSprite);
 
           entry = {
@@ -640,8 +643,14 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
         }
       });
 
-      // Adjust camera slightly wider if 3-4 players join
-      const desiredZ = count >= 3 ? 6.9 + (count - 2) * 0.7 : 6.1;
+      // Adjust camera slightly wider if 3-4 players join or on narrow portrait screens
+      const aspect = Math.max(
+        0.48,
+        (container.clientWidth || 360) / (container.clientHeight || 480)
+      );
+      const portraitBoost = aspect < 1 ? (1 - aspect) * 3.0 : 0;
+      const desiredZ =
+        (count >= 3 ? 8.2 + (count - 2) * 0.85 : 7.0) + portraitBoost;
       camera.userData.desiredZ = desiredZ;
     };
 
@@ -691,14 +700,14 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
       const desiredZ =
         typeof camera.userData.desiredZ === 'number'
           ? camera.userData.desiredZ
-          : 6.1;
+          : 7.2;
       camera.position.z = THREE.MathUtils.damp(
         camera.position.z,
         desiredZ,
         5,
         dt
       );
-      camera.lookAt(0, 0.96, 0);
+      camera.lookAt(0, 1.48, 0);
 
       let idx = 0;
       entries.forEach((entry) => {
@@ -726,7 +735,7 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
 
         entry.labelSprite.position.set(
           entry.currentX,
-          2.24 + readyBoost * 0.85,
+          3.42 + readyBoost * 0.85,
           0
         );
 
@@ -936,7 +945,7 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
                 {myReady
                   ? sessionConfig.mode === 'local'
                     ? 'Cancelar Inicio'
-                    : '✓ ¡Estoy Listo! (Cancelar)'
+                    : '¡Estoy Listo! (Cancelar)'
                   : '¡Estoy Listo!'}
               </span>
             </button>
