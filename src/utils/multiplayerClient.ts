@@ -1,20 +1,5 @@
-import {
-  addDoc,
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  limit,
-  onSnapshot,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-  Timestamp,
-  updateDoc,
-} from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type { CharacterId } from '../three/buildBlackDogModel';
+import { LOBBY_TOPIC_PREFIX, MqttWsClient } from './mqttWsClient';
 
 export type MultiplayerMode = 'solo' | 'local' | 'online';
 export type MultiplayerGameId =
@@ -329,7 +314,9 @@ function clampNum(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Number(val.toFixed(3))));
 }
 
-function sanitizeEquipped(eq: Record<string, boolean> | undefined): Record<string, boolean> {
+function sanitizeEquipped(
+  eq: Record<string, boolean> | undefined
+): Record<string, boolean> {
   const out: Record<string, boolean> = {};
   if (!eq || typeof eq !== 'object') return out;
   const entries = Object.entries(eq).slice(0, 20);
@@ -337,18 +324,6 @@ function sanitizeEquipped(eq: Record<string, boolean> | undefined): Record<strin
     if (k && typeof k === 'string') {
       out[k.slice(0, 32)] = Boolean(v);
     }
-  }
-  return out;
-}
-
-function cleanMap(obj: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  let count = 0;
-  for (const [k, v] of Object.entries(obj)) {
-    if (v === undefined) continue;
-    if (count >= 24) break;
-    out[k] = v;
-    count++;
   }
   return out;
 }
@@ -391,29 +366,34 @@ export class OnlineRoomClient {
     yaw: number;
     equipped: Record<string, boolean>;
   };
-  public selfId = '';
-  public roomCode = '';
-  private hostUid = '';
-  private participantUids: string[] = [];
-  private isHost = false;
-  private joinedAtMs = Date.now();
-  private seqCounter = 1;
 
-  private unsubRoom: (() => void) | null = null;
-  private unsubPlayers: (() => void) | null = null;
-  private unsubEvents: (() => void) | null = null;
+  public selfId: string;
+  public roomCode: string;
+  private hostUid = '';
+  private isHost: boolean;
+  private seqCounter = 1;
+  private initialized = false;
+
+  private mqtt: MqttWsClient | null = null;
+  private eventsTopic = '';
+  private posPrefix = '';
+  private lobbyTopic = '';
 
   private knownPlayers = new Map<string, RemotePlayerState>();
+  private lastSeenByPeer = new Map<string, number>();
   private seenEvents = new Set<string>();
-  private seenFastIds = new Set<string>();
   private peers = new Map<string, PeerConnectionEntry>();
 
-  private lastPlayerFirestoreWriteMs = 0;
-  private lastRaceFirestoreWriteMs = 0;
+  private lastSelfState: Omit<RemotePlayerState, 'id'>;
+  private lastMqttPosSentMs = 0;
+  private lastMqttRaceSentMs = 0;
   private lastSittingFlag = false;
   private lastSlidingFlag = false;
   private lastCharacter: CharacterId = 'nubelle';
-  private initialized = false;
+
+  private lobbyHeartbeatTimer = 0;
+  private helloRetryTimer = 0;
+  private prunePeersTimer = 0;
 
   private currentDoors: Record<string, boolean> = {};
   private currentBroken: Record<string, boolean> = {};
@@ -477,429 +457,241 @@ export class OnlineRoomClient {
   ) {
     this.joinPayload = joinPayload;
     this.callbacks = callbacks;
+    this.selfId = `p-${Date.now().toString(36)}-${Math.random()
+      .toString(36)
+      .slice(2, 7)}`;
+
+    const useCreate = Boolean(joinPayload.createNewRoom);
+    this.roomCode =
+      useCreate && !joinPayload.code
+        ? generateRoomCode()
+        : sanitizeCode(joinPayload.code);
+    this.isHost = useCreate;
+    this.hostUid = useCreate ? this.selfId : '';
+
+    this.eventsTopic = `pixelheart/v2/rooms/${this.roomCode}/events`;
+    this.posPrefix = `pixelheart/v2/rooms/${this.roomCode}/pos/`;
+    this.lobbyTopic = `${LOBBY_TOPIC_PREFIX}${this.roomCode}`;
+
     this.lastCharacter = joinPayload.character;
-    void this.connect();
+    this.lastSelfState = {
+      name: sanitizeName(joinPayload.name),
+      character: joinPayload.character === 'perrito' ? 'perrito' : 'nubelle',
+      x: clampNum(joinPayload.x, -950, 950),
+      y: clampNum(joinPayload.y, -90, 450),
+      z: clampNum(joinPayload.z, -950, 950),
+      yaw: normalizeYaw(joinPayload.yaw),
+      isMoving: false,
+      isSitting: false,
+      isSliding: false,
+      punchTimer: 0,
+      equipped: sanitizeEquipped(joinPayload.equipped),
+    };
+
+    this.connect();
   }
 
-  private async connect() {
+  private connect() {
     if (this.closedByUser) return;
     this.callbacks.onStatusChange?.('connecting');
 
-    const user = auth.currentUser;
-    if (!user || !user.emailVerified) {
-      this.callbacks.onStatusChange?.('error');
-      this.callbacks.onRoomError?.(
-        'Debes iniciar sesión con Google para jugar Multijugador en Línea.'
-      );
-      return;
-    }
-
-    this.selfId = user.uid;
-    this.joinedAtMs = Date.now();
-
-    try {
-      const requestedCode =
-        this.joinPayload.createNewRoom && !this.joinPayload.code
-          ? generateRoomCode()
-          : sanitizeCode(this.joinPayload.code);
-
-      if (this.joinPayload.createNewRoom) {
-        await this.createRoomAsHost(requestedCode, user.uid);
-      } else {
-        await this.joinRoomAsGuest(requestedCode, user.uid);
-      }
-
-      if (this.closedByUser) return;
-
-      await this.upsertSelfPlayerDoc();
-      this.attachRoomListeners();
-    } catch (err) {
-      if (this.closedByUser) return;
-      this.callbacks.onStatusChange?.('error');
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'No se pudo conectar a la sala multijugador.';
-      this.callbacks.onRoomError?.(msg);
-    }
-  }
-
-  private async createRoomAsHost(preferredCode: string, uid: string) {
-    let targetCode = preferredCode;
-    let roomRef = doc(db, 'rooms', targetCode);
-
-    try {
-      const existing = await getDoc(roomRef);
-      if (existing.exists()) {
-        const d = existing.data();
-        if (d.hostUid === uid) {
-          await deleteDoc(roomRef);
-        } else if (d.status !== 'ended') {
-          targetCode = generateRoomCode();
-          roomRef = doc(db, 'rooms', targetCode);
-        }
-      }
-    } catch {
-      targetCode = generateRoomCode();
-      roomRef = doc(db, 'rooms', targetCode);
-    }
-
-    this.roomCode = targetCode;
-    this.hostUid = uid;
-    this.isHost = true;
-    this.participantUids = [uid];
-
-    const roomPath = `rooms/${this.roomCode}`;
-    try {
-      await setDoc(roomRef, {
-        code: this.roomCode,
-        hostUid: uid,
-        hostName: sanitizeName(this.joinPayload.name),
-        hostCharacter:
-          this.joinPayload.character === 'perrito' ? 'perrito' : 'nubelle',
-        gameMode: this.joinPayload.gameMode || 'free',
-        isOpen: true,
-        status: 'waiting',
-        participantUids: [uid],
-        playerCount: 1,
-        doors: {},
-        broken: {},
-        chalkboards: {},
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, roomPath);
-    }
-  }
-
-  private async joinRoomAsGuest(code: string, uid: string) {
-    const roomRef = doc(db, 'rooms', code);
-    const roomPath = `rooms/${code}`;
-    let snap = null;
-
-    // Retry briefly in case the Host clicked Create 1 second later
-    for (let attempt = 0; attempt < 4; attempt++) {
-      if (this.closedByUser) return;
-      try {
-        const res = await getDoc(roomRef);
-        if (res.exists() && res.data().status !== 'ended') {
-          snap = res;
-          break;
-        }
-      } catch (error) {
-        if (attempt === 3) {
-          handleFirestoreError(error, OperationType.GET, roomPath);
-        }
-      }
-      await new Promise((r) => setTimeout(r, 750));
-    }
-
-    if (!snap || !snap.exists()) {
-      throw new Error(
-        `No existe la sala "${code}". Pide al Anfitrión que la cree primero.`
-      );
-    }
-
-    const data = snap.data();
-    const participants: string[] = Array.isArray(data.participantUids)
-      ? data.participantUids.map(String)
-      : [];
-
-    if (!participants.includes(uid)) {
-      if (participants.length >= 4) {
-        throw new Error(`La sala "${code}" ya está llena (máximo 4 jugadores).`);
-      }
-      if (!data.isOpen) {
-        throw new Error(`La sala "${code}" no está abierta para nuevos jugadores.`);
-      }
-      const nextParticipants = [...participants, uid];
-      try {
-        await updateDoc(roomRef, {
-          participantUids: nextParticipants,
-          playerCount: nextParticipants.length,
-          status: 'active',
-          updatedAt: serverTimestamp(),
-        });
-      } catch (error) {
-        handleFirestoreError(error, OperationType.UPDATE, roomPath);
-      }
-      this.participantUids = nextParticipants;
-    } else {
-      this.participantUids = participants;
-    }
-
-    this.roomCode = code;
-    this.hostUid = String(data.hostUid || '');
-    this.isHost = this.hostUid === uid;
-    this.currentDoors =
-      data.doors && typeof data.doors === 'object' ? { ...data.doors } : {};
-    this.currentBroken =
-      data.broken && typeof data.broken === 'object' ? { ...data.broken } : {};
-    this.currentChalkboards =
-      data.chalkboards && typeof data.chalkboards === 'object'
-        ? { ...data.chalkboards }
-        : {};
-  }
-
-  private async upsertSelfPlayerDoc() {
-    if (!this.roomCode || !this.selfId) return;
-    const playerPath = `rooms/${this.roomCode}/players/${this.selfId}`;
-    const playerRef = doc(db, 'rooms', this.roomCode, 'players', this.selfId);
-    try {
-      await setDoc(playerRef, {
-        uid: this.selfId,
-        name: sanitizeName(this.joinPayload.name),
-        character:
-          this.joinPayload.character === 'perrito' ? 'perrito' : 'nubelle',
-        x: clampNum(this.joinPayload.x, -950, 950),
-        y: clampNum(this.joinPayload.y, -90, 450),
-        z: clampNum(this.joinPayload.z, -950, 950),
-        yaw: normalizeYaw(this.joinPayload.yaw),
-        isMoving: false,
-        isSitting: false,
-        isSliding: false,
-        punchTimer: 0,
-        equipped: sanitizeEquipped(this.joinPayload.equipped),
-        updatedAt: serverTimestamp(),
-      });
-      this.lastPlayerFirestoreWriteMs = Date.now();
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, playerPath);
-    }
-  }
-
-  private attachRoomListeners() {
-    if (!this.roomCode || !this.selfId || this.closedByUser) return;
-
-    const roomPath = `rooms/${this.roomCode}`;
-    const roomRef = doc(db, 'rooms', this.roomCode);
-
-    this.unsubRoom = onSnapshot(
-      roomRef,
-      (snap) => {
+    this.mqtt = new MqttWsClient({
+      onStatus: (ok) => {
         if (this.closedByUser) return;
-        if (!snap.exists()) {
-          this.callbacks.onStatusChange?.('disconnected');
-          this.callbacks.onRoomError?.('El anfitrión cerró la sala.');
-          return;
-        }
-        const d = snap.data();
-        if (d.status === 'ended') {
-          this.callbacks.onStatusChange?.('disconnected');
-          this.callbacks.onRoomError?.('La partida en sala terminó.');
-          return;
-        }
-        this.hostUid = String(d.hostUid || '');
-        this.isHost = this.hostUid === this.selfId;
-        this.participantUids = Array.isArray(d.participantUids)
-          ? d.participantUids.map(String)
-          : [];
-
-        // Sync world state diffs
-        const nextDoors =
-          d.doors && typeof d.doors === 'object' ? (d.doors as Record<string, boolean>) : {};
-        for (const [id, open] of Object.entries(nextDoors)) {
-          if (this.currentDoors[id] !== Boolean(open)) {
-            this.currentDoors[id] = Boolean(open);
-            if (this.initialized) {
-              this.callbacks.onWorldDoor?.(id, Boolean(open));
-            }
-          }
-        }
-
-        const nextBroken =
-          d.broken && typeof d.broken === 'object'
-            ? (d.broken as Record<string, boolean>)
-            : {};
-        if (
-          Object.keys(this.currentBroken).length > 0 &&
-          Object.keys(nextBroken).length === 0 &&
-          this.initialized
-        ) {
-          this.currentBroken = {};
-          this.callbacks.onWorldRepair?.();
-        } else {
-          for (const [id, brk] of Object.entries(nextBroken)) {
-            if (this.currentBroken[id] !== Boolean(brk)) {
-              this.currentBroken[id] = Boolean(brk);
-              if (this.initialized) {
-                this.callbacks.onWorldBreak?.(id, Boolean(brk));
-              }
-            }
-          }
-        }
-
-        const nextBoards =
-          d.chalkboards && typeof d.chalkboards === 'object'
-            ? (d.chalkboards as Record<string, number>)
-            : {};
-        for (const [id, idx] of Object.entries(nextBoards)) {
-          if (this.currentChalkboards[id] !== Number(idx)) {
-            this.currentChalkboards[id] = Number(idx);
-            if (this.initialized) {
-              this.callbacks.onWorldChalkboard?.(id, Number(idx));
-            }
-          }
-        }
+        this.callbacks.onStatusChange?.(ok ? 'connected' : 'disconnected');
       },
-      (error) => {
-        try {
-          handleFirestoreError(error, OperationType.GET, roomPath);
-        } catch {
-          this.callbacks.onStatusChange?.('error');
-        }
-      }
-    );
-
-    const playersPath = `rooms/${this.roomCode}/players`;
-    const playersQ = query(collection(db, 'rooms', this.roomCode, 'players'), limit(4));
-
-    let firstPlayersSnap = true;
-    this.unsubPlayers = onSnapshot(
-      playersQ,
-      (snapshot) => {
+      onConnect: () => {
         if (this.closedByUser) return;
-        const presentIds = new Set<string>();
-        const initialOthers: RemotePlayerState[] = [];
-
-        snapshot.forEach((docSnap) => {
-          const d = docSnap.data();
-          const pid = String(d.uid || docSnap.id);
-          presentIds.add(pid);
-          if (pid === this.selfId) return;
-
-          const rp: RemotePlayerState = {
-            id: pid,
-            name: String(d.name || 'Jugador'),
-            character: d.character === 'perrito' ? 'perrito' : 'nubelle',
-            x: Number(d.x ?? -19),
-            y: Number(d.y ?? 0),
-            z: Number(d.z ?? 4.2),
-            yaw: Number(d.yaw ?? Math.PI / 2),
-            isMoving: Boolean(d.isMoving),
-            isSitting: Boolean(d.isSitting),
-            isSliding: Boolean(d.isSliding),
-            punchTimer: Number(d.punchTimer ?? 0),
-            equipped:
-              d.equipped && typeof d.equipped === 'object'
-                ? (d.equipped as Record<string, boolean>)
-                : {},
-          };
-
-          const existed = this.knownPlayers.has(pid);
-          this.knownPlayers.set(pid, rp);
-
-          if (firstPlayersSnap) {
-            initialOthers.push(rp);
-          } else if (!existed) {
-            this.callbacks.onPlayerJoined?.(rp);
-          } else if (!this.isPeerFastOpen(pid)) {
-            // Only apply Firestore coordinates when WebRTC fast channel isn't streaming at 25Hz
-            this.callbacks.onPlayerState?.(rp);
-          }
-
-          // Initiate WebRTC P2P connection deterministically
-          this.ensurePeerConnection(pid);
-        });
-
-        // Detect players who left
-        Array.from(this.knownPlayers.keys()).forEach((pid) => {
-          if (!presentIds.has(pid)) {
-            this.knownPlayers.delete(pid);
-            this.closePeer(pid);
-            this.callbacks.onPlayerLeft?.(pid);
-          }
-        });
-
-        if (firstPlayersSnap) {
-          firstPlayersSnap = false;
+        this.callbacks.onStatusChange?.('connected');
+        if (!this.initialized) {
           this.initialized = true;
-          this.callbacks.onStatusChange?.('connected');
           this.callbacks.onInit?.({
             selfId: this.selfId,
             code: this.roomCode,
-            players: initialOthers,
+            players: [],
             doors: this.currentDoors,
             broken: this.currentBroken,
             chalkboards: this.currentChalkboards,
           });
         }
-      },
-      (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, playersPath);
-        } catch {
-          this.callbacks.onStatusChange?.('error');
-        }
-      }
-    );
-
-    const eventsPath = `rooms/${this.roomCode}/events`;
-    const eventsQ = query(
-      collection(db, 'rooms', this.roomCode, 'events'),
-      orderBy('createdAt', 'desc'),
-      limit(30)
-    );
-
-    let firstEventsSnap = true;
-    this.unsubEvents = onSnapshot(
-      eventsQ,
-      (snapshot) => {
-        if (this.closedByUser) return;
-        const batch: Array<{
-          id: string;
-          senderUid: string;
-          targetUid: string;
-          kind: string;
-          payload: Record<string, unknown>;
-          createdAtMs: number;
-        }> = [];
-
-        snapshot.forEach((docSnap) => {
-          if (this.seenEvents.has(docSnap.id)) return;
-          this.seenEvents.add(docSnap.id);
-          const d = docSnap.data();
-          const createdAtMs =
-            d.createdAt instanceof Timestamp ? d.createdAt.toMillis() : Date.now();
-          // On initial attach, skip stale historical events older than 4s
-          if (firstEventsSnap && createdAtMs < this.joinedAtMs - 4000) {
-            return;
-          }
-          batch.push({
-            id: docSnap.id,
-            senderUid: String(d.senderUid || ''),
-            targetUid: String(d.targetUid || ''),
-            kind: String(d.kind || ''),
-            payload:
-              d.payload && typeof d.payload === 'object'
-                ? (d.payload as Record<string, unknown>)
-                : {},
-            createdAtMs,
-          });
+        this.publishLobbyPresence();
+        this.emitEvent('room:hello', {
+          isHost: this.isHost,
+          state: this.lastSelfState,
         });
-
-        firstEventsSnap = false;
-        // Process chronologically (oldest first)
-        batch.reverse();
-        for (const ev of batch) {
-          this.handleIncomingEvent(ev.senderUid, ev.targetUid, ev.kind, ev.payload);
+        this.publishSelfPos();
+      },
+      onMessage: (topic, payload) => {
+        if (this.closedByUser || !payload) return;
+        if (topic === this.eventsTopic) {
+          this.onMqttEventMessage(payload);
+        } else if (topic.startsWith(this.posPrefix)) {
+          const senderId = topic.slice(this.posPrefix.length);
+          if (senderId && senderId !== this.selfId) {
+            this.onMqttPosMessage(senderId, payload);
+          }
         }
       },
-      (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, eventsPath);
-        } catch {
-          // Listener failure logged cleanly
-        }
+    });
+
+    this.mqtt.subscribe(this.eventsTopic);
+    this.mqtt.subscribe(`${this.posPrefix}+`);
+
+    // Keep lobby open for 1-click joining while Host is active
+    this.lobbyHeartbeatTimer = window.setInterval(() => {
+      if (this.closedByUser) return;
+      this.publishLobbyPresence();
+      this.publishSelfPos();
+    }, 8000);
+
+    // Discover peers quickly if joining right around the same second
+    this.helloRetryTimer = window.setInterval(() => {
+      if (this.closedByUser) return;
+      if (this.knownPlayers.size === 0) {
+        this.emitEvent('room:hello', {
+          isHost: this.isHost,
+          state: this.lastSelfState,
+        });
       }
+    }, 1800);
+
+    // Prune disconnected players after 14s silence
+    this.prunePeersTimer = window.setInterval(() => {
+      if (this.closedByUser) return;
+      const now = Date.now();
+      this.lastSeenByPeer.forEach((ts, pid) => {
+        if (now - ts > 14000) {
+          this.removePeerPlayer(pid);
+        }
+      });
+    }, 3000);
+  }
+
+  private publishLobbyPresence() {
+    if (!this.isHost || !this.mqtt?.isConnected() || this.closedByUser) return;
+    this.mqtt.publish(
+      this.lobbyTopic,
+      JSON.stringify({
+        code: this.roomCode,
+        hostId: this.selfId,
+        hostName: this.lastSelfState.name,
+        hostCharacter: this.lastSelfState.character,
+        gameMode: this.joinPayload.gameMode || 'free',
+        playerCount: Math.min(4, 1 + this.knownPlayers.size),
+        ts: Date.now(),
+      }),
+      true
     );
+  }
+
+  private publishSelfPos() {
+    if (!this.mqtt?.isConnected() || this.closedByUser) return;
+    this.lastMqttPosSentMs = Date.now();
+    this.mqtt.publish(
+      `${this.posPrefix}${this.selfId}`,
+      JSON.stringify(this.lastSelfState),
+      false
+    );
+  }
+
+  private removePeerPlayer(pid: string) {
+    this.lastSeenByPeer.delete(pid);
+    if (this.knownPlayers.has(pid)) {
+      this.knownPlayers.delete(pid);
+      this.closePeer(pid);
+      this.callbacks.onPlayerLeft?.(pid);
+      this.publishLobbyPresence();
+    }
+  }
+
+  private onMqttPosMessage(senderId: string, raw: string) {
+    try {
+      const msg = JSON.parse(raw) as Partial<RemotePlayerState>;
+      this.lastSeenByPeer.set(senderId, Date.now());
+      const existing = this.knownPlayers.get(senderId);
+      const rp: RemotePlayerState = {
+        id: senderId,
+        name: String(msg.name || existing?.name || 'Jugador'),
+        character: msg.character === 'perrito' ? 'perrito' : 'nubelle',
+        x: Number(msg.x ?? existing?.x ?? -19),
+        y: Number(msg.y ?? existing?.y ?? 0),
+        z: Number(msg.z ?? existing?.z ?? 4.2),
+        yaw: Number(msg.yaw ?? existing?.yaw ?? Math.PI / 2),
+        isMoving: Boolean(msg.isMoving),
+        isSitting: Boolean(msg.isSitting),
+        isSliding: Boolean(msg.isSliding),
+        punchTimer: Number(msg.punchTimer ?? 0),
+        equipped:
+          msg.equipped && typeof msg.equipped === 'object'
+            ? (msg.equipped as Record<string, boolean>)
+            : existing?.equipped || {},
+      };
+      this.knownPlayers.set(senderId, rp);
+
+      if (!existing) {
+        this.callbacks.onPlayerJoined?.(rp);
+        this.ensurePeerConnection(senderId);
+        this.publishLobbyPresence();
+      } else if (!this.isPeerFastOpen(senderId)) {
+        this.callbacks.onPlayerState?.(rp);
+      }
+    } catch {
+      // Ignore malformed pos message
+    }
+  }
+
+  private onMqttEventMessage(raw: string) {
+    try {
+      const ev = JSON.parse(raw) as {
+        id?: string;
+        from?: string;
+        target?: string;
+        kind?: string;
+        msg?: Record<string, unknown>;
+      };
+      if (!ev.id || !ev.from || !ev.kind) return;
+      if (this.seenEvents.has(ev.id)) return;
+      this.seenEvents.add(ev.id);
+      if (this.seenEvents.size > 600) {
+        const first = this.seenEvents.values().next().value;
+        if (first) this.seenEvents.delete(first);
+      }
+      if (ev.from !== this.selfId) {
+        this.lastSeenByPeer.set(ev.from, Date.now());
+      }
+      this.handleIncomingEvent(
+        ev.from,
+        ev.target || '',
+        ev.kind,
+        ev.msg || {}
+      );
+    } catch {
+      // Ignore malformed event message
+    }
+  }
+
+  private emitEvent(
+    kind: string,
+    msg: Record<string, unknown>,
+    targetUid = ''
+  ) {
+    if (!this.mqtt || this.closedByUser) return;
+    const envelope = {
+      id: `${this.selfId}-${this.seqCounter++}`,
+      from: this.selfId,
+      target: targetUid,
+      kind,
+      msg,
+    };
+    this.mqtt.publish(this.eventsTopic, JSON.stringify(envelope), false);
   }
 
   // --- WebRTC Peer-to-Peer DataChannel Signaling & Transport ---
   private isPeerFastOpen(peerUid: string): boolean {
     const entry = this.peers.get(peerUid);
-    return Boolean(entry?.fastChannel && entry.fastChannel.readyState === 'open');
+    return Boolean(
+      entry?.fastChannel && entry.fastChannel.readyState === 'open'
+    );
   }
 
   private getOpenP2PCount(): number {
@@ -913,13 +705,16 @@ export class OnlineRoomClient {
   private ensurePeerConnection(peerUid: string) {
     if (this.closedByUser || peerUid === this.selfId) return;
     if (this.peers.has(peerUid)) return;
-    // Deterministic initiator: smaller UID sends offer
     if (this.selfId < peerUid) {
       void this.createPeerAndOffer(peerUid);
     }
   }
 
-  private setupPeerDataChannel(peerUid: string, dc: RTCDataChannel, entry: PeerConnectionEntry) {
+  private setupPeerDataChannel(
+    peerUid: string,
+    dc: RTCDataChannel,
+    entry: PeerConnectionEntry
+  ) {
     if (dc.label === 'fast') {
       entry.fastChannel = dc;
     } else {
@@ -933,7 +728,7 @@ export class OnlineRoomClient {
       this.callbacks.onP2PChange?.(this.getOpenP2PCount());
     };
     dc.onerror = () => {
-      // Fall back transparently to Firestore sync
+      // Seamless MQTT fallback stays active
     };
     dc.onmessage = (ev) => {
       try {
@@ -943,14 +738,16 @@ export class OnlineRoomClient {
           fid?: string;
         };
         if (msg.fid) {
-          if (this.seenFastIds.has(msg.fid)) return;
-          this.seenFastIds.add(msg.fid);
-          if (this.seenFastIds.size > 400) {
-            const first = this.seenFastIds.values().next().value;
-            if (first) this.seenFastIds.delete(first);
-          }
+          if (this.seenEvents.has(msg.fid)) return;
+          this.seenEvents.add(msg.fid);
         }
-        this.handleIncomingEvent(peerUid, this.selfId, msg.kind, msg.payload || {});
+        this.lastSeenByPeer.set(peerUid, Date.now());
+        this.handleIncomingEvent(
+          peerUid,
+          this.selfId,
+          msg.kind,
+          msg.payload || {}
+        );
       } catch {
         // Ignore malformed P2P packet
       }
@@ -970,7 +767,7 @@ export class OnlineRoomClient {
 
     pc.onicecandidate = (event) => {
       if (event.candidate && !this.closedByUser) {
-        void this.emitFirestoreEvent(
+        this.emitEvent(
           'rtc:ice',
           { candidate: JSON.stringify(event.candidate.toJSON()) },
           peerUid
@@ -1005,13 +802,13 @@ export class OnlineRoomClient {
       entry.makingOffer = true;
       const offer = await entry.pc.createOffer();
       await entry.pc.setLocalDescription(offer);
-      await this.emitFirestoreEvent(
+      this.emitEvent(
         'rtc:offer',
         { sdp: JSON.stringify(entry.pc.localDescription) },
         peerUid
       );
     } catch {
-      // Firestore fallback stays active automatically
+      // MQTT relay remains active
     } finally {
       entry.makingOffer = false;
     }
@@ -1030,7 +827,9 @@ export class OnlineRoomClient {
         entry = this.createBasePeerEntry(senderUid);
       }
       try {
-        const sdp = JSON.parse(String(payload.sdp || '')) as RTCSessionDescriptionInit;
+        const sdp = JSON.parse(
+          String(payload.sdp || '')
+        ) as RTCSessionDescriptionInit;
         await entry.pc.setRemoteDescription(new RTCSessionDescription(sdp));
         for (const cand of entry.pendingIce) {
           await entry.pc.addIceCandidate(new RTCIceCandidate(cand));
@@ -1038,7 +837,7 @@ export class OnlineRoomClient {
         entry.pendingIce = [];
         const answer = await entry.pc.createAnswer();
         await entry.pc.setLocalDescription(answer);
-        await this.emitFirestoreEvent(
+        this.emitEvent(
           'rtc:answer',
           { sdp: JSON.stringify(entry.pc.localDescription) },
           senderUid
@@ -1048,7 +847,9 @@ export class OnlineRoomClient {
       }
     } else if (kind === 'rtc:answer' && entry) {
       try {
-        const sdp = JSON.parse(String(payload.sdp || '')) as RTCSessionDescriptionInit;
+        const sdp = JSON.parse(
+          String(payload.sdp || '')
+        ) as RTCSessionDescriptionInit;
         if (entry.pc.signalingState === 'have-local-offer') {
           await entry.pc.setRemoteDescription(new RTCSessionDescription(sdp));
           for (const cand of entry.pendingIce) {
@@ -1064,7 +865,9 @@ export class OnlineRoomClient {
         entry = this.createBasePeerEntry(senderUid);
       }
       try {
-        const cand = JSON.parse(String(payload.candidate || '')) as RTCIceCandidateInit;
+        const cand = JSON.parse(
+          String(payload.candidate || '')
+        ) as RTCIceCandidateInit;
         if (entry.pc.remoteDescription) {
           await entry.pc.addIceCandidate(new RTCIceCandidate(cand));
         } else {
@@ -1115,33 +918,6 @@ export class OnlineRoomClient {
     return sentToAny;
   }
 
-  private async emitFirestoreEvent(
-    kind: string,
-    payload: Record<string, unknown>,
-    targetUid = ''
-  ) {
-    if (!this.roomCode || !this.selfId || this.closedByUser) return;
-    const eventsPath = `rooms/${this.roomCode}/events`;
-    try {
-      await addDoc(collection(db, 'rooms', this.roomCode, 'events'), {
-        senderUid: this.selfId,
-        targetUid: targetUid || '',
-        kind: kind.slice(0, 40),
-        payload: cleanMap(payload),
-        seq: this.seqCounter++,
-        createdAt: serverTimestamp(),
-      });
-    } catch (error) {
-      if (!this.closedByUser) {
-        try {
-          handleFirestoreError(error, OperationType.CREATE, eventsPath);
-        } catch {
-          // Logged for diagnostics
-        }
-      }
-    }
-  }
-
   // --- Host-Authoritative Minigame Helpers ---
   private stopLavaTimers() {
     if (this.lavaMatch?.timer) {
@@ -1180,7 +956,7 @@ export class OnlineRoomClient {
     match.targetColor = Math.floor(Math.random() * 6);
     const durationMs = Math.max(3800, 6800 - (match.round - 1) * 450);
 
-    void this.emitFirestoreEvent('lava:phase', {
+    this.emitEvent('lava:phase', {
       phase: 'seek',
       round: match.round,
       boardColors: match.boardColors,
@@ -1199,7 +975,7 @@ export class OnlineRoomClient {
     match.phase = 'lava';
     const durationMs = 3200;
 
-    void this.emitFirestoreEvent('lava:phase', {
+    this.emitEvent('lava:phase', {
       phase: 'lava',
       round: match.round,
       boardColors: match.boardColors,
@@ -1223,7 +999,7 @@ export class OnlineRoomClient {
     kind: string,
     msg: Record<string, unknown>
   ) {
-    // 1. WebRTC signaling (targeted)
+    // 1. WebRTC signaling
     if (kind === 'rtc:offer' || kind === 'rtc:answer' || kind === 'rtc:ice') {
       if (targetUid === this.selfId) {
         void this.handleRtcSignal(senderUid, kind, msg);
@@ -1231,7 +1007,123 @@ export class OnlineRoomClient {
       return;
     }
 
-    // 2. High-frequency peer-to-peer player state
+    // 2. Peer presence & snapshot discovery
+    if (kind === 'room:hello') {
+      if (senderUid === this.selfId) return;
+      const st = (msg.state || {}) as Partial<RemotePlayerState>;
+      const rp: RemotePlayerState = {
+        id: senderUid,
+        name: String(st.name || 'Jugador'),
+        character: st.character === 'perrito' ? 'perrito' : 'nubelle',
+        x: Number(st.x ?? -19),
+        y: Number(st.y ?? 0),
+        z: Number(st.z ?? 4.2),
+        yaw: Number(st.yaw ?? Math.PI / 2),
+        isMoving: Boolean(st.isMoving),
+        isSitting: Boolean(st.isSitting),
+        isSliding: Boolean(st.isSliding),
+        punchTimer: Number(st.punchTimer ?? 0),
+        equipped:
+          st.equipped && typeof st.equipped === 'object'
+            ? (st.equipped as Record<string, boolean>)
+            : {},
+      };
+
+      const existed = this.knownPlayers.has(senderUid);
+      this.knownPlayers.set(senderUid, rp);
+
+      if (msg.isHost) {
+        this.hostUid = senderUid;
+        if (this.selfId !== senderUid) this.isHost = false;
+      } else if (!this.hostUid && !this.isHost && this.selfId < senderUid) {
+        // Deterministic election if both joined manually with Unirse
+        this.isHost = true;
+        this.hostUid = this.selfId;
+      }
+
+      if (!existed) {
+        this.callbacks.onPlayerJoined?.(rp);
+        this.ensurePeerConnection(senderUid);
+        this.publishLobbyPresence();
+      }
+
+      this.emitEvent(
+        'room:snapshot',
+        {
+          hostId: this.isHost ? this.selfId : this.hostUid,
+          state: this.lastSelfState,
+          doors: this.isHost ? this.currentDoors : undefined,
+          broken: this.isHost ? this.currentBroken : undefined,
+          chalkboards: this.isHost ? this.currentChalkboards : undefined,
+        },
+        senderUid
+      );
+      return;
+    }
+
+    if (kind === 'room:snapshot') {
+      if (senderUid === this.selfId || (targetUid && targetUid !== this.selfId)) {
+        return;
+      }
+      if (msg.hostId) {
+        this.hostUid = String(msg.hostId);
+      }
+      const st = (msg.state || {}) as Partial<RemotePlayerState>;
+      const rp: RemotePlayerState = {
+        id: senderUid,
+        name: String(st.name || 'Jugador'),
+        character: st.character === 'perrito' ? 'perrito' : 'nubelle',
+        x: Number(st.x ?? -19),
+        y: Number(st.y ?? 0),
+        z: Number(st.z ?? 4.2),
+        yaw: Number(st.yaw ?? Math.PI / 2),
+        isMoving: Boolean(st.isMoving),
+        isSitting: Boolean(st.isSitting),
+        isSliding: Boolean(st.isSliding),
+        punchTimer: Number(st.punchTimer ?? 0),
+        equipped:
+          st.equipped && typeof st.equipped === 'object'
+            ? (st.equipped as Record<string, boolean>)
+            : {},
+      };
+      const existed = this.knownPlayers.has(senderUid);
+      this.knownPlayers.set(senderUid, rp);
+      if (!existed) {
+        this.callbacks.onPlayerJoined?.(rp);
+        this.ensurePeerConnection(senderUid);
+      }
+
+      if (msg.doors && typeof msg.doors === 'object') {
+        Object.entries(msg.doors as Record<string, boolean>).forEach(([id, open]) => {
+          this.currentDoors[id] = Boolean(open);
+          this.callbacks.onWorldDoor?.(id, Boolean(open));
+        });
+      }
+      if (msg.broken && typeof msg.broken === 'object') {
+        Object.entries(msg.broken as Record<string, boolean>).forEach(([id, brk]) => {
+          if (brk) {
+            this.currentBroken[id] = true;
+            this.callbacks.onWorldBreak?.(id, true);
+          }
+        });
+      }
+      if (msg.chalkboards && typeof msg.chalkboards === 'object') {
+        Object.entries(msg.chalkboards as Record<string, number>).forEach(([id, idx]) => {
+          this.currentChalkboards[id] = Number(idx);
+          this.callbacks.onWorldChalkboard?.(id, Number(idx));
+        });
+      }
+      return;
+    }
+
+    if (kind === 'player:left') {
+      if (senderUid !== this.selfId) {
+        this.removePeerPlayer(senderUid);
+      }
+      return;
+    }
+
+    // 3. High-frequency peer-to-peer player state
     if (kind === 'p2p:player') {
       if (senderUid === this.selfId) return;
       const existing = this.knownPlayers.get(senderUid);
@@ -1253,11 +1145,14 @@ export class OnlineRoomClient {
             : existing?.equipped || {},
       };
       this.knownPlayers.set(senderUid, rp);
-      this.callbacks.onPlayerState?.(rp);
+      if (!existing) {
+        this.callbacks.onPlayerJoined?.(rp);
+      } else {
+        this.callbacks.onPlayerState?.(rp);
+      }
       return;
     }
 
-    // Ignore events targeted specifically at someone else (except when Host coordinates responses)
     const isHostCoordinatorCommand =
       this.isHost &&
       (kind === 'duel:response' ||
@@ -1277,24 +1172,21 @@ export class OnlineRoomClient {
         kind === 'rabbit:claim' ||
         kind === 'rabbit:stop');
 
-    if (
-      targetUid &&
-      targetUid !== this.selfId &&
-      !isHostCoordinatorCommand
-    ) {
+    if (targetUid && targetUid !== this.selfId && !isHostCoordinatorCommand) {
       return;
     }
 
     const senderName = this.getPlayerName(senderUid);
 
-    // 3. Host Coordinator Event Processing (runs on Host for ALL participants)
+    // 4. Host Authoritative Coordinator
     if (this.isHost) {
       if (kind === 'duel:response') {
         const challengerId = String(msg.targetId || '');
         const accepted = Boolean(msg.accepted);
         if (accepted && challengerId) {
-          void this.resetWorldForDuel();
-          void this.emitFirestoreEvent('duel:start', {
+          this.currentBroken = {};
+          this.currentDoors = {};
+          this.emitEvent('duel:start', {
             challengerId,
             challengerName: this.getPlayerName(challengerId),
             opponentId: senderUid,
@@ -1302,7 +1194,7 @@ export class OnlineRoomClient {
             durationSec: 45,
           });
         } else if (challengerId) {
-          void this.emitFirestoreEvent(
+          this.emitEvent(
             'duel:declined',
             { fromId: senderUid, fromName: senderName },
             challengerId
@@ -1328,7 +1220,7 @@ export class OnlineRoomClient {
               [senderUid]: senderName,
             },
           };
-          void this.emitFirestoreEvent('manzanotas:start', {
+          this.emitEvent('manzanotas:start', {
             challengerId,
             challengerName: this.getPlayerName(challengerId),
             opponentId: senderUid,
@@ -1337,7 +1229,7 @@ export class OnlineRoomClient {
             scores,
           });
         } else if (challengerId) {
-          void this.emitFirestoreEvent(
+          this.emitEvent(
             'manzanotas:declined',
             { fromId: senderUid, fromName: senderName },
             challengerId
@@ -1352,7 +1244,7 @@ export class OnlineRoomClient {
         if (!m || !m.active || victimId === senderUid) return;
         m.scores[senderUid] = (m.scores[senderUid] || 0) + 1;
         const nextScore = m.scores[senderUid];
-        void this.emitFirestoreEvent('manzanotas:score', {
+        this.emitEvent('manzanotas:score', {
           scorerId: senderUid,
           scorerName: senderName,
           victimId,
@@ -1360,7 +1252,7 @@ export class OnlineRoomClient {
         });
         if (nextScore >= m.targetScore) {
           m.active = false;
-          void this.emitFirestoreEvent('manzanotas:win', {
+          this.emitEvent('manzanotas:win', {
             winnerId: senderUid,
             winnerName: senderName,
             scores: { ...m.scores },
@@ -1387,7 +1279,7 @@ export class OnlineRoomClient {
             },
             timer: null,
           };
-          void this.emitFirestoreEvent('lava:start', {
+          this.emitEvent('lava:start', {
             challengerId,
             challengerName: this.getPlayerName(challengerId),
             opponentId: senderUid,
@@ -1398,7 +1290,7 @@ export class OnlineRoomClient {
             this.hostStartNextLavaRound();
           }, 3000);
         } else if (challengerId) {
-          void this.emitFirestoreEvent(
+          this.emitEvent(
             'lava:declined',
             { fromId: senderUid, fromName: senderName },
             challengerId
@@ -1415,7 +1307,7 @@ export class OnlineRoomClient {
         const winnerName = m.names[winnerId] || 'Rival';
         const round = m.round;
         this.stopLavaTimers();
-        void this.emitFirestoreEvent('lava:win', {
+        this.emitEvent('lava:win', {
           loserId: senderUid,
           loserName: senderName,
           winnerId,
@@ -1444,7 +1336,7 @@ export class OnlineRoomClient {
             countdownTimer: null,
             speedInterval: null,
           };
-          void this.emitFirestoreEvent('rope:start', {
+          this.emitEvent('rope:start', {
             challengerId,
             challengerName: this.getPlayerName(challengerId),
             opponentId: senderUid,
@@ -1455,7 +1347,7 @@ export class OnlineRoomClient {
             if (!this.ropeMatch || !this.ropeMatch.active || this.closedByUser) return;
             this.ropeMatch.phase = 'playing';
             this.ropeMatch.startedAtMs = Date.now();
-            void this.emitFirestoreEvent('rope:go', {
+            this.emitEvent('rope:go', {
               level: this.ropeMatch.level,
               radPerSec: this.ropeMatch.radPerSec,
             });
@@ -1464,14 +1356,14 @@ export class OnlineRoomClient {
               if (!rm || !rm.active || this.closedByUser) return;
               rm.level += 1;
               rm.radPerSec = Math.min(8.6, 3.1 + (rm.level - 1) * 0.65);
-              void this.emitFirestoreEvent('rope:speed', {
+              this.emitEvent('rope:speed', {
                 level: rm.level,
                 radPerSec: rm.radPerSec,
               });
             }, 5000);
           }, 3000);
         } else if (challengerId) {
-          void this.emitFirestoreEvent(
+          this.emitEvent(
             'rope:declined',
             { fromId: senderUid, fromName: senderName },
             challengerId
@@ -1491,7 +1383,7 @@ export class OnlineRoomClient {
           ? Math.max(0, Math.round((Date.now() - m.startedAtMs) / 1000))
           : 0;
         this.stopRopeTimers();
-        void this.emitFirestoreEvent('rope:win', {
+        this.emitEvent('rope:win', {
           loserId: senderUid,
           loserName: senderName,
           winnerId,
@@ -1522,7 +1414,7 @@ export class OnlineRoomClient {
             },
             timer: null,
           };
-          void this.emitFirestoreEvent('race:start', {
+          this.emitEvent('race:start', {
             challengerId,
             challengerName: this.getPlayerName(challengerId),
             opponentId: senderUid,
@@ -1533,10 +1425,10 @@ export class OnlineRoomClient {
           this.raceMatch.timer = setTimeout(() => {
             if (!this.raceMatch || !this.raceMatch.active || this.closedByUser) return;
             this.raceMatch.phase = 'racing';
-            void this.emitFirestoreEvent('race:go', {});
+            this.emitEvent('race:go', {});
           }, 3000);
         } else if (challengerId) {
-          void this.emitFirestoreEvent(
+          this.emitEvent(
             'race:declined',
             { fromId: senderUid, fromName: senderName },
             challengerId
@@ -1556,13 +1448,13 @@ export class OnlineRoomClient {
         if (nextLap > m.targetLaps) {
           const finalLaps = { ...m.laps };
           this.stopRaceTimers();
-          void this.emitFirestoreEvent('race:win', {
+          this.emitEvent('race:win', {
             winnerId: senderUid,
             winnerName: senderName,
             laps: finalLaps,
           });
         } else {
-          void this.emitFirestoreEvent('race:lap_sync', {
+          this.emitEvent('race:lap_sync', {
             playerId: senderUid,
             playerName: senderName,
             lap: nextLap,
@@ -1594,7 +1486,7 @@ export class OnlineRoomClient {
             },
             scores,
           };
-          void this.emitFirestoreEvent('rabbit:start', {
+          this.emitEvent('rabbit:start', {
             challengerId,
             challengerName: this.getPlayerName(challengerId),
             opponentId: senderUid,
@@ -1604,7 +1496,7 @@ export class OnlineRoomClient {
             spotIndex,
           });
         } else if (challengerId) {
-          void this.emitFirestoreEvent(
+          this.emitEvent(
             'rabbit:declined',
             { fromId: senderUid, fromName: senderName },
             challengerId
@@ -1621,7 +1513,7 @@ export class OnlineRoomClient {
         const nextScore = m.scores[senderUid];
         if (nextScore >= m.targetScore) {
           m.active = false;
-          void this.emitFirestoreEvent('rabbit:win', {
+          this.emitEvent('rabbit:win', {
             winnerId: senderUid,
             winnerName: senderName,
             scores: { ...m.scores },
@@ -1632,7 +1524,7 @@ export class OnlineRoomClient {
             nextSpot = (nextSpot + 1) % m.spotCount;
           }
           m.spotIndex = nextSpot;
-          void this.emitFirestoreEvent('rabbit:point', {
+          this.emitEvent('rabbit:point', {
             finderId: senderUid,
             finderName: senderName,
             scores: { ...m.scores },
@@ -1644,35 +1536,54 @@ export class OnlineRoomClient {
 
       if (kind === 'manzanotas:stop' && this.manzanotasMatch?.active) {
         this.manzanotasMatch.active = false;
-        void this.emitFirestoreEvent('manzanotas:ended', { byName: senderName });
+        this.emitEvent('manzanotas:ended', { byName: senderName });
         return;
       }
       if (kind === 'lava:stop' && this.lavaMatch?.active) {
         this.stopLavaTimers();
-        void this.emitFirestoreEvent('lava:ended', { byName: senderName });
+        this.emitEvent('lava:ended', { byName: senderName });
         return;
       }
       if (kind === 'rope:stop' && this.ropeMatch?.active) {
         this.stopRopeTimers();
-        void this.emitFirestoreEvent('rope:ended', { byName: senderName });
+        this.emitEvent('rope:ended', { byName: senderName });
         return;
       }
       if (kind === 'race:stop' && this.raceMatch?.active) {
         this.stopRaceTimers();
-        void this.emitFirestoreEvent('race:ended', { byName: senderName });
+        this.emitEvent('race:ended', { byName: senderName });
         return;
       }
       if (kind === 'rabbit:stop' && this.rabbitMatch?.active) {
         this.rabbitMatch.active = false;
-        void this.emitFirestoreEvent('rabbit:ended', { byName: senderName });
+        this.emitEvent('rabbit:ended', { byName: senderName });
         return;
       }
     }
 
-    // 4. Client Callback Dispatch
+    // 5. Client Callback Dispatch
     const fromOther = senderUid !== this.selfId;
 
-    if (kind === 'player:hit') {
+    if (kind === 'world:door' && fromOther) {
+      const id = String(msg.id || '');
+      const isOpen = Boolean(msg.isOpen);
+      this.currentDoors[id] = isOpen;
+      this.callbacks.onWorldDoor?.(id, isOpen);
+    } else if (kind === 'world:chalkboard' && fromOther) {
+      const id = String(msg.id || '');
+      const idx = Number(msg.chalkIndex || 0) % 4;
+      this.currentChalkboards[id] = idx;
+      this.callbacks.onWorldChalkboard?.(id, idx);
+    } else if (kind === 'world:break' && fromOther) {
+      const id = String(msg.id || '');
+      const destroyed = Boolean(msg.destroyed);
+      if (destroyed) this.currentBroken[id] = true;
+      this.callbacks.onWorldBreak?.(id, destroyed);
+    } else if (kind === 'world:repair' && fromOther) {
+      this.currentBroken = {};
+      this.currentDoors = {};
+      this.callbacks.onWorldRepair?.();
+    } else if (kind === 'player:hit') {
       if (targetUid === this.selfId) {
         this.callbacks.onPlayerHit?.({
           fromId: senderUid,
@@ -1942,26 +1853,11 @@ export class OnlineRoomClient {
     }
   }
 
-  private async resetWorldForDuel() {
-    if (!this.roomCode) return;
-    this.currentBroken = {};
-    this.currentDoors = {};
-    try {
-      await updateDoc(doc(db, 'rooms', this.roomCode), {
-        broken: {},
-        doors: {},
-        updatedAt: serverTimestamp(),
-      });
-    } catch {
-      // Ignore transient update errors
-    }
-  }
-
   // --- Public Methods ---
   public sendPlayerUpdate(state: Omit<RemotePlayerState, 'id'>) {
-    if (!this.roomCode || !this.selfId || this.closedByUser) return;
+    if (this.closedByUser) return;
 
-    const cleanPayload = {
+    const cleanPayload: Omit<RemotePlayerState, 'id'> = {
       name: sanitizeName(state.name),
       character: (state.character === 'perrito' ? 'perrito' : 'nubelle') as CharacterId,
       x: clampNum(state.x, -950, 950),
@@ -1974,6 +1870,7 @@ export class OnlineRoomClient {
       punchTimer: clampNum(state.punchTimer, 0, 5),
       equipped: sanitizeEquipped(state.equipped),
     };
+    this.lastSelfState = cleanPayload;
 
     const p2pActive = this.broadcastP2P('p2p:player', cleanPayload, false);
 
@@ -1984,71 +1881,47 @@ export class OnlineRoomClient {
       cleanPayload.character !== this.lastCharacter ||
       cleanPayload.punchTimer > 0.18;
 
-    const minIntervalMs = p2pActive ? 3000 : 480;
-    if (!stateChanged && now - this.lastPlayerFirestoreWriteMs < minIntervalMs) {
+    const minIntervalMs = p2pActive ? 2500 : 100;
+    if (!stateChanged && now - this.lastMqttPosSentMs < minIntervalMs) {
       return;
     }
 
-    this.lastPlayerFirestoreWriteMs = now;
     this.lastSittingFlag = cleanPayload.isSitting;
     this.lastSlidingFlag = cleanPayload.isSliding;
     this.lastCharacter = cleanPayload.character;
-
-    const playerRef = doc(db, 'rooms', this.roomCode, 'players', this.selfId);
-    void updateDoc(playerRef, {
-      ...cleanPayload,
-      updatedAt: serverTimestamp(),
-    }).catch(() => {});
+    this.publishSelfPos();
   }
 
   public sendDoor(id: string, isOpen: boolean) {
-    if (!this.roomCode || this.closedByUser) return;
     const cleanId = String(id || '').slice(0, 80);
     if (!cleanId) return;
     this.currentDoors[cleanId] = Boolean(isOpen);
-    void updateDoc(doc(db, 'rooms', this.roomCode), {
-      doors: this.currentDoors,
-      updatedAt: serverTimestamp(),
-    }).catch(() => {});
+    this.emitEvent('world:door', { id: cleanId, isOpen: Boolean(isOpen) });
   }
 
   public sendChalkboard(id: string, chalkIndex: number) {
-    if (!this.roomCode || this.closedByUser) return;
     const cleanId = String(id || '').slice(0, 80);
     if (!cleanId) return;
-    this.currentChalkboards[cleanId] = Number(chalkIndex || 0) % 4;
-    void updateDoc(doc(db, 'rooms', this.roomCode), {
-      chalkboards: this.currentChalkboards,
-      updatedAt: serverTimestamp(),
-    }).catch(() => {});
+    const idx = Number(chalkIndex || 0) % 4;
+    this.currentChalkboards[cleanId] = idx;
+    this.emitEvent('world:chalkboard', { id: cleanId, chalkIndex: idx });
   }
 
   public sendBreak(id: string, destroyed: boolean) {
-    if (!this.roomCode || this.closedByUser) return;
     const cleanId = String(id || '').slice(0, 80);
     if (!cleanId) return;
-    if (destroyed) {
-      this.currentBroken[cleanId] = true;
-      void updateDoc(doc(db, 'rooms', this.roomCode), {
-        broken: this.currentBroken,
-        updatedAt: serverTimestamp(),
-      }).catch(() => {});
-    }
+    if (destroyed) this.currentBroken[cleanId] = true;
+    this.emitEvent('world:break', { id: cleanId, destroyed: Boolean(destroyed) });
   }
 
   public sendRepair() {
-    if (!this.roomCode || this.closedByUser) return;
     this.currentBroken = {};
     this.currentDoors = {};
-    void updateDoc(doc(db, 'rooms', this.roomCode), {
-      broken: {},
-      doors: {},
-      updatedAt: serverTimestamp(),
-    }).catch(() => {});
+    this.emitEvent('world:repair', {});
   }
 
   public sendHitPlayer(targetId: string, knockX: number, knockZ: number) {
-    void this.emitFirestoreEvent(
+    this.emitEvent(
       'player:hit',
       {
         knockX: clampNum(knockX, -60, 60),
@@ -2064,19 +1937,19 @@ export class OnlineRoomClient {
       .trim()
       .slice(0, 64);
     if (!clean) return;
-    void this.emitFirestoreEvent('chat:send', { text: clean });
+    this.emitEvent('chat:send', { text: clean });
   }
 
   public sendDuelInvite(targetId: string) {
-    void this.emitFirestoreEvent('duel:invite', {}, targetId);
+    this.emitEvent('duel:invite', {}, targetId);
   }
 
   public sendDuelResponse(targetId: string, accepted: boolean) {
-    void this.emitFirestoreEvent('duel:response', { targetId, accepted });
+    this.emitEvent('duel:response', { targetId, accepted });
   }
 
   public sendDuelPoint() {
-    void this.emitFirestoreEvent('duel:point', {});
+    this.emitEvent('duel:point', {});
   }
 
   public sendAppleThrow(
@@ -2100,71 +1973,71 @@ export class OnlineRoomClient {
       isMatchThrow: Boolean(isMatchThrow),
     };
     if (!this.broadcastP2P('apple:throw', payload, true)) {
-      void this.emitFirestoreEvent('apple:throw', payload);
+      this.emitEvent('apple:throw', payload);
     }
   }
 
   public sendManzanotasInvite(targetId: string) {
-    void this.emitFirestoreEvent('manzanotas:invite', {}, targetId);
+    this.emitEvent('manzanotas:invite', {}, targetId);
   }
 
   public sendManzanotasResponse(targetId: string, accepted: boolean) {
-    void this.emitFirestoreEvent('manzanotas:response', { targetId, accepted });
+    this.emitEvent('manzanotas:response', { targetId, accepted });
   }
 
   public sendManzanotasHit(victimId: string) {
-    void this.emitFirestoreEvent('manzanotas:hit', { victimId });
+    this.emitEvent('manzanotas:hit', { victimId });
   }
 
   public sendManzanotasAction(kind: 'slash' | 'dodge', yaw: number) {
     const payload = { kind, yaw: normalizeYaw(yaw) };
     if (!this.broadcastP2P('manzanotas:action', payload, true)) {
-      void this.emitFirestoreEvent('manzanotas:action', payload);
+      this.emitEvent('manzanotas:action', payload);
     }
   }
 
   public sendManzanotasStop() {
-    void this.emitFirestoreEvent('manzanotas:stop', {});
+    this.emitEvent('manzanotas:stop', {});
   }
 
   public sendLavaInvite(targetId: string) {
-    void this.emitFirestoreEvent('lava:invite', {}, targetId);
+    this.emitEvent('lava:invite', {}, targetId);
   }
 
   public sendLavaResponse(targetId: string, accepted: boolean) {
-    void this.emitFirestoreEvent('lava:response', { targetId, accepted });
+    this.emitEvent('lava:response', { targetId, accepted });
   }
 
   public sendLavaBurned() {
-    void this.emitFirestoreEvent('lava:burned', {});
+    this.emitEvent('lava:burned', {});
   }
 
   public sendLavaStop() {
-    void this.emitFirestoreEvent('lava:stop', {});
+    this.emitEvent('lava:stop', {});
   }
 
   public sendRopeInvite(targetId: string) {
-    void this.emitFirestoreEvent('rope:invite', {}, targetId);
+    this.emitEvent('rope:invite', {}, targetId);
   }
 
   public sendRopeResponse(targetId: string, accepted: boolean) {
-    void this.emitFirestoreEvent('rope:response', { targetId, accepted });
+    this.emitEvent('rope:response', { targetId, accepted });
   }
 
   public sendRopeHit() {
-    void this.emitFirestoreEvent('rope:hit', {});
+    this.emitEvent('rope:hit', {});
   }
 
   public sendRopeStop() {
-    void this.emitFirestoreEvent('rope:stop', {});
+    this.emitEvent('rope:stop', {});
   }
 
   public sendRaceInvite(targetId: string) {
-    void this.emitFirestoreEvent('race:invite', {}, targetId);
+    this.emitEvent('race:invite', {}, targetId);
   }
 
   public sendRaceResponse(targetId: string, accepted: boolean) {
-    void this.emitFirestoreEvent('race:response', { targetId, accepted });
+    this.emitEvent('race:response', { targetId, accepted });
   }
 
   public sendRaceKart(payload: {
@@ -2190,9 +2063,9 @@ export class OnlineRoomClient {
     const p2pOk = this.broadcastP2P('race:kart', clean, false);
     if (!p2pOk) {
       const now = Date.now();
-      if (now - this.lastRaceFirestoreWriteMs >= 320) {
-        this.lastRaceFirestoreWriteMs = now;
-        void this.emitFirestoreEvent('race:kart', clean);
+      if (now - this.lastMqttRaceSentMs >= 90) {
+        this.lastMqttRaceSentMs = now;
+        this.emitEvent('race:kart', clean);
       }
     }
   }
@@ -2214,12 +2087,12 @@ export class OnlineRoomClient {
       vz: clampNum(vz, -120, 120),
     };
     if (!this.broadcastP2P('race:apple', clean, true)) {
-      void this.emitFirestoreEvent('race:apple', clean);
+      this.emitEvent('race:apple', clean);
     }
   }
 
   public sendRaceAppleHit(victimId: string) {
-    void this.emitFirestoreEvent('race:apple_hit', {
+    this.emitEvent('race:apple_hit', {
       attackerId: this.selfId,
       attackerName: sanitizeName(this.joinPayload.name),
       victimId,
@@ -2227,27 +2100,27 @@ export class OnlineRoomClient {
   }
 
   public sendRaceLap(lap: number) {
-    void this.emitFirestoreEvent('race:lap', { lap });
+    this.emitEvent('race:lap', { lap });
   }
 
   public sendRaceStop() {
-    void this.emitFirestoreEvent('race:stop', {});
+    this.emitEvent('race:stop', {});
   }
 
   public sendRabbitInvite(targetId: string) {
-    void this.emitFirestoreEvent('rabbit:invite', {}, targetId);
+    this.emitEvent('rabbit:invite', {}, targetId);
   }
 
   public sendRabbitResponse(targetId: string, accepted: boolean) {
-    void this.emitFirestoreEvent('rabbit:response', { targetId, accepted });
+    this.emitEvent('rabbit:response', { targetId, accepted });
   }
 
   public sendRabbitClaim(spotIndex: number) {
-    void this.emitFirestoreEvent('rabbit:claim', { spotIndex });
+    this.emitEvent('rabbit:claim', { spotIndex });
   }
 
   public sendRabbitStop() {
-    void this.emitFirestoreEvent('rabbit:stop', {});
+    this.emitEvent('rabbit:stop', {});
   }
 
   public close() {
@@ -2257,35 +2130,19 @@ export class OnlineRoomClient {
     this.stopRopeTimers();
     this.stopRaceTimers();
 
-    this.unsubRoom?.();
-    this.unsubPlayers?.();
-    this.unsubEvents?.();
-    this.unsubRoom = null;
-    this.unsubPlayers = null;
-    this.unsubEvents = null;
+    window.clearInterval(this.lobbyHeartbeatTimer);
+    window.clearInterval(this.helloRetryTimer);
+    window.clearInterval(this.prunePeersTimer);
 
-    Array.from(this.peers.keys()).forEach((pid) => this.closePeer(pid));
-
-    if (this.roomCode && this.selfId) {
-      const code = this.roomCode;
-      const uid = this.selfId;
-      void deleteDoc(doc(db, 'rooms', code, 'players', uid)).catch(() => {});
+    if (this.mqtt?.isConnected()) {
+      this.emitEvent('player:left', {});
       if (this.isHost) {
-        void updateDoc(doc(db, 'rooms', code), {
-          status: 'ended',
-          isOpen: false,
-          updatedAt: serverTimestamp(),
-        }).catch(() => {});
-      } else if (this.participantUids.includes(uid)) {
-        const remaining = this.participantUids.filter((id) => id !== uid);
-        if (remaining.length >= 1) {
-          void updateDoc(doc(db, 'rooms', code), {
-            participantUids: remaining,
-            playerCount: remaining.length,
-            updatedAt: serverTimestamp(),
-          }).catch(() => {});
-        }
+        this.mqtt.publish(this.lobbyTopic, '', true);
       }
     }
+
+    Array.from(this.peers.keys()).forEach((pid) => this.closePeer(pid));
+    this.mqtt?.close();
+    this.mqtt = null;
   }
 }
