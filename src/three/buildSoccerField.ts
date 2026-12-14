@@ -213,9 +213,9 @@ export function buildSoccerField({
   padMesh.receiveShadow = true;
   pitchGroup.add(padMesh);
 
-  // Walkway strip connecting West side of stadium to Jardín El Sol street area
-  const walkway = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(28, 0.08, 7.5)), stonePadMat);
-  walkway.position.set(-width / 2 - 17, -0.02, 0);
+  // Walkway strip connecting West side of stadium cleanly toward East Avenue / backyard edge
+  const walkway = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(14, 0.08, 7.5)), stonePadMat);
+  walkway.position.set(-width / 2 - 11, -0.02, 0);
   walkway.receiveShadow = true;
   pitchGroup.add(walkway);
 

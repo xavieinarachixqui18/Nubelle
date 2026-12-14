@@ -787,6 +787,30 @@ class RetroAudioEngine {
     }, 220);
   }
 
+  playSleepLullaby(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const v = 0.055 * volume;
+    this.playTone(523.25, 0.22, 'sine', v, 0);
+    this.playTone(659.25, 0.22, 'sine', v, 0.16);
+    this.playTone(783.99, 0.34, 'sine', v * 0.9, 0.32);
+  }
+
+  playMirrorSparkle(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const v = 0.05 * volume;
+    this.playTone(880, 0.08, 'sine', v, 0);
+    this.playTone(1174.66, 0.09, 'sine', v, 0.06);
+    this.playTone(1567.98, 0.14, 'triangle', v * 0.9, 0.12);
+  }
+
+  playCookChime(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const v = 0.06 * volume;
+    this.playTone(587.33, 0.08, 'triangle', v, 0);
+    this.playTone(783.99, 0.08, 'triangle', v, 0.08);
+    this.playTone(1046.5, 0.16, 'sine', v, 0.16);
+  }
+
   stopBgm() {
     if (this.bgmTimer !== null) {
       window.clearInterval(this.bgmTimer);

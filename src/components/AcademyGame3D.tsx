@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 import {
   ArrowLeft,
   Check,
@@ -48,6 +49,7 @@ import {
 import {
   GameSessionConfig,
   getDefaultWsUrl,
+  OnlineClientCallbacks,
   OnlineRoomClient,
   OnlineStatus,
   RemotePlayerState,
@@ -209,6 +211,7 @@ interface AcademyGame3DProps {
   onOpenModelViewer: () => void;
   sessionConfig: GameSessionConfig;
   onUpdateSession: (next: GameSessionConfig) => void;
+  existingOnlineClient?: OnlineRoomClient | null;
   musicEnabled: boolean;
   onToggleMusic: () => void;
   sfxEnabled: boolean;
@@ -276,12 +279,54 @@ function createNameTagSprite(text: string, bgColor = '#fff7fb', borderColor = '#
   };
 }
 
+function createSleepZzzSprite(): NameTagRuntime {
+  const canvas = document.createElement('canvas');
+  canvas.width = 160;
+  canvas.height = 80;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, 160, 80);
+  ctx.fillStyle = '#fff9ff';
+  ctx.strokeStyle = '#7b3fd9';
+  ctx.lineWidth = 6;
+  ctx.font = 'bold 42px "Pixelify Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.strokeText('zZz', 80, 42);
+  ctx.fillText('zZz', 80, 42);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.SpriteMaterial({
+    map: texture,
+    transparent: true,
+    depthTest: false,
+  });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(1.25, 0.62, 1);
+  sprite.position.set(0, 1.5, -0.35);
+  sprite.visible = false;
+  sprite.renderOrder = 12;
+
+  return {
+    sprite,
+    texture,
+    material,
+    dispose: () => {
+      texture.dispose();
+      material.dispose();
+    },
+  };
+}
+
 function animateCharacterRig(
   rig: NubelleRig,
   state: {
     isMoving: boolean;
     isSitting: boolean;
     isSliding: boolean;
+    isLying?: boolean;
+    isSleeping?: boolean;
+    mirrorPoseTimer?: number;
     isClimbing?: boolean;
     seesawAngle?: number | null;
     punchTimer: number;
@@ -292,6 +337,106 @@ function animateCharacterRig(
   rig.floatingHandGroup.position.y = 0.86 + Math.sin(t * 2.8) * 0.055;
   rig.tailGroup.rotation.y = Math.sin(t * (state.isMoving ? 6 : 2.6)) * 0.16;
   rig.starAccessory.rotation.z = Math.sin(t * 2.1) * 0.06;
+
+  if (state.isLying) {
+    rig.bodyGroup.rotation.x = THREE.MathUtils.damp(
+      rig.bodyGroup.rotation.x,
+      -Math.PI / 2,
+      12,
+      delta
+    );
+    rig.bodyGroup.rotation.z = THREE.MathUtils.damp(
+      rig.bodyGroup.rotation.z,
+      0,
+      12,
+      delta
+    );
+    rig.leftLegGroup.rotation.x = THREE.MathUtils.damp(
+      rig.leftLegGroup.rotation.x,
+      0.04,
+      10,
+      delta
+    );
+    rig.rightLegGroup.rotation.x = THREE.MathUtils.damp(
+      rig.rightLegGroup.rotation.x,
+      -0.04,
+      10,
+      delta
+    );
+    rig.leftArmGroup.rotation.x = THREE.MathUtils.damp(
+      rig.leftArmGroup.rotation.x,
+      -0.25,
+      10,
+      delta
+    );
+    rig.rightArmGroup.rotation.x = THREE.MathUtils.damp(
+      rig.rightArmGroup.rotation.x,
+      -0.25,
+      10,
+      delta
+    );
+    rig.headGroup.rotation.z = THREE.MathUtils.damp(
+      rig.headGroup.rotation.z,
+      state.isSleeping ? 0.15 : 0,
+      8,
+      delta
+    );
+    rig.bodyGroup.position.y = state.isSleeping
+      ? 0.14 + Math.sin(t * 2.0) * 0.02
+      : 0.14;
+    return;
+  }
+
+  rig.headGroup.rotation.z = THREE.MathUtils.damp(
+    rig.headGroup.rotation.z,
+    0,
+    10,
+    delta
+  );
+
+  if (state.mirrorPoseTimer && state.mirrorPoseTimer > 0) {
+    rig.leftLegGroup.rotation.x = THREE.MathUtils.damp(
+      rig.leftLegGroup.rotation.x,
+      0,
+      10,
+      delta
+    );
+    rig.rightLegGroup.rotation.x = THREE.MathUtils.damp(
+      rig.rightLegGroup.rotation.x,
+      0,
+      10,
+      delta
+    );
+    rig.leftArmGroup.rotation.x = THREE.MathUtils.damp(
+      rig.leftArmGroup.rotation.x,
+      -0.35,
+      12,
+      delta
+    );
+    rig.rightArmGroup.rotation.x = THREE.MathUtils.damp(
+      rig.rightArmGroup.rotation.x,
+      -2.35,
+      14,
+      delta
+    );
+    rig.rightArmGroup.rotation.z = 0.35 + Math.sin(t * 12) * 0.35;
+    rig.bodyGroup.rotation.x = THREE.MathUtils.damp(
+      rig.bodyGroup.rotation.x,
+      0,
+      10,
+      delta
+    );
+    rig.bodyGroup.position.y = Math.abs(Math.sin(t * 7)) * 0.08;
+    return;
+  }
+
+  const baseRightArmZ = rig.root.name === 'Nubelle' ? 0.28 : 0;
+  rig.rightArmGroup.rotation.z = THREE.MathUtils.damp(
+    rig.rightArmGroup.rotation.z,
+    baseRightArmZ,
+    12,
+    delta
+  );
 
   if (state.isSliding) {
     rig.leftLegGroup.rotation.x = THREE.MathUtils.damp(
@@ -488,6 +633,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   onOpenModelViewer,
   sessionConfig,
   onUpdateSession,
+  existingOnlineClient = null,
   musicEnabled,
   onToggleMusic,
   sfxEnabled,
@@ -511,8 +657,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const [mpModalOpen, setMpModalOpen] = useState(false);
   const [playerMapPos, setPlayerMapPos] = useState({ x: -19.0, z: 4.2 });
   const [isSitting, setIsSitting] = useState(false);
+  const [isLying, setIsLying] = useState(false);
+  const [isSleeping, setIsSleeping] = useState(false);
+  const [inMirror, setInMirror] = useState(false);
   const [ridingSeesaw, setRidingSeesaw] = useState(false);
   const [isSittingP2, setIsSittingP2] = useState(false);
+  const [isLyingP2, setIsLyingP2] = useState(false);
+  const [isSleepingP2, setIsSleepingP2] = useState(false);
+  const [inMirrorP2, setInMirrorP2] = useState(false);
   const [ridingSeesawP2, setRidingSeesawP2] = useState(false);
   const [brokenCount, setBrokenCount] = useState(0);
   const [economy, setEconomy] = useState<EconomyState>(() => loadEconomyState());
@@ -974,6 +1126,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const repairAllRef = useRef(false);
   const interactRequestedRef = useRef<string | null>(null);
   const interact2RequestedRef = useRef<string | null>(null);
+  const sleepToggleQueuedRef = useRef(false);
+  const mirrorPoseQueuedRef = useRef(false);
+  const sleepToggle2QueuedRef = useRef(false);
+  const mirrorPose2QueuedRef = useRef(false);
   const teleportQueueRef = useRef<{ x: number; z: number } | null>(null);
   const respawnCoinsRef = useRef(false);
   const nubelleRigRef = useRef<NubelleRig | null>(null);
@@ -1525,18 +1681,38 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           )
         : null;
     if (p1Tag) nubelle.root.add(p1Tag.sprite);
+    const p1SleepZzz = createSleepZzzSprite();
+    nubelle.root.add(p1SleepZzz.sprite);
+
+    // Single shared real-time Reflector (shown only when a player looks into a house mirror on GPU)
+    const mirrorReflectorGeo = new THREE.PlaneGeometry(3.2, 2.1);
+    const mirrorReflector = !isSoftwareGl
+      ? new Reflector(mirrorReflectorGeo, {
+          clipBias: 0.003,
+          textureWidth: 512,
+          textureHeight: 512,
+          color: 0xdff6ff,
+        })
+      : null;
+    if (mirrorReflector) {
+      mirrorReflector.visible = false;
+      scene.add(mirrorReflector);
+    }
 
     // Spawn Player 2 for Local Split-Screen
     const p2Rig: NubelleRig | null = isLocalSplit
       ? createCharacterRig(sessionConfig.p2Character, maxAniso)
       : null;
     let p2Tag: NameTagRuntime | null = null;
+    let p2SleepZzz: NameTagRuntime | null = null;
     if (p2Rig) {
       p2Rig.root.scale.setScalar(0.84);
       p2Rig.root.position.set(-15.8, 0, 4.2);
       p2Rig.root.rotation.y = Math.PI / 2;
       p2Tag = createNameTagSprite(`J2 · ${sessionConfig.p2Name}`, '#effff5', '#1d8a4b');
       p2Rig.root.add(p2Tag.sprite);
+      p2SleepZzz = createSleepZzzSprite();
+      p2Rig.root.add(p2SleepZzz.sprite);
       scene.add(p2Rig.root);
     }
 
@@ -1546,6 +1722,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       character: CharacterId;
       rig: NubelleRig;
       tag: NameTagRuntime;
+      sleepZzz: NameTagRuntime;
       renderX: number;
       renderY: number;
       renderZ: number;
@@ -1568,13 +1745,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           rp.character === 'perrito' ? '#f1ecff' : '#eef8ff',
           rp.character === 'perrito' ? '#1f2029' : '#2e7ec2'
         );
-        rig.root.add(tag.sprite);
+        const sleepZzz = createSleepZzzSprite();
+        rig.root.add(tag.sprite, sleepZzz.sprite);
         scene.add(rig.root);
         entry = {
           state: { ...rp },
           character: rp.character,
           rig,
           tag,
+          sleepZzz,
           renderX: rp.x,
           renderY: rp.y,
           renderZ: rp.z,
@@ -1587,6 +1766,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         if (entry.character !== rp.character) {
           scene.remove(entry.rig.root);
           entry.tag.dispose();
+          entry.sleepZzz.dispose();
           entry.rig.dispose();
           const newRig = createCharacterRig(rp.character, maxAniso);
           newRig.root.scale.setScalar(0.84);
@@ -1597,10 +1777,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             rp.character === 'perrito' ? '#f1ecff' : '#eef8ff',
             rp.character === 'perrito' ? '#1f2029' : '#2e7ec2'
           );
-          newRig.root.add(newTag.sprite);
+          const newSleepZzz = createSleepZzzSprite();
+          newRig.root.add(newTag.sprite, newSleepZzz.sprite);
           scene.add(newRig.root);
           entry.rig = newRig;
           entry.tag = newTag;
+          entry.sleepZzz = newSleepZzz;
           entry.character = rp.character;
         }
         entry.state = { ...rp };
@@ -1614,6 +1796,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       if (!entry) return;
       scene.remove(entry.rig.root);
       entry.tag.dispose();
+      entry.sleepZzz.dispose();
       entry.rig.dispose();
       remotePlayers.delete(id);
       setOnlinePlayerCount(1 + remotePlayers.size);
@@ -1652,6 +1835,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       stepSoundAccum: number;
       isMoving: boolean;
       sittingOn: InteractiveObject | null;
+      lyingOn: InteractiveObject | null;
+      isSleeping: boolean;
+      mirrorTarget: InteractiveObject | null;
+      mirrorPoseTimer: number;
       preSitPos: { x: number; z: number } | null;
       seesawBoostPhase: number;
       slideAnim: {
@@ -1682,6 +1869,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       stepSoundAccum: 0.22,
       isMoving: false,
       sittingOn: null,
+      lyingOn: null,
+      isSleeping: false,
+      mirrorTarget: null,
+      mirrorPoseTimer: 0,
       preSitPos: null,
       seesawBoostPhase: 0,
       slideAnim: null,
@@ -1704,6 +1895,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       stepSoundAccum: 0.22,
       isMoving: false,
       sittingOn: null,
+      lyingOn: null,
+      isSleeping: false,
+      mirrorTarget: null,
+      mirrorPoseTimer: 0,
       preSitPos: null,
       seesawBoostPhase: 0,
       slideAnim: null,
@@ -1770,25 +1965,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }
     };
 
-    // Connect Online Room Client if online mode is active
+    // Connect or reuse live Online Room Client if online mode is active
     let onlineClient: OnlineRoomClient | null = null;
     if (isOnline) {
-      onlineClient = new OnlineRoomClient(
-        sessionConfig.serverUrl || getDefaultWsUrl(),
-        {
-          createNewRoom: sessionConfig.createNewRoom,
-          code: sessionConfig.roomCode,
-          gameMode: sessionConfig.gameMode,
-          name: sessionConfig.p1Name,
-          character: sessionConfig.p1Character,
-          x: player.x,
-          y: player.y,
-          z: player.z,
-          yaw: player.yaw,
-          equipped: economyRef.current.equipped as Record<string, boolean>,
-        },
-        {
-          onStatusChange: (status) => {
+      const onlineCallbacks: OnlineClientCallbacks = {
+          onStatusChange: (status: OnlineStatus) => {
             setOnlineStatus(status);
           },
           onRoomError: (msg) => {
@@ -2559,8 +2740,31 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             spawnShards(player.x, player.y + 0.9, player.z, 'door', 6);
             showToast(`¡${payload.fromName} te golpeó!`);
           },
-        }
-      );
+        };
+      if (existingOnlineClient) {
+        onlineClient = existingOnlineClient;
+        onlineClient.setCallbacks(onlineCallbacks);
+        setOnlineStatus(onlineClient.isConnected() ? 'connected' : 'connecting');
+        setP2pCount(onlineClient.getP2PCount());
+        onlineCallbacks.onInit?.(onlineClient.getSnapshotForGame());
+      } else {
+        onlineClient = new OnlineRoomClient(
+          sessionConfig.serverUrl || getDefaultWsUrl(),
+          {
+            createNewRoom: sessionConfig.createNewRoom,
+            code: sessionConfig.roomCode,
+            gameMode: sessionConfig.gameMode,
+            name: sessionConfig.p1Name,
+            character: sessionConfig.p1Character,
+            x: player.x,
+            y: player.y,
+            z: player.z,
+            yaw: player.yaw,
+            equipped: economyRef.current.equipped as Record<string, boolean>,
+          },
+          onlineCallbacks
+        );
+      }
       onlineClientRef.current = onlineClient;
     }
 
@@ -2652,11 +2856,24 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     ) => {
       const r = isP1 && powerUpsRef.current.tinyMode > 0 ? 0.08 : 0.42;
       const setSittingFlag = isP1 ? setIsSitting : setIsSittingP2;
+      const setLyingFlag = isP1 ? setIsLying : setIsLyingP2;
+      const setSleepingFlag = isP1 ? setIsSleeping : setIsSleepingP2;
+      const setMirrorFlag = isP1 ? setInMirror : setInMirrorP2;
       const setSeesawFlag = isP1 ? setRidingSeesaw : setRidingSeesawP2;
 
       actor.sittingOn = null;
+      actor.lyingOn = null;
+      actor.isSleeping = false;
+      actor.mirrorTarget = null;
+      actor.mirrorPoseTimer = 0;
+      actorRig.bodyGroup.rotation.x = 0;
       actorRig.bodyGroup.rotation.z = 0;
+      actorRig.bodyGroup.position.y = 0;
+      actorRig.headGroup.rotation.z = 0;
       setSittingFlag(false);
+      setLyingFlag(false);
+      setSleepingFlag(false);
+      setMirrorFlag(false);
       setSeesawFlag(false);
 
       if (actor.preSitPos && !collidesAt(actor.preSitPos.x, actor.preSitPos.z, r)) {
@@ -2683,6 +2900,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         settingsRef.current;
 
       const setSittingFlag = isP1 ? setIsSitting : setIsSittingP2;
+      const setLyingFlag = isP1 ? setIsLying : setIsLyingP2;
+      const setSleepingFlag = isP1 ? setIsSleeping : setIsSleepingP2;
+      const setMirrorFlag = isP1 ? setInMirror : setInMirrorP2;
       const setSeesawFlag = isP1 ? setRidingSeesaw : setRidingSeesawP2;
 
       if (item.kind === 'door') {
@@ -2711,7 +2931,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           exitSeatCleanly(actor, actorRig, isP1);
           retroAudio.playBack(sfx, vol);
         } else if (item.seatPos) {
-          if (!actor.sittingOn) {
+          if (actor.lyingOn || actor.mirrorTarget) {
+            exitSeatCleanly(actor, actorRig, isP1);
+          } else if (!actor.sittingOn) {
             actor.preSitPos = { x: actor.x, z: actor.z };
           }
           actor.sittingOn = item;
@@ -2744,6 +2966,100 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           } else {
             showToast(`Sentado en ${item.label.toLowerCase()} (muévete para levantarte)`);
           }
+        }
+      } else if (item.kind === 'bed') {
+        if (actor.lyingOn?.id === item.id) {
+          exitSeatCleanly(actor, actorRig, isP1);
+          retroAudio.playBack(sfx, vol);
+          showToast('Te levantaste de la cama');
+        } else if (item.bedPos) {
+          if (actor.sittingOn || actor.mirrorTarget) {
+            exitSeatCleanly(actor, actorRig, isP1);
+          } else if (!actor.lyingOn) {
+            actor.preSitPos = { x: actor.x, z: actor.z };
+          }
+          actor.lyingOn = item;
+          actor.isSleeping = false;
+          actor.x = item.bedPos.x;
+          actor.z = item.bedPos.z;
+          actor.y = item.bedPos.y;
+          actor.yaw = item.bedYaw ?? 0;
+          setLyingFlag(true);
+          setSleepingFlag(false);
+          retroAudio.playSit(sfx, vol);
+          triggerAndroidHaptic(hap, 16);
+          showToast('🛏️ Acostado en la cama (toca Dormir o muévete para levantarte)');
+        }
+      } else if (item.kind === 'mirror') {
+        if (actor.mirrorTarget?.id === item.id) {
+          exitSeatCleanly(actor, actorRig, isP1);
+          retroAudio.playBack(sfx, vol);
+        } else if (item.mirrorLookPos) {
+          if (actor.sittingOn || actor.lyingOn) {
+            exitSeatCleanly(actor, actorRig, isP1);
+          } else if (!actor.mirrorTarget) {
+            actor.preSitPos = { x: actor.x, z: actor.z };
+          }
+          actor.mirrorTarget = item;
+          actor.mirrorPoseTimer = 1.3;
+          actor.x = item.mirrorLookPos.x;
+          actor.z = item.mirrorLookPos.z;
+          actor.y = groundHeightAt(actor.x, actor.z);
+          actor.yaw = item.mirrorYaw ?? 0;
+          setMirrorFlag(true);
+          retroAudio.playMirrorSparkle(sfx, vol);
+          triggerAndroidHaptic(hap, 14);
+          showToast('🪞 Mirándote en el espejo nube neón (¡Posar o muévete para salir!)');
+        }
+      } else if (item.kind === 'house_prop') {
+        const ak = item.propActionKind;
+        if (ak === 'lamp' || ak === 'garden_lights') {
+          item.isOpen = !item.isOpen;
+          retroAudio.playClick(sfx, vol);
+          triggerAndroidHaptic(hap, 12);
+          if (item.toggleMats) {
+            item.toggleMats.forEach((mat) => {
+              mat.emissiveIntensity = item.isOpen ? 0.9 : 0.04;
+            });
+          }
+          showToast(
+            ak === 'lamp'
+              ? item.isOpen
+                ? '🍄 Lámpara hongo encendida'
+                : '🍄 Lámpara hongo apagada'
+              : item.isOpen
+                ? '✨ Luces del patio encendidas'
+                : '🌙 Luces del patio apagadas'
+          );
+        } else if (ak === 'fountain') {
+          item.isOpen = !item.isOpen;
+          retroAudio.playFaucet(Boolean(item.isOpen), sfx, vol);
+          triggerAndroidHaptic(hap, 14);
+          if (item.toggleMeshes) {
+            item.toggleMeshes.forEach((m) => {
+              m.visible = Boolean(item.isOpen);
+            });
+          }
+          showToast(item.isOpen ? '⛲ Fuente corazón encendida' : '⛲ Fuente apagada');
+        } else if (ak === 'stove') {
+          retroAudio.playCookChime(sfx, vol);
+          triggerAndroidHaptic(hap, 18);
+          if (item.propGroup) {
+            const baseY = item.propGroup.position.y;
+            item.propGroup.position.y = baseY + 0.16;
+            window.setTimeout(() => {
+              if (item.propGroup) item.propGroup.position.y = baseY;
+            }, 260);
+          }
+          showToast('🍰 ¡Cocinando pastel arcoíris en la estufa!');
+        } else if (ak === 'coffee') {
+          retroAudio.playCookChime(sfx, vol);
+          triggerAndroidHaptic(hap, 16);
+          showToast('☕ ¡Café arcoíris espumoso recién hecho!');
+        } else if (ak === 'fridge') {
+          retroAudio.playDoor(true, sfx, vol);
+          triggerAndroidHaptic(hap, 14);
+          showToast('🍓 ¡Tomaste fresas con crema del refri pastel!');
         }
       } else if (item.kind === 'desk') {
         retroAudio.playClick(sfx, vol);
@@ -2808,8 +3124,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       } else if (item.kind === 'slide' && item.slideStartPos && item.slideEndPos) {
         actor.sittingOn = null;
+        actor.lyingOn = null;
+        actor.isSleeping = false;
+        actor.mirrorTarget = null;
         actor.preSitPos = null;
         setSittingFlag(false);
+        setLyingFlag(false);
+        setSleepingFlag(false);
+        setMirrorFlag(false);
         setSeesawFlag(false);
         const climb = item.slideClimbPos ?? item.slideStartPos;
         const top = item.slideTopPos ?? item.slideStartPos;
@@ -3567,7 +3889,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       let isMoving = false;
       if (!actor.slideAnim && mag > 0.12) {
         isMoving = true;
-        if (actor.sittingOn) {
+        if (actor.sittingOn || actor.lyingOn || actor.mirrorTarget) {
           exitSeatCleanly(actor, actorRig, isP1);
         }
         const normX = moveX / Math.max(1, mag);
@@ -3625,6 +3947,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }
       if (actor.dodgeTimer > 0) {
         actor.dodgeTimer = Math.max(0, actor.dodgeTimer - delta);
+      }
+      if (actor.mirrorPoseTimer > 0) {
+        actor.mirrorPoseTimer = Math.max(0, actor.mirrorPoseTimer - delta);
       }
 
       let isSlidingPose = false;
@@ -3723,7 +4048,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const off = actor.sittingOn.seatOffset ?? 1.48;
           actor.x = fx + Math.cos(ang) * off;
           actor.y = fy + Math.sin(ang) * off;
-        } else if (!actor.sittingOn) {
+        } else if (actor.sittingOn?.swingPivot) {
+          const ang = actor.sittingOn.swingPivot.rotation.x;
+          const swingBase = actor.sittingOn.seatPos;
+          if (swingBase) {
+            actor.y = 0.85 + Math.cos(ang) * 0.14;
+          }
+        } else if (!actor.sittingOn && !actor.lyingOn) {
           if (!actor.grounded || actor.y > floorY + 0.02) {
             actor.vy -= 19.5 * delta;
             actor.y += actor.vy * delta;
@@ -3808,12 +4139,23 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           ? actor.sittingOn.pivot.rotation.z
           : null;
 
+      const sleepZzzSprite = isP1 ? p1SleepZzz.sprite : p2SleepZzz?.sprite;
+      if (sleepZzzSprite) {
+        sleepZzzSprite.visible = Boolean(actor.lyingOn && actor.isSleeping);
+        if (sleepZzzSprite.visible) {
+          sleepZzzSprite.position.y = 1.45 + Math.sin(t * 2.5) * 0.16;
+        }
+      }
+
       animateCharacterRig(
         actorRig,
         {
           isMoving,
           isSitting: Boolean(actor.sittingOn),
           isSliding: isSlidingPose,
+          isLying: Boolean(actor.lyingOn),
+          isSleeping: actor.isSleeping,
+          mirrorPoseTimer: actor.mirrorPoseTimer,
           isClimbing: isClimbingPose,
           seesawAngle: seesawAng,
           punchTimer: actor.punchTimer,
@@ -3864,6 +4206,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       if (Math.abs(cam.fov - 48) > 0.2) {
         cam.fov = THREE.MathUtils.damp(cam.fov, 48, 8, delta);
         cam.updateProjectionMatrix();
+      }
+
+      if (actor.mirrorTarget?.mirrorSurfacePos && actor.mirrorTarget?.mirrorNormal) {
+        const surf = actor.mirrorTarget.mirrorSurfacePos;
+        const norm = actor.mirrorTarget.mirrorNormal;
+        const sideX = -norm.z;
+        const sideZ = norm.x;
+        const desiredCamX = actor.x + norm.x * 2.55 + sideX * 0.85;
+        const desiredCamY = actor.y + 2.35;
+        const desiredCamZ = actor.z + norm.z * 2.55 + sideZ * 0.85;
+        cam.position.x = THREE.MathUtils.damp(cam.position.x, desiredCamX, 9, delta);
+        cam.position.y = THREE.MathUtils.damp(cam.position.y, desiredCamY, 9, delta);
+        cam.position.z = THREE.MathUtils.damp(cam.position.z, desiredCamZ, 9, delta);
+        _tmpVec.set(surf.x, surf.y - 0.65, surf.z);
+        cam.lookAt(_tmpVec);
+        return;
       }
 
       const isTiny = isP1 && powerUpsRef.current.tinyMode > 0;
@@ -4012,8 +4370,65 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       // Stand up cleanly when classroom minigame passes
       if (standUpP1QueuedRef.current) {
         standUpP1QueuedRef.current = false;
-        if (player.sittingOn) {
+        if (player.sittingOn || player.lyingOn || player.mirrorTarget) {
           exitSeatCleanly(player, nubelle, true);
+        }
+      }
+
+      if (sleepToggleQueuedRef.current) {
+        sleepToggleQueuedRef.current = false;
+        if (player.lyingOn) {
+          player.isSleeping = !player.isSleeping;
+          setIsSleeping(player.isSleeping);
+          if (player.isSleeping) {
+            retroAudio.playSleepLullaby(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast('💤 ¡Dulces sueños!');
+          } else {
+            retroAudio.playClick(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast('☀️ Despertaste en la cama');
+          }
+        }
+      }
+      if (mirrorPoseQueuedRef.current) {
+        mirrorPoseQueuedRef.current = false;
+        if (player.mirrorTarget) {
+          player.mirrorPoseTimer = 1.6;
+          retroAudio.playMirrorSparkle(
+            settingsRef.current.sfxEnabled,
+            settingsRef.current.volume
+          );
+          showToast('✨ ¡Pose fabulosa frente al espejo!');
+        }
+      }
+      if (isLocalSplit && p2Rig) {
+        if (sleepToggle2QueuedRef.current) {
+          sleepToggle2QueuedRef.current = false;
+          if (player2.lyingOn) {
+            player2.isSleeping = !player2.isSleeping;
+            setIsSleepingP2(player2.isSleeping);
+            if (player2.isSleeping) {
+              retroAudio.playSleepLullaby(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+            }
+          }
+        }
+        if (mirrorPose2QueuedRef.current) {
+          mirrorPose2QueuedRef.current = false;
+          if (player2.mirrorTarget) {
+            player2.mirrorPoseTimer = 1.6;
+            retroAudio.playMirrorSparkle(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+          }
         }
       }
 
@@ -5256,12 +5671,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         if (rp.state.punchTimer > 0) {
           rp.state.punchTimer = Math.max(0, rp.state.punchTimer - delta);
         }
+        rp.sleepZzz.sprite.visible = Boolean(rp.state.isLying && rp.state.isSleeping);
+        if (rp.sleepZzz.sprite.visible) {
+          rp.sleepZzz.sprite.position.y = 1.45 + Math.sin(t * 2.5) * 0.16;
+        }
         animateCharacterRig(
           rp.rig,
           {
             isMoving: rp.state.isMoving,
             isSitting: rp.state.isSitting,
             isSliding: rp.state.isSliding,
+            isLying: Boolean(rp.state.isLying),
+            isSleeping: Boolean(rp.state.isSleeping),
             punchTimer: rp.state.punchTimer,
           },
           t,
@@ -5960,6 +6381,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               isMoving: player.isMoving,
               isSitting: Boolean(player.sittingOn),
               isSliding: Boolean(player.slideAnim),
+              isLying: Boolean(player.lyingOn),
+              isSleeping: player.isSleeping,
               punchTimer: Number(player.punchTimer.toFixed(2)),
               equipped: economyRef.current.equipped as Record<string, boolean>,
             });
@@ -6122,6 +6545,24 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
+      // Position single shared Reflector only while inspecting a house mirror
+      const activeMirror = player.mirrorTarget || (isLocalSplit ? player2.mirrorTarget : null);
+      if (mirrorReflector) {
+        if (activeMirror?.mirrorSurfacePos && activeMirror?.mirrorNormal) {
+          mirrorReflector.visible = true;
+          mirrorReflector.position.copy(activeMirror.mirrorSurfacePos);
+          mirrorReflector.lookAt(
+            activeMirror.mirrorSurfacePos.x + activeMirror.mirrorNormal.x,
+            activeMirror.mirrorSurfacePos.y + activeMirror.mirrorNormal.y,
+            activeMirror.mirrorSurfacePos.z + activeMirror.mirrorNormal.z
+          );
+          const sc = activeMirror.id.includes('bath-mirror') ? 0.62 : 1.0;
+          mirrorReflector.scale.setScalar(sc);
+        } else {
+          mirrorReflector.visible = false;
+        }
+      }
+
       // Render Single or Split-Screen Dual Viewports
       const renderW = mountEl.clientWidth || w;
       const renderH = mountEl.clientHeight || h;
@@ -6173,10 +6614,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       onlineClientRef.current = null;
       nubelleRigRef.current = null;
       p1Tag?.dispose();
+      p1SleepZzz.dispose();
       p2Tag?.dispose();
+      p2SleepZzz?.dispose();
+      if (mirrorReflector) {
+        mirrorReflector.dispose();
+      }
+      mirrorReflectorGeo.dispose();
       p2Rig?.dispose();
       remotePlayers.forEach((rp) => {
         rp.tag.dispose();
+        rp.sleepZzz.dispose();
         rp.rig.dispose();
       });
       remotePlayers.clear();
@@ -7152,7 +7600,43 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               </button>
             )}
 
-            {(nearbyInteractive || isSitting) && !kartRaceHud.active && (
+            {(isLying || inMirror) && !kartRaceHud.active && (
+              <div className="flex items-center gap-1.5">
+                {isLying && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sleepToggleQueuedRef.current = true;
+                    }}
+                    className="min-h-[44px] px-3.5 bg-[#e6dbff] hover:bg-[#d8c4ff] border-2 border-[#7b3fd9] shadow-[3px_3px_0_rgba(100,50,180,0.3)] font-pixel text-xs text-[#3b1578] active:scale-95 transition-transform whitespace-nowrap"
+                  >
+                    {isSleeping ? '☀️ Despertar' : '💤 Dormir'}
+                  </button>
+                )}
+                {inMirror && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      mirrorPoseQueuedRef.current = true;
+                    }}
+                    className="min-h-[44px] px-3.5 bg-[#dff6ff] hover:bg-[#c5edff] border-2 border-[#2a9fd6] shadow-[3px_3px_0_rgba(40,140,200,0.3)] font-pixel text-xs text-[#0b4c6e] active:scale-95 transition-transform whitespace-nowrap"
+                  >
+                    ✨ Posar
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    standUpP1QueuedRef.current = true;
+                  }}
+                  className="min-h-[44px] px-3.5 bg-[#ffe678] hover:bg-[#ffdf52] border-2 border-[#d49e1c] shadow-[3px_3px_0_rgba(180,120,10,0.3)] font-pixel text-xs text-[#694a06] active:scale-95 transition-transform whitespace-nowrap"
+                >
+                  {inMirror ? 'Salir del Espejo' : 'Levantarse'}
+                </button>
+              </div>
+            )}
+
+            {(nearbyInteractive || isSitting) && !isLying && !inMirror && !kartRaceHud.active && (
               <button
                 type="button"
                 onClick={() => {
@@ -7371,7 +7855,42 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   🐰 ¡Atrapar Conejo!
                 </button>
               )}
-              {(nearbyInteractive || isSitting) && !kartRaceHud.active && (
+              {(isLying || inMirror) && !kartRaceHud.active && (
+                <div className="flex gap-1">
+                  {isLying && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sleepToggleQueuedRef.current = true;
+                      }}
+                      className="min-h-[34px] px-2 bg-[#e6dbff] border-2 border-[#7b3fd9] font-pixel text-[10px] text-[#3b1578] whitespace-nowrap"
+                    >
+                      {isSleeping ? '☀️ Despertar' : '💤 Dormir'}
+                    </button>
+                  )}
+                  {inMirror && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        mirrorPoseQueuedRef.current = true;
+                      }}
+                      className="min-h-[34px] px-2 bg-[#dff6ff] border-2 border-[#2a9fd6] font-pixel text-[10px] text-[#0b4c6e] whitespace-nowrap"
+                    >
+                      ✨ Posar
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      standUpP1QueuedRef.current = true;
+                    }}
+                    className="min-h-[34px] px-2 bg-[#ffe678] border-2 border-[#d49e1c] font-pixel text-[10px] text-[#5e4104] whitespace-nowrap"
+                  >
+                    {inMirror ? 'Salir' : 'Pararse'}
+                  </button>
+                </div>
+              )}
+              {(nearbyInteractive || isSitting) && !isLying && !inMirror && !kartRaceHud.active && (
                 <button
                   type="button"
                   onClick={() => {
@@ -7521,7 +8040,46 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   🐰 ¡Atrapar Conejo!
                 </button>
               )}
-              {(nearbyInteractiveP2 || isSittingP2) && !kartRaceHud.active && (
+              {(isLyingP2 || inMirrorP2) && !kartRaceHud.active && (
+                <div className="flex gap-1">
+                  {isLyingP2 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sleepToggle2QueuedRef.current = true;
+                      }}
+                      className="min-h-[34px] px-2 bg-[#e6dbff] border-2 border-[#7b3fd9] font-pixel text-[10px] text-[#3b1578] whitespace-nowrap"
+                    >
+                      {isSleepingP2 ? '☀️ Despertar' : '💤 Dormir'}
+                    </button>
+                  )}
+                  {inMirrorP2 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        mirrorPose2QueuedRef.current = true;
+                      }}
+                      className="min-h-[34px] px-2 bg-[#dff6ff] border-2 border-[#2a9fd6] font-pixel text-[10px] text-[#0b4c6e] whitespace-nowrap"
+                    >
+                      ✨ Posar
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (nearbyInteractiveP2) {
+                        interact2RequestedRef.current = nearbyInteractiveP2.id;
+                      } else {
+                        interact2RequestedRef.current = 'NEAREST';
+                      }
+                    }}
+                    className="min-h-[34px] px-2 bg-[#ffe678] border-2 border-[#d49e1c] font-pixel text-[10px] text-[#5e4104] whitespace-nowrap"
+                  >
+                    {inMirrorP2 ? 'Salir' : 'Pararse'}
+                  </button>
+                </div>
+              )}
+              {(nearbyInteractiveP2 || isSittingP2) && !isLyingP2 && !inMirrorP2 && !kartRaceHud.active && (
                 <button
                   type="button"
                   onClick={() => {

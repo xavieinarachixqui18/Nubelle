@@ -6,6 +6,10 @@ import type {
   FadeOccluder,
   InteractiveObject,
 } from './buildSchoolWorld';
+import {
+  buildHouseInteriorAndPatio,
+  createSharedHouseAssets,
+} from './buildHouseInterior';
 
 export interface RainbowCityBuildDeps {
   group: THREE.Group;
@@ -199,15 +203,7 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
     )
   );
 
-  const sofaMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xffb3d6, roughness: 0.62 })
-  );
-  const bedBlanketMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x9fd8ff, roughness: 0.65 })
-  );
-  const rugMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xffe39e, roughness: 0.85 })
-  );
+  const houseAssets = createSharedHouseAssets(deps);
 
   // =========================================================================
   // 1. DOUBLED (2x) CLOUD-WAVE FRONT FACADE GEOMETRY WITH ARCHED DOORWAY + FLOWER WINDOW
@@ -341,24 +337,9 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
   const wallH = 9.6;
   const houseFloorGeo = trackGeo(new THREE.BoxGeometry(houseW - 0.5, 0.14, houseD - 0.3));
   const sideWallGeo = trackGeo(new THREE.BoxGeometry(0.56, wallH, houseD));
-  const backWallGeo = trackGeo(new THREE.BoxGeometry(houseW, wallH, 0.56));
   const sidePlinthGeo = trackGeo(new THREE.BoxGeometry(0.68, 0.28, houseD));
-  const backPlinthGeo = trackGeo(new THREE.BoxGeometry(houseW + 0.14, 0.28, 0.68));
   const roofSlabGeo = trackGeo(new THREE.BoxGeometry(houseW + 0.8, 0.62, houseD + 0.9));
   const roofEaveGeo = trackGeo(new THREE.BoxGeometry(houseW + 0.95, 0.2, houseD + 1.05));
-  const rugGeo = trackGeo(new THREE.CircleGeometry(3.8, 24));
-  const sofaBaseGeo = trackGeo(new THREE.BoxGeometry(3.4, 0.54, 1.15));
-  const sofaBackGeo = trackGeo(new THREE.BoxGeometry(3.4, 0.72, 0.26));
-  const coffeeTableGeo = trackGeo(new THREE.BoxGeometry(1.85, 0.14, 1.1));
-  const tableLegGeo = trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 0.52, 8));
-  const vaseGeo = trackGeo(new THREE.CylinderGeometry(0.15, 0.18, 0.34, 10));
-  const bedFrameGeo = trackGeo(new THREE.BoxGeometry(2.5, 0.5, 3.3));
-  const pillowGeo = trackGeo(new THREE.BoxGeometry(1.45, 0.2, 0.6));
-  const counterGeo = trackGeo(new THREE.BoxGeometry(1.25, 0.96, 3.2));
-  const sinkBasinGeo = trackGeo(new THREE.BoxGeometry(0.76, 0.2, 0.92));
-  const spoutBaseGeo = trackGeo(new THREE.CylinderGeometry(0.05, 0.06, 0.24, 8));
-  const spoutArmGeo = trackGeo(new THREE.BoxGeometry(0.26, 0.065, 0.065));
-  const waterStreamGeo = trackGeo(new THREE.CylinderGeometry(0.038, 0.048, 0.36, 8));
 
   const buildRainbowCloudHouse = (
     houseIdx: number,
@@ -372,16 +353,12 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
     const houseRoofMat = pastelRoofMats[houseIdx % pastelRoofMats.length];
     const houseColorHex = houseRoofMat.color.getHex();
 
-    // 1. Floor Slab + Cozy Round Rug
+    // 1. Floor Slab
     const floor = new THREE.Mesh(houseFloorGeo, interiorFloorMat);
     floor.position.set(0, 0.04, -houseD / 2);
     floor.receiveShadow = true;
     addDarkEdges(floor);
-
-    const rug = new THREE.Mesh(rugGeo, rugMat);
-    rug.rotation.x = -Math.PI / 2;
-    rug.position.set(-4.0 * S, 0.1, -5.0 * S);
-    hGroup.add(floor, rug);
+    hGroup.add(floor);
 
     // 2. Cloud-Wave Front Facade
     const frontWallMesh = new THREE.Mesh(frontFacadeGeo, stuccoWhiteMat);
@@ -473,7 +450,7 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
       hGroup.add(vent);
     });
 
-    // 3. Left, Right & Back Interior Walls + Dark Plinths
+    // 3. Left & Right Interior Walls + Dark Plinths (Back wall split with patio door is built in buildHouseInteriorAndPatio)
     const leftWall = new THREE.Mesh(sideWallGeo, stuccoWhiteMat);
     leftWall.position.set(-houseW / 2 + 0.18, wallH / 2, -houseD / 2);
     leftWall.castShadow = true;
@@ -486,19 +463,11 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
     rightWall.receiveShadow = true;
     addDarkEdges(rightWall);
 
-    const backWall = new THREE.Mesh(backWallGeo, stuccoWhiteMat);
-    backWall.position.set(0, wallH / 2, -houseD + 0.18);
-    backWall.castShadow = true;
-    backWall.receiveShadow = true;
-    addDarkEdges(backWall);
-
     const leftPlinth = new THREE.Mesh(sidePlinthGeo, darkTrimMat);
     leftPlinth.position.set(-houseW / 2 + 0.18, 0.1, -houseD / 2);
     const rightPlinth = new THREE.Mesh(sidePlinthGeo, darkTrimMat);
     rightPlinth.position.set(houseW / 2 - 0.18, 0.1, -houseD / 2);
-    const backPlinth = new THREE.Mesh(backPlinthGeo, darkTrimMat);
-    backPlinth.position.set(0, 0.1, -houseD + 0.18);
-    hGroup.add(leftWall, rightWall, backWall, leftPlinth, rightPlinth, backPlinth);
+    hGroup.add(leftWall, rightWall, leftPlinth, rightPlinth);
 
     // 4. Removable Roof Group
     const roofGroup = new THREE.Group();
@@ -592,143 +561,7 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
       6.2
     );
 
-    // 7. Spacious Furnished Interior
-    // 7a. Living Room Sofa & Coffee Table (Back-Left)
-    const sofaG = new THREE.Group();
-    sofaG.position.set(-4.2 * S, 0, -6.2 * S);
-    const sofaSeat = new THREE.Mesh(sofaBaseGeo, sofaMat);
-    sofaSeat.position.y = 0.28;
-    addDarkEdges(sofaSeat);
-    const sofaBack = new THREE.Mesh(sofaBackGeo, sofaMat);
-    sofaBack.position.set(0, 0.68, -0.4);
-    addDarkEdges(sofaBack);
-    sofaG.add(sofaSeat, sofaBack);
-    hGroup.add(sofaG);
-
-    const sofaWorld = toWorldPos(cx, cz, rotY, -4.2 * S, -6.2 * S);
-    registerInteractive(
-      {
-        id: `house-${houseIdx}-sofa`,
-        kind: 'bench',
-        label: 'Sofá Pastel',
-        actionLabel: 'Sentarse en Sofá',
-        mesh: sofaG,
-        worldPos: new THREE.Vector3(sofaWorld.x, 0.55, sofaWorld.z),
-        radius: 2.4,
-        seatPos: new THREE.Vector3(sofaWorld.x, 0.54, sofaWorld.z),
-        seatYaw: rotY,
-      },
-      sofaG
-    );
-
-    const cTableG = new THREE.Group();
-    cTableG.position.set(-4.2 * S, 0, -4.3 * S);
-    const cTop = new THREE.Mesh(coffeeTableGeo, woodMat);
-    cTop.position.y = 0.5;
-    addDarkEdges(cTop);
-    cTableG.add(cTop);
-    [
-      [-0.62, -0.34],
-      [0.62, -0.34],
-      [-0.62, 0.34],
-      [0.62, 0.34],
-    ].forEach(([lx, lz]) => {
-      const leg = new THREE.Mesh(tableLegGeo, darkTrimMat);
-      leg.position.set(lx, 0.25, lz);
-      cTableG.add(leg);
-    });
-    const propG = new THREE.Group();
-    propG.position.set(0, 0.88, 0);
-    const vase = new THREE.Mesh(vaseGeo, flowerBulbMats[houseIdx % flowerBulbMats.length]);
-    vase.position.y = -0.2;
-    addDarkEdges(vase);
-    propG.add(vase);
-    cTableG.add(propG);
-    hGroup.add(cTableG);
-    colliders.push(toWorldBox(cx, cz, rotY, -4.2 * S - 0.85, -4.2 * S + 0.85, -4.3 * S - 0.5, -4.3 * S + 0.5));
-    const tableWorld = toWorldPos(cx, cz, rotY, -4.2 * S, -4.3 * S);
-    registerInteractive(
-      {
-        id: `house-${houseIdx}-table`,
-        kind: 'desk',
-        label: 'Mesa de Sala',
-        actionLabel: 'Ver Mesa',
-        mesh: cTableG,
-        worldPos: new THREE.Vector3(tableWorld.x, 0.6, tableWorld.z),
-        radius: 2.3,
-        propGroup: propG,
-      },
-      cTableG
-    );
-
-    // 7b. Cozy Pastel Bed (Back-Right)
-    const bedG = new THREE.Group();
-    bedG.position.set(4.1 * S, 0, -6.8 * S);
-    const bedBase = new THREE.Mesh(bedFrameGeo, bedBlanketMat);
-    bedBase.position.y = 0.26;
-    addDarkEdges(bedBase);
-    const pillow = new THREE.Mesh(pillowGeo, stuccoWhiteMat);
-    pillow.position.set(0, 0.54, -1.05);
-    addDarkEdges(pillow);
-    bedG.add(bedBase, pillow);
-    hGroup.add(bedG);
-
-    const bedWorld = toWorldPos(cx, cz, rotY, 4.1 * S, -6.5 * S);
-    registerInteractive(
-      {
-        id: `house-${houseIdx}-bed`,
-        kind: 'bench',
-        label: 'Cama Arcoíris',
-        actionLabel: 'Descansar en Cama',
-        mesh: bedG,
-        worldPos: new THREE.Vector3(bedWorld.x, 0.5, bedWorld.z),
-        radius: 2.5,
-        seatPos: new THREE.Vector3(bedWorld.x, 0.48, bedWorld.z),
-        seatYaw: rotY,
-      },
-      bedG
-    );
-
-    // 7c. Mini Kitchenette Counter + Interactive Faucet (Right Wall)
-    const kitG = new THREE.Group();
-    kitG.position.set(houseW / 2 - 0.95, 0, -3.5 * S);
-    const counter = new THREE.Mesh(counterGeo, stuccoWhiteMat);
-    counter.position.y = 0.46;
-    addDarkEdges(counter);
-    const basin = new THREE.Mesh(sinkBasinGeo, ceramicMat);
-    basin.position.set(0, 0.96, 0);
-    addDarkEdges(basin);
-    const spoutB = new THREE.Mesh(spoutBaseGeo, chromeMat);
-    spoutB.position.set(0.24, 1.12, 0);
-    const spoutA = new THREE.Mesh(spoutArmGeo, chromeMat);
-    spoutA.position.set(0.12, 1.22, 0);
-    const waterStream = new THREE.Mesh(waterStreamGeo, waterMat);
-    waterStream.position.set(0.02, 1.04, 0);
-    waterStream.visible = false;
-    kitG.add(counter, basin, spoutB, spoutA, waterStream);
-    hGroup.add(kitG);
-    colliders.push(
-      toWorldBox(cx, cz, rotY, houseW / 2 - 1.55, houseW / 2 - 0.35, -3.5 * S - 1.45, -3.5 * S + 1.45)
-    );
-    const kitWorld = toWorldPos(cx, cz, rotY, houseW / 2 - 0.95, -3.5 * S);
-    registerInteractive(
-      {
-        id: `house-${houseIdx}-faucet`,
-        kind: 'faucet',
-        label: 'Grifo de Cocina',
-        actionLabel: 'Abrir Grifo',
-        mesh: kitG,
-        worldPos: new THREE.Vector3(kitWorld.x, 1.05, kitWorld.z),
-        radius: 2.5,
-        isOpen: false,
-        waterMesh: waterStream,
-      },
-      kitG
-    );
-
-    group.add(hGroup);
-
-    // 8. Wall Colliders & FadeOccluders
+    // 7. Wall Colliders & FadeOccluders helper
     const addHouseWallColliderAndFade = (
       minLx: number,
       maxLx: number,
@@ -764,6 +597,26 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
       });
     };
 
+    // 8. Redesigned 4-Room Interior (Sala/Café, Cocina, Habitación Neon Nube, Baño) + Mini Patio Trasero
+    buildHouseInteriorAndPatio(
+      deps,
+      houseAssets,
+      houseIdx,
+      cx,
+      cz,
+      rotY,
+      houseW,
+      houseD,
+      wallH,
+      hGroup,
+      roofGroup,
+      colliders,
+      addHouseWallColliderAndFade,
+      buildDoorWithPivot
+    );
+
+    group.add(hGroup);
+
     // Front wall split around wide 4.4m doorway (-2.2..+2.2)
     addHouseWallColliderAndFade(-houseW / 2, -doorHalfW, -0.75, 0.1, 0, 13.5, [
       frontWallMesh,
@@ -784,10 +637,6 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
     addHouseWallColliderAndFade(houseW / 2 - 0.65, houseW / 2, -houseD, 0, 0, wallH, [
       rightWall,
       rightPlinth,
-    ]);
-    addHouseWallColliderAndFade(-houseW / 2, houseW / 2, -houseD, -houseD + 0.65, 0, wallH, [
-      backWall,
-      backPlinth,
     ]);
     // Front planters colliders (well clear of central doorway zone!)
     colliders.push(

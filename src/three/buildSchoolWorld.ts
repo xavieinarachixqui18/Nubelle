@@ -32,6 +32,9 @@ export type InteractiveKind =
   | 'door'
   | 'window'
   | 'bench'
+  | 'bed'
+  | 'mirror'
+  | 'house_prop'
   | 'desk'
   | 'chalkboard'
   | 'faucet'
@@ -81,7 +84,7 @@ export interface InteractiveObject {
   seatPos?: THREE.Vector3;
   seatYaw?: number;
   occupiedBy?: string;
-  propGroup?: THREE.Group;
+  propGroup?: THREE.Object3D;
   chalkIndex?: number;
   chalkCanvas?: HTMLCanvasElement;
   chalkTexture?: THREE.CanvasTexture;
@@ -100,6 +103,17 @@ export interface InteractiveObject {
   fulcrumX?: number;
   fulcrumY?: number;
   seatOffset?: number;
+  // House interior & patio extensions
+  bedPos?: THREE.Vector3;
+  bedYaw?: number;
+  mirrorLookPos?: THREE.Vector3;
+  mirrorYaw?: number;
+  mirrorSurfacePos?: THREE.Vector3;
+  mirrorNormal?: THREE.Vector3;
+  propActionKind?: 'coffee' | 'stove' | 'fridge' | 'lamp' | 'fountain' | 'garden_lights';
+  toggleMeshes?: THREE.Object3D[];
+  toggleMats?: THREE.MeshStandardMaterial[];
+  swingPivot?: THREE.Group;
 }
 
 export interface BuildingRuntime {
@@ -2354,6 +2368,13 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
             b.shakeTimer > 0
               ? Math.sin(b.shakeTimer * 52) * 0.085 * (b.shakeTimer / 0.28)
               : 0;
+        }
+      }
+      for (let i = 0; i < interactives.length; i++) {
+        const item = interactives[i];
+        if (item.kind === 'bench' && item.swingPivot) {
+          const isOccupied = Boolean(item.occupiedBy);
+          item.swingPivot.rotation.x = Math.sin(elapsed * (isOccupied ? 2.6 : 1.5)) * (isOccupied ? 0.24 : 0.045);
         }
       }
       parkSystem.update(dt, elapsed, activeSeesawId, seesawBoostPhase);

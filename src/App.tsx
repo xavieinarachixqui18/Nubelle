@@ -17,14 +17,16 @@ import {
 import { Nubelle3DViewer } from './components/Nubelle3DViewer';
 import { AcademyGame3D } from './components/AcademyGame3D';
 import { MultiplayerModal } from './components/MultiplayerModal';
+import { MultiplayerLobby3D } from './components/MultiplayerLobby3D';
 import { checkForAppUpdate, UpdateCheckResult } from './config/appVersion';
 import {
   DEFAULT_GAME_SESSION,
   GameSessionConfig,
+  OnlineRoomClient,
 } from './utils/multiplayerClient';
 import { retroAudio, triggerAndroidHaptic } from './utils/retroAudio';
 
-type ScreenPhase = 'HOME' | 'MOSAIC_TRANSITION' | 'ACADEMY_3D' | 'NUBELLE_3D' | 'SLEEP';
+type ScreenPhase = 'HOME' | 'MOSAIC_TRANSITION' | 'MP_LOBBY' | 'ACADEMY_3D' | 'NUBELLE_3D' | 'SLEEP';
 
 const SETTINGS_STORAGE_KEY = 'pixel_heart_apk_settings_v1';
 
@@ -79,6 +81,7 @@ export default function App() {
   const [hasInteracted, setHasInteracted] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [mpOpen, setMpOpen] = useState(false);
+  const [activeMpClient, setActiveMpClient] = useState<OnlineRoomClient | null>(null);
   const [sessionConfig, setSessionConfig] = useState<GameSessionConfig>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -146,7 +149,15 @@ export default function App() {
     registerGesture();
     retroAudio.playStart(settings.sfx, settings.volume);
     triggerAndroidHaptic(settings.haptics, 24);
-    setPhase('MOSAIC_TRANSITION');
+    if (sessionConfig.mode === 'online' || sessionConfig.mode === 'local') {
+      if (activeMpClient) {
+        activeMpClient.close();
+        setActiveMpClient(null);
+      }
+      setPhase('MP_LOBBY');
+    } else {
+      setPhase('MOSAIC_TRANSITION');
+    }
   };
 
   useEffect(() => {
@@ -185,6 +196,10 @@ export default function App() {
     registerGesture();
     retroAudio.playBack(settings.sfx, settings.volume);
     triggerAndroidHaptic(settings.haptics, 14);
+    if (activeMpClient) {
+      activeMpClient.close();
+      setActiveMpClient(null);
+    }
     setShowDialog(true);
     setPhase('HOME');
   };
@@ -207,7 +222,7 @@ export default function App() {
       <section
         aria-label="Pantalla principal del juego"
         className={`relative w-full h-full ${
-          phase === 'ACADEMY_3D'
+          phase === 'ACADEMY_3D' || phase === 'MP_LOBBY'
             ? 'sm:w-[min(96vw,960px)] sm:h-[min(94dvh,780px)]'
             : 'sm:w-[min(92vw,420px)] sm:h-[min(94dvh,800px)]'
         } sm:rounded-[34px] sm:border-[6px] sm:border-white/85 sm:shadow-[0_24px_65px_rgba(222,110,162,0.34)] overflow-hidden flex flex-col transition-all duration-300`}
@@ -540,9 +555,17 @@ export default function App() {
               volume={settings.volume}
               onConfirm={(nextCfg) => {
                 registerGesture();
+                if (activeMpClient) {
+                  activeMpClient.close();
+                  setActiveMpClient(null);
+                }
                 setSessionConfig(nextCfg);
                 setMpOpen(false);
-                setPhase('MOSAIC_TRANSITION');
+                if (nextCfg.mode === 'online' || nextCfg.mode === 'local') {
+                  setPhase('MP_LOBBY');
+                } else {
+                  setPhase('MOSAIC_TRANSITION');
+                }
               }}
               onClose={() => setMpOpen(false)}
             />
@@ -575,6 +598,26 @@ export default function App() {
           </motion.div>
         )}
 
+        {/* PURE-WHITE 3D MULTIPLAYER LOBBY */}
+        {phase === 'MP_LOBBY' && (
+          <MultiplayerLobby3D
+            sessionConfig={sessionConfig}
+            onLaunchWorld={(client) => {
+              registerGesture();
+              setActiveMpClient(client);
+              setPhase('ACADEMY_3D');
+            }}
+            onCancel={() => {
+              activeMpClient?.close();
+              setActiveMpClient(null);
+              setPhase('HOME');
+            }}
+            sfxEnabled={settings.sfx}
+            hapticsEnabled={settings.haptics}
+            volume={settings.volume}
+          />
+        )}
+
         {/* PLAYABLE 3D SCHOOL EXPLORATION: ACADEMIA ARCOÍRIS */}
         {phase === 'ACADEMY_3D' && (
           <AcademyGame3D
@@ -584,9 +627,17 @@ export default function App() {
               setPhase('NUBELLE_3D');
             }}
             sessionConfig={sessionConfig}
+            existingOnlineClient={activeMpClient}
             onUpdateSession={(nextCfg) => {
               registerGesture();
+              if (activeMpClient) {
+                activeMpClient.close();
+                setActiveMpClient(null);
+              }
               setSessionConfig(nextCfg);
+              if (nextCfg.mode === 'online' || nextCfg.mode === 'local') {
+                setPhase('MP_LOBBY');
+              }
             }}
             musicEnabled={settings.music}
             onToggleMusic={() =>

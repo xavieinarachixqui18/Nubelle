@@ -243,7 +243,7 @@ export const CAMPUS_STREETS = [
 export const SOCCER_FIELD = {
   id: 'cancha-arcoiris',
   name: 'Cancha de Fútbol Arcoíris',
-  cx: 206,
+  cx: 218,
   cz: 0,
   width: 32,
   depth: 24,

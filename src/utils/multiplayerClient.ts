@@ -44,6 +44,8 @@ export interface RemotePlayerState {
   isMoving: boolean;
   isSitting: boolean;
   isSliding: boolean;
+  isLying?: boolean;
+  isSleeping?: boolean;
   punchTimer: number;
   equipped: Record<string, boolean>;
 }
@@ -88,6 +90,8 @@ export interface OnlineClientCallbacks {
   onWorldChalkboard?: (id: string, chalkIndex: number) => void;
   onWorldBreak?: (id: string, destroyed: boolean) => void;
   onWorldRepair?: () => void;
+  onLobbyReady?: (payload: { playerId: string; ready: boolean }) => void;
+  onLobbyCountdown?: (payload: { seconds: number }) => void;
   onPlayerHit?: (payload: {
     fromId: string;
     fromName: string;
@@ -398,6 +402,9 @@ export class OnlineRoomClient {
   private currentDoors: Record<string, boolean> = {};
   private currentBroken: Record<string, boolean> = {};
   private currentChalkboards: Record<string, number> = {};
+  private readyByPlayer = new Map<string, boolean>();
+  private lastLyingFlag = false;
+  private lastSleepingFlag = false;
 
   // Host-authoritative minigame states
   private manzanotasMatch: {
@@ -484,6 +491,8 @@ export class OnlineRoomClient {
       isMoving: false,
       isSitting: false,
       isSliding: false,
+      isLying: false,
+      isSleeping: false,
       punchTimer: 0,
       equipped: sanitizeEquipped(joinPayload.equipped),
     };
@@ -620,6 +629,8 @@ export class OnlineRoomClient {
         isMoving: Boolean(msg.isMoving),
         isSitting: Boolean(msg.isSitting),
         isSliding: Boolean(msg.isSliding),
+        isLying: Boolean(msg.isLying),
+        isSleeping: Boolean(msg.isSleeping),
         punchTimer: Number(msg.punchTimer ?? 0),
         equipped:
           msg.equipped && typeof msg.equipped === 'object'
@@ -1022,6 +1033,8 @@ export class OnlineRoomClient {
         isMoving: Boolean(st.isMoving),
         isSitting: Boolean(st.isSitting),
         isSliding: Boolean(st.isSliding),
+        isLying: Boolean(st.isLying),
+        isSleeping: Boolean(st.isSleeping),
         punchTimer: Number(st.punchTimer ?? 0),
         equipped:
           st.equipped && typeof st.equipped === 'object'
@@ -1031,6 +1044,9 @@ export class OnlineRoomClient {
 
       const existed = this.knownPlayers.has(senderUid);
       this.knownPlayers.set(senderUid, rp);
+      if (typeof msg.ready === 'boolean') {
+        this.readyByPlayer.set(senderUid, msg.ready);
+      }
 
       if (msg.isHost) {
         this.hostUid = senderUid;
@@ -1046,12 +1062,16 @@ export class OnlineRoomClient {
         this.ensurePeerConnection(senderUid);
         this.publishLobbyPresence();
       }
+      if (typeof msg.ready === 'boolean') {
+        this.callbacks.onLobbyReady?.({ playerId: senderUid, ready: msg.ready });
+      }
 
       this.emitEvent(
         'room:snapshot',
         {
           hostId: this.isHost ? this.selfId : this.hostUid,
           state: this.lastSelfState,
+          ready: Boolean(this.readyByPlayer.get(this.selfId)),
           doors: this.isHost ? this.currentDoors : undefined,
           broken: this.isHost ? this.currentBroken : undefined,
           chalkboards: this.isHost ? this.currentChalkboards : undefined,
@@ -1080,6 +1100,8 @@ export class OnlineRoomClient {
         isMoving: Boolean(st.isMoving),
         isSitting: Boolean(st.isSitting),
         isSliding: Boolean(st.isSliding),
+        isLying: Boolean(st.isLying),
+        isSleeping: Boolean(st.isSleeping),
         punchTimer: Number(st.punchTimer ?? 0),
         equipped:
           st.equipped && typeof st.equipped === 'object'
@@ -1088,9 +1110,15 @@ export class OnlineRoomClient {
       };
       const existed = this.knownPlayers.has(senderUid);
       this.knownPlayers.set(senderUid, rp);
+      if (typeof msg.ready === 'boolean') {
+        this.readyByPlayer.set(senderUid, msg.ready);
+      }
       if (!existed) {
         this.callbacks.onPlayerJoined?.(rp);
         this.ensurePeerConnection(senderUid);
+      }
+      if (typeof msg.ready === 'boolean') {
+        this.callbacks.onLobbyReady?.({ playerId: senderUid, ready: msg.ready });
       }
 
       if (msg.doors && typeof msg.doors === 'object') {
@@ -1138,6 +1166,8 @@ export class OnlineRoomClient {
         isMoving: Boolean(msg.isMoving),
         isSitting: Boolean(msg.isSitting),
         isSliding: Boolean(msg.isSliding),
+        isLying: Boolean(msg.isLying),
+        isSleeping: Boolean(msg.isSleeping),
         punchTimer: Number(msg.punchTimer ?? 0),
         equipped:
           msg.equipped && typeof msg.equipped === 'object'
@@ -1150,6 +1180,18 @@ export class OnlineRoomClient {
       } else {
         this.callbacks.onPlayerState?.(rp);
       }
+      return;
+    }
+
+    if (kind === 'lobby:ready') {
+      const ready = Boolean(msg.ready);
+      this.readyByPlayer.set(senderUid, ready);
+      this.callbacks.onLobbyReady?.({ playerId: senderUid, ready });
+      return;
+    }
+
+    if (kind === 'lobby:countdown') {
+      this.callbacks.onLobbyCountdown?.({ seconds: Number(msg.seconds ?? -1) });
       return;
     }
 
@@ -1854,6 +1896,50 @@ export class OnlineRoomClient {
   }
 
   // --- Public Methods ---
+  public setCallbacks(nextCallbacks: OnlineClientCallbacks) {
+    this.callbacks = nextCallbacks;
+  }
+
+  public isConnected(): boolean {
+    return Boolean(this.mqtt?.isConnected());
+  }
+
+  public getP2PCount(): number {
+    return this.getOpenP2PCount();
+  }
+
+  public getIsHost(): boolean {
+    return this.isHost;
+  }
+
+  public getReadyMap(): Record<string, boolean> {
+    const out: Record<string, boolean> = {};
+    this.readyByPlayer.forEach((v, k) => {
+      out[k] = v;
+    });
+    return out;
+  }
+
+  public getSnapshotForGame() {
+    return {
+      selfId: this.selfId,
+      code: this.roomCode,
+      players: Array.from(this.knownPlayers.values()),
+      doors: { ...this.currentDoors },
+      broken: { ...this.currentBroken },
+      chalkboards: { ...this.currentChalkboards },
+    };
+  }
+
+  public sendLobbyReady(ready: boolean) {
+    this.readyByPlayer.set(this.selfId, Boolean(ready));
+    this.emitEvent('lobby:ready', { ready: Boolean(ready) });
+  }
+
+  public sendLobbyCountdown(seconds: number) {
+    this.emitEvent('lobby:countdown', { seconds: Math.round(seconds) });
+  }
+
   public sendPlayerUpdate(state: Omit<RemotePlayerState, 'id'>) {
     if (this.closedByUser) return;
 
@@ -1867,6 +1953,8 @@ export class OnlineRoomClient {
       isMoving: Boolean(state.isMoving),
       isSitting: Boolean(state.isSitting),
       isSliding: Boolean(state.isSliding),
+      isLying: Boolean(state.isLying),
+      isSleeping: Boolean(state.isSleeping),
       punchTimer: clampNum(state.punchTimer, 0, 5),
       equipped: sanitizeEquipped(state.equipped),
     };
@@ -1878,6 +1966,8 @@ export class OnlineRoomClient {
     const stateChanged =
       cleanPayload.isSitting !== this.lastSittingFlag ||
       cleanPayload.isSliding !== this.lastSlidingFlag ||
+      Boolean(cleanPayload.isLying) !== this.lastLyingFlag ||
+      Boolean(cleanPayload.isSleeping) !== this.lastSleepingFlag ||
       cleanPayload.character !== this.lastCharacter ||
       cleanPayload.punchTimer > 0.18;
 
@@ -1888,6 +1978,8 @@ export class OnlineRoomClient {
 
     this.lastSittingFlag = cleanPayload.isSitting;
     this.lastSlidingFlag = cleanPayload.isSliding;
+    this.lastLyingFlag = Boolean(cleanPayload.isLying);
+    this.lastSleepingFlag = Boolean(cleanPayload.isSleeping);
     this.lastCharacter = cleanPayload.character;
     this.publishSelfPos();
   }
