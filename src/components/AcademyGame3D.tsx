@@ -956,6 +956,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const [onlineStatus, setOnlineStatus] = useState<OnlineStatus>('disconnected');
   const [activeRoomCode, setActiveRoomCode] = useState(sessionConfig.roomCode || 'SOL1');
   const [onlinePlayerCount, setOnlinePlayerCount] = useState(1);
+  const [p2pCount, setP2pCount] = useState(0);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [chatMessages, setChatMessages] = useState<
@@ -1777,6 +1778,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         {
           createNewRoom: sessionConfig.createNewRoom,
           code: sessionConfig.roomCode,
+          gameMode: sessionConfig.gameMode,
           name: sessionConfig.p1Name,
           character: sessionConfig.p1Character,
           x: player.x,
@@ -1788,6 +1790,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         {
           onStatusChange: (status) => {
             setOnlineStatus(status);
+          },
+          onRoomError: (msg) => {
+            showToast(msg);
+          },
+          onP2PChange: (count) => {
+            setP2pCount(count);
           },
           onInit: (payload) => {
             setActiveRoomCode(payload.code);
@@ -6662,10 +6670,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             />
             <span>
               {onlineStatus === 'connected'
-                ? `En línea · Sala ${activeRoomCode}`
+                ? `Sala ${activeRoomCode}${p2pCount > 0 ? ' · P2P' : ' · Nube'}`
                 : onlineStatus === 'connecting'
                   ? 'Conectando...'
-                  : 'Reconectando...'}
+                  : onlineStatus === 'error'
+                    ? 'Error de sala'
+                    : 'Reconectando...'}
             </span>
           </div>
           <button

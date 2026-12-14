@@ -1,0 +1,212 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "A multiplayer game room for Academia Arcoiris",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Short uppercase room code",
+          "minLength": 2,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "hostUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the room host",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostName": {
+          "type": "string",
+          "description": "Display name of the room host",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "hostCharacter": {
+          "type": "string",
+          "description": "Character selected by the host",
+          "enum": ["nubelle", "perrito"]
+        },
+        "gameMode": {
+          "type": "string",
+          "description": "Selected multiplayer game mode",
+          "enum": [
+            "free",
+            "window_duel",
+            "manzanotas",
+            "floor_lava",
+            "jump_rope",
+            "kart_race",
+            "find_rabbit"
+          ]
+        },
+        "isOpen": {
+          "type": "boolean",
+          "description": "Whether the room is visible in the 1-click active lobby list"
+        },
+        "status": {
+          "type": "string",
+          "description": "Lifecycle status of the room",
+          "enum": ["waiting", "active", "ended"]
+        },
+        "participantUids": {
+          "type": "array",
+          "description": "Bounded list (max 4) of participant UIDs currently in the room"
+        },
+        "playerCount": {
+          "type": "number",
+          "description": "Current number of players in the room"
+        },
+        "doors": {
+          "type": "object",
+          "description": "Synchronized open/closed door states"
+        },
+        "broken": {
+          "type": "object",
+          "description": "Synchronized broken window/door states"
+        },
+        "chalkboards": {
+          "type": "object",
+          "description": "Synchronized chalkboard slide indices"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": [
+        "code",
+        "hostUid",
+        "hostName",
+        "hostCharacter",
+        "gameMode",
+        "isOpen",
+        "status",
+        "participantUids",
+        "playerCount",
+        "doors",
+        "broken",
+        "chalkboards",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomPlayer": {
+      "title": "RoomPlayer",
+      "description": "Live avatar state of a participant inside a multiplayer room",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "In-game player display name",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "character": {
+          "type": "string",
+          "description": "Selected 3D character model",
+          "enum": ["nubelle", "perrito"]
+        },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "z": { "type": "number" },
+        "yaw": { "type": "number" },
+        "isMoving": { "type": "boolean" },
+        "isSitting": { "type": "boolean" },
+        "isSliding": { "type": "boolean" },
+        "punchTimer": { "type": "number" },
+        "equipped": {
+          "type": "object",
+          "description": "Equipped shop items map"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "name",
+        "character",
+        "x",
+        "y",
+        "z",
+        "yaw",
+        "isMoving",
+        "isSitting",
+        "isSliding",
+        "punchTimer",
+        "equipped",
+        "updatedAt"
+      ]
+    },
+    "RoomEvent": {
+      "title": "RoomEvent",
+      "description": "Append-only signaling, minigame, and world interaction event in a room",
+      "type": "object",
+      "properties": {
+        "senderUid": {
+          "type": "string",
+          "description": "Sender Firebase Auth UID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetUid": {
+          "type": "string",
+          "description": "Optional target UID or empty string for room broadcast",
+          "maxLength": 128
+        },
+        "kind": {
+          "type": "string",
+          "description": "Event type identifier",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "payload": {
+          "type": "object",
+          "description": "Bounded event payload map"
+        },
+        "seq": {
+          "type": "number",
+          "description": "Client sequence number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["senderUid", "targetUid", "kind", "payload", "seq", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Multiplayer game rooms for 1-click lobby discovery and world state"
+    },
+    "/rooms/{roomId}/players/{playerId}": {
+      "schema": { "$ref": "#/entities/RoomPlayer" },
+      "description": "Participants and their live coordinates/character state inside a room"
+    },
+    "/rooms/{roomId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/RoomEvent" },
+      "description": "Reliable WebRTC signaling and multiplayer minigame event stream"
+    }
+  }
+}

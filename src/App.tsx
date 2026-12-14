@@ -18,6 +18,7 @@ import { Nubelle3DViewer } from './components/Nubelle3DViewer';
 import { AcademyGame3D } from './components/AcademyGame3D';
 import { MultiplayerModal } from './components/MultiplayerModal';
 import { checkForAppUpdate, UpdateCheckResult } from './config/appVersion';
+import { auth } from './firebase';
 import {
   DEFAULT_GAME_SESSION,
   GameSessionConfig,
@@ -146,6 +147,10 @@ export default function App() {
     registerGesture();
     retroAudio.playStart(settings.sfx, settings.volume);
     triggerAndroidHaptic(settings.haptics, 24);
+    if (sessionConfig.mode === 'online' && !auth.currentUser) {
+      setMpOpen(true);
+      return;
+    }
     setPhase('MOSAIC_TRANSITION');
   };
 

@@ -1,13 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { Globe, Play, Plus, RefreshCw, User, Users, X } from 'lucide-react';
+import { User as FirebaseUser } from 'firebase/auth';
+import { Check, Globe, LogIn, LogOut, Play, Plus, User, Users, X } from 'lucide-react';
+import {
+  OpenRoomSummary,
+  signInWithGoogle,
+  signOutFirebase,
+  subscribeAuth,
+  subscribeOpenRooms,
+} from '../firebase';
 import {
   CharacterId,
   PERRITO_FACE_IMAGE_URL,
 } from '../three/buildBlackDogModel';
 import {
   GameSessionConfig,
-  getApiBaseUrl,
-  getDefaultWsUrl,
   MultiplayerGameId,
   MultiplayerMode,
 } from '../utils/multiplayerClient';
@@ -121,16 +127,22 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   const [p2Character, setP2Character] = useState<CharacterId>(
     initialConfig.p2Character || 'perrito'
   );
-  const [roomCode, setRoomCode] = useState(initialConfig.roomCode || 'SOL1');
-  const [serverUrl, setServerUrl] = useState(
-    initialConfig.serverUrl || getDefaultWsUrl()
-  );
-  const [localIpInput, setLocalIpInput] = useState('');
-  const [showAdvancedUrl, setShowAdvancedUrl] = useState(false);
-  const [activeRooms, setActiveRooms] = useState<
-    Array<{ code: string; players: number }>
-  >([]);
-  const [loadingRooms, setLoadingRooms] = useState(false);
+  const [roomCode, setRoomCode] = useState(initialConfig.roomCode || '');
+  const [authUser, setAuthUser] = useState<FirebaseUser | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [openRooms, setOpenRooms] = useState<OpenRoomSummary[]>([]);
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  useEffect(() => {
+    const unsub = subscribeAuth((user) => {
+      setAuthUser(user);
+      if (user?.displayName && (!p1Name || p1Name === 'Nubelle')) {
+        setP1Name(user.displayName.split(' ')[0].slice(0, 14));
+      }
+    });
+    return unsub;
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -140,34 +152,26 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
     setP1Character(initialConfig.p1Character || 'nubelle');
     setP2Name(initialConfig.p2Name || 'Perrito');
     setP2Character(initialConfig.p2Character || 'perrito');
-    setRoomCode(initialConfig.roomCode || 'SOL1');
-    setServerUrl(initialConfig.serverUrl || getDefaultWsUrl());
+    setRoomCode(
+      initialConfig.roomCode && initialConfig.roomCode !== 'SOL1'
+        ? initialConfig.roomCode
+        : ''
+    );
+    setAuthError('');
+    setLinkCopied(false);
   }, [isOpen, initialConfig]);
 
-  const fetchRooms = async () => {
-    const base = getApiBaseUrl(serverUrl);
-    if (!base) return;
-    setLoadingRooms(true);
-    try {
-      const res = await fetch(`${base}/api/rooms`);
-      if (res.ok) {
-        const data = (await res.json()) as {
-          rooms?: Array<{ code: string; players: number }>;
-        };
-        setActiveRooms(Array.isArray(data.rooms) ? data.rooms : []);
-      }
-    } catch {
-      // Ignore fetch errors when offline
-    } finally {
-      setLoadingRooms(false);
-    }
-  };
-
   useEffect(() => {
-    if (isOpen && mode === 'online') {
-      fetchRooms();
+    if (!isOpen || mode !== 'online' || !authUser) {
+      setOpenRooms([]);
+      return;
     }
-  }, [isOpen, mode]);
+    const unsub = subscribeOpenRooms(
+      (rooms) => setOpenRooms(rooms),
+      () => setOpenRooms([])
+    );
+    return unsub;
+  }, [isOpen, mode, authUser]);
 
   if (!isOpen) return null;
 
@@ -176,9 +180,28 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
     triggerAndroidHaptic(hapticsEnabled, 12);
   };
 
-  const launchSession = (createNewRoom = false) => {
+  const handleGoogleSignIn = async () => {
+    tapFeedback();
+    setAuthLoading(true);
+    setAuthError('');
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('popup-closed-by-user')) {
+        setAuthError('Inicio de sesión cancelado.');
+      } else {
+        setAuthError('No se pudo conectar con Google. Intenta de nuevo.');
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const launchSession = (createNewRoom = false, overrideCode?: string) => {
     retroAudio.playStart(sfxEnabled, volume);
     triggerAndroidHaptic(hapticsEnabled, 20);
+    const chosenCode = (overrideCode ?? roomCode).trim().toUpperCase();
     onConfirm({
       mode,
       gameMode: mode === 'solo' ? 'free' : gameMode,
@@ -186,9 +209,8 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
       p1Character,
       p2Name: p2Name.trim() || (p2Character === 'perrito' ? 'Perrito' : 'Nubelle'),
       p2Character,
-      roomCode: roomCode.trim().toUpperCase() || 'SOL1',
+      roomCode: createNewRoom ? chosenCode : chosenCode || 'SOL1',
       createNewRoom,
-      serverUrl: serverUrl.trim() || getDefaultWsUrl(),
     });
   };
 
@@ -412,157 +434,151 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
             </div>
           )}
 
-          {/* Online Room Config */}
+          {/* Online Room Config (1-Click Firebase + WebRTC P2P) */}
           {mode === 'online' && (
             <div className="p-2.5 bg-[#f2f9ff] border-2 border-[#8bc5f5] space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="mp-room-code"
-                  className="font-pixel text-[11px] text-[#1c5182]"
-                >
-                  Código de Sala:
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    id="mp-room-code"
-                    type="text"
-                    maxLength={6}
-                    value={roomCode}
-                    onChange={(e) =>
-                      setRoomCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
-                    }
-                    placeholder="SOL1"
-                    className="w-24 px-2 py-1 border-2 border-[#8bc5f5] bg-white font-pixel text-xs text-[#164169] uppercase tracking-wider text-center focus:outline-none focus:border-[#2e7ec2]"
-                  />
+              {!authUser ? (
+                <div className="p-2.5 bg-white border-2 border-[#8bc5f5] space-y-2 text-center">
+                  <p className="font-pixel text-[11px] text-[#1c5182]">
+                    🌐 Conexión Segura en la Nube + P2P
+                  </p>
+                  <p className="font-body text-[11px] text-[#3a6c9e] leading-snug">
+                    Conecta con tu cuenta Google en ambos dispositivos para crear o unirte con 1 solo clic (funciona en Wi-Fi y por Internet).
+                  </p>
                   <button
                     type="button"
-                    onClick={() => {
-                      tapFeedback();
-                      fetchRooms();
-                    }}
-                    title="Actualizar salas activas"
-                    className="min-h-[30px] min-w-[30px] bg-white border border-[#8bc5f5] flex items-center justify-center text-[#2e7ec2]"
+                    disabled={authLoading}
+                    onClick={handleGoogleSignIn}
+                    className="w-full min-h-[42px] px-3 bg-[#4285f4] hover:bg-[#3367d6] disabled:opacity-60 border-2 border-[#1c4b9c] font-pixel text-xs text-white flex items-center justify-center gap-2 active:scale-95 transition-transform"
                   >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${loadingRooms ? 'animate-spin' : ''}`}
-                    />
+                    <LogIn className="w-4 h-4" />
+                    <span>
+                      {authLoading ? 'Conectando...' : 'Conectar con Google'}
+                    </span>
                   </button>
+                  {authError && (
+                    <p className="font-body text-[11px] text-[#c93452]">
+                      {authError}
+                    </p>
+                  )}
                 </div>
-              </div>
-
-              {activeRooms.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-body text-[11px] text-[#285a8c]">Activas:</span>
-                  {activeRooms.map((r) => (
+              ) : (
+                <>
+                  {/* Signed-in Bar */}
+                  <div className="flex items-center justify-between gap-2 px-2 py-1 bg-white border border-[#b3d9ff]">
+                    <span className="font-body text-[11px] text-[#1c5182] truncate">
+                      ✓ {authUser.displayName || authUser.email}
+                    </span>
                     <button
-                      key={r.code}
                       type="button"
                       onClick={() => {
                         tapFeedback();
-                        setRoomCode(r.code);
+                        void signOutFirebase();
                       }}
-                      className="px-2 py-0.5 bg-white border border-[#6cb0e8] font-pixel text-[10px] text-[#1c5182] hover:bg-[#e3f2ff]"
+                      className="shrink-0 flex items-center gap-1 font-body text-[10px] text-[#4b79a8] hover:text-[#1c5182] underline"
                     >
-                      {r.code} ({r.players})
+                      <LogOut className="w-3 h-3" />
+                      Salir
                     </button>
-                  ))}
-                </div>
-              )}
+                  </div>
 
-              <div className="space-y-1">
-                <span className="block font-pixel text-[10px] text-[#1c5182]">
-                  1. El Anfitrión crea la sala, el Invitado se une:
-                </span>
-                <div className="grid grid-cols-2 gap-2">
+                  {/* Step 1: 1-Click Host Create */}
                   <button
                     type="button"
                     onClick={() => launchSession(true)}
-                    className="min-h-[44px] px-2 bg-[#ffe678] hover:bg-[#ffdf52] border-2 border-[#d49e1c] font-pixel text-[11px] text-[#5e4104] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform"
+                    className="w-full min-h-[46px] px-3 bg-[#ffe678] hover:bg-[#ffdf52] border-2 border-[#d49e1c] shadow-[2px_2px_0_#d49e1c] font-pixel text-xs text-[#5e4104] flex items-center justify-center gap-2 active:scale-95 transition-transform"
                   >
-                    <span className="flex items-center gap-1 font-bold">
-                      <Plus className="w-3 h-3" /> Crear Sala
+                    <Plus className="w-4 h-4" />
+                    <span>👑 Crear Sala (1 Clic - Anfitrión)</span>
+                  </button>
+
+                  {/* Step 2: Live Active Rooms (1-Click Guest Join) */}
+                  <div className="space-y-1.5 pt-1 border-t border-[#c4e2fc]">
+                    <span className="block font-pixel text-[10px] text-[#1c5182]">
+                      ⚡ Salas Abiertas en Tiempo Real (1 Clic para Unirse):
                     </span>
-                    <span className="text-[9px] text-[#7a5408]">Soy Anfitrión (Host)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => launchSession(false)}
-                    className="min-h-[44px] px-2 bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-[11px] text-[#114a28] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform"
-                  >
-                    <span className="flex items-center gap-1 font-bold">
-                      <Play className="w-3 h-3" /> Unirse
-                    </span>
-                    <span className="text-[9px] text-[#114a28]">Soy Invitado ({roomCode || 'SOL1'})</span>
-                  </button>
-                </div>
-              </div>
+                    {openRooms.length === 0 ? (
+                      <p className="p-2 bg-white border border-dashed border-[#9ccbf5] font-body text-[11px] text-[#4c7aa8] text-center">
+                        Esperando sala... Si eres invitado, aquí aparecerá al instante cuando el Anfitrión cree la sala.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {openRooms.map((r) => (
+                          <button
+                            key={r.code}
+                            type="button"
+                            onClick={() => launchSession(false, r.code)}
+                            className="w-full p-2 bg-[#e8fff0] hover:bg-[#d2fadd] border-2 border-[#38a162] flex items-center justify-between gap-2 text-left active:scale-[0.98] transition-transform"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-pixel text-[11px] text-[#114a28] truncate">
+                                🎮 Sala de {r.hostName} ({r.code})
+                              </p>
+                              <p className="font-body text-[10px] text-[#286e43]">
+                                {r.playerCount}/4 jugadores · Clic para entrar directo
+                              </p>
+                            </div>
+                            <span className="shrink-0 px-2 py-1 bg-[#38a162] text-white font-pixel text-[10px]">
+                              ¡Unirse!
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
 
-              <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    tapFeedback();
-                    const code = roomCode.trim().toUpperCase() || 'SOL1';
-                    const link = `${window.location.origin}${window.location.pathname}?sala=${code}`;
-                    navigator.clipboard.writeText(link).catch(() => {});
-                    alert(`¡Link de sala copiado!\n${link}\nCompártelo con otro jugador.`);
-                  }}
-                  className="w-full min-h-[36px] bg-[#e3f2ff] hover:bg-[#cce5ff] border-2 border-[#6cb0e8] font-pixel text-[11px] text-[#1c5182] flex items-center justify-center gap-1.5 active:scale-95 transition-transform"
-                >
-                  <span>🔗 Copiar Link de Sala ({roomCode || 'SOL1'})</span>
-                </button>
-              </div>
+                  {/* Optional Manual Code & Share Link */}
+                  <div className="pt-1.5 border-t border-[#c4e2fc] space-y-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        id="mp-room-code"
+                        type="text"
+                        maxLength={8}
+                        value={roomCode}
+                        onChange={(e) =>
+                          setRoomCode(
+                            e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '')
+                          )
+                        }
+                        placeholder="CÓDIGO (opcional)"
+                        className="flex-1 px-2 py-1.5 border-2 border-[#8bc5f5] bg-white font-pixel text-[11px] text-[#164169] uppercase tracking-wider text-center focus:outline-none focus:border-[#2e7ec2]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => launchSession(false)}
+                        className="min-h-[34px] px-3 bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-[11px] text-[#114a28] flex items-center gap-1 active:scale-95 transition-transform"
+                      >
+                        <Play className="w-3 h-3" />
+                        <span>Unirse</span>
+                      </button>
+                    </div>
 
-              <div className="pt-2 border-t border-[#b3d9ff] space-y-1.5">
-                <span className="block font-pixel text-[10px] text-[#1c5182]">
-                  📶 Red Local (Misma Red Wi-Fi / IP):
-                </span>
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    placeholder="Ej. 192.168.1.50"
-                    value={localIpInput}
-                    onChange={(e) => setLocalIpInput(e.target.value)}
-                    className="flex-1 px-2 py-1 border border-[#8bc5f5] bg-white font-body text-xs text-[#164169]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      tapFeedback();
-                      const ip = localIpInput.trim();
-                      if (ip) {
-                        const customWs = `ws://${ip}:3000/ws`;
-                        setServerUrl(customWs);
-                        alert(`¡IP local aplicada!\nServidor: ${customWs}`);
-                      }
-                    }}
-                    className="px-2.5 py-1 bg-[#8ee8ad] border border-[#38a162] font-pixel text-[10px] text-[#114a28]"
-                  >
-                    Usar IP
-                  </button>
-                </div>
-                <p className="font-body text-[9px] text-[#3a6c9e] leading-tight">
-                  Introduce la IP local de la computadora anfitriona en tu red Wi-Fi.
-                </p>
-              </div>
-
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setShowAdvancedUrl((v) => !v)}
-                  className="font-body text-[10px] text-[#3a6c9e] underline"
-                >
-                  {showAdvancedUrl ? 'Ocultar servidor' : 'Servidor WebSocket'}
-                </button>
-                {showAdvancedUrl && (
-                  <input
-                    type="text"
-                    value={serverUrl}
-                    onChange={(e) => setServerUrl(e.target.value)}
-                    className="mt-1 w-full px-2 py-1 border border-[#8bc5f5] bg-white font-body text-[10px] text-[#1d4269]"
-                  />
-                )}
-              </div>
+                    {roomCode.trim().length >= 2 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          tapFeedback();
+                          const code = roomCode.trim().toUpperCase();
+                          const link = `${window.location.origin}${window.location.pathname}?sala=${code}`;
+                          navigator.clipboard.writeText(link).catch(() => {});
+                          setLinkCopied(true);
+                          window.setTimeout(() => setLinkCopied(false), 2200);
+                        }}
+                        className="w-full min-h-[32px] bg-[#e3f2ff] hover:bg-[#cce5ff] border border-[#6cb0e8] font-pixel text-[10px] text-[#1c5182] flex items-center justify-center gap-1.5 active:scale-95 transition-transform"
+                      >
+                        {linkCopied ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-[#2d9957]" />
+                            <span>¡Link de sala {roomCode} copiado!</span>
+                          </>
+                        ) : (
+                          <span>🔗 Copiar Link Directo ({roomCode})</span>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>
