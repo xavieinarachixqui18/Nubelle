@@ -31,16 +31,16 @@ export interface FindRabbitRoomSystem {
 
 function createClassroomWoodFloorTexture(maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#e7c391';
-  ctx.fillRect(0, 0, 512, 512);
-  for (let y = 0; y < 512; y += 32) {
-    ctx.fillStyle = (y / 32) % 2 === 0 ? '#dfb680' : '#ebd0a6';
-    ctx.fillRect(0, y, 512, 31);
+  ctx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 16) {
+    ctx.fillStyle = (y / 16) % 2 === 0 ? '#dfb680' : '#ebd0a6';
+    ctx.fillRect(0, y, 256, 15);
     ctx.fillStyle = '#ba8f5c';
-    ctx.fillRect(0, y + 30, 512, 2);
+    ctx.fillRect(0, y + 15, 256, 1);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;

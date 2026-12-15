@@ -45,32 +45,32 @@ export interface KartTrackSystem {
 
 function createRedAsphaltTexture(maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
 
   // Rich crimson-red asphalt base ("de color asfalto a color rojo")
   ctx.fillStyle = '#9e1f2c';
-  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillRect(0, 0, 256, 256);
 
   // Subtle asphalt mineral grain
-  for (let i = 0; i < 650; i++) {
-    const x = (i * 137 + 23) % 512;
-    const y = (i * 211 + 41) % 512;
+  for (let i = 0; i < 320; i++) {
+    const x = (i * 67 + 13) % 256;
+    const y = (i * 107 + 21) % 256;
     ctx.fillStyle =
       i % 2 === 0 ? 'rgba(65, 8, 14, 0.25)' : 'rgba(255, 180, 190, 0.12)';
-    ctx.fillRect(x, y, 3, 3);
+    ctx.fillRect(x, y, 2, 2);
   }
 
   // White racing borders along U (left/right edges of track width)
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, 22, 512);
-  ctx.fillRect(490, 0, 22, 512);
+  ctx.fillRect(0, 0, 11, 256);
+  ctx.fillRect(245, 0, 11, 256);
 
   // Dashed center line
   ctx.fillStyle = '#ffe9ee';
-  for (let y = 16; y < 512; y += 64) {
-    ctx.fillRect(250, y, 12, 34);
+  for (let y = 8; y < 256; y += 32) {
+    ctx.fillRect(125, y, 6, 17);
   }
 
   const tex = new THREE.CanvasTexture(canvas);

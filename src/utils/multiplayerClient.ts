@@ -9,7 +9,8 @@ export type MultiplayerGameId =
   | 'floor_lava'
   | 'jump_rope'
   | 'kart_race'
-  | 'find_rabbit';
+  | 'find_rabbit'
+  | 'mini_scream';
 
 export interface GameSessionConfig {
   mode: MultiplayerMode;
@@ -164,7 +165,7 @@ export interface OnlineClientCallbacks {
   }) => void;
   onLavaDeclined?: (payload: { fromId: string; fromName: string }) => void;
   onLavaPhase?: (payload: {
-    phase: 'seek' | 'lava';
+    phase: 'white' | 'seek' | 'lava';
     round: number;
     boardColors: number[];
     targetColor: number;
@@ -270,6 +271,38 @@ export interface OnlineClientCallbacks {
     scores: Record<string, number>;
   }) => void;
   onRabbitEnded?: (payload: { byName: string }) => void;
+  onMiniInvite?: (payload: { fromId: string; fromName: string }) => void;
+  onMiniStart?: (payload: {
+    challengerId: string;
+    challengerName: string;
+    opponentId: string;
+    opponentName: string;
+    countdownSec: number;
+    stomps: Record<string, number>;
+  }) => void;
+  onMiniDeclined?: (payload: { fromId: string; fromName: string }) => void;
+  onMiniState?: (payload: {
+    gx: number;
+    gz: number;
+    gyaw: number;
+    footTier: number;
+    moving: boolean;
+  }) => void;
+  onMiniStomp?: (payload: {
+    victimId: string;
+    victimName: string;
+    sx: number;
+    sz: number;
+    stomps: Record<string, number>;
+  }) => void;
+  onMiniWin?: (payload: {
+    loserId: string;
+    loserName: string;
+    winnerId: string;
+    winnerName: string;
+    stomps: Record<string, number>;
+  }) => void;
+  onMiniEnded?: (payload: { byName: string }) => void;
 }
 
 const RTC_CONFIG: RTCConfiguration = {
@@ -417,7 +450,7 @@ export class OnlineRoomClient {
   private lavaMatch: {
     active: boolean;
     round: number;
-    phase: 'countdown' | 'seek' | 'lava';
+    phase: 'countdown' | 'white' | 'seek' | 'lava';
     boardColors: number[];
     targetColor: number;
     participants: string[];
@@ -456,6 +489,17 @@ export class OnlineRoomClient {
     names: Record<string, string>;
     scores: Record<string, number>;
   } | null = null;
+
+  private miniMatch: {
+    active: boolean;
+    phase: 'countdown' | 'playing';
+    footTier: number;
+    participants: string[];
+    names: Record<string, string>;
+    stomps: Record<string, number>;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null = null;
+  private lastMqttMiniSentMs = 0;
 
   constructor(
     _wsUrl: string,
@@ -651,6 +695,16 @@ export class OnlineRoomClient {
     }
   }
 
+  private recordSeenEvent(id: string): boolean {
+    if (this.seenEvents.has(id)) return false;
+    this.seenEvents.add(id);
+    if (this.seenEvents.size > 600) {
+      const first = this.seenEvents.values().next().value;
+      if (first) this.seenEvents.delete(first);
+    }
+    return true;
+  }
+
   private onMqttEventMessage(raw: string) {
     try {
       const ev = JSON.parse(raw) as {
@@ -661,12 +715,7 @@ export class OnlineRoomClient {
         msg?: Record<string, unknown>;
       };
       if (!ev.id || !ev.from || !ev.kind) return;
-      if (this.seenEvents.has(ev.id)) return;
-      this.seenEvents.add(ev.id);
-      if (this.seenEvents.size > 600) {
-        const first = this.seenEvents.values().next().value;
-        if (first) this.seenEvents.delete(first);
-      }
+      if (!this.recordSeenEvent(ev.id)) return;
       if (ev.from !== this.selfId) {
         this.lastSeenByPeer.set(ev.from, Date.now());
       }
@@ -749,8 +798,7 @@ export class OnlineRoomClient {
           fid?: string;
         };
         if (msg.fid) {
-          if (this.seenEvents.has(msg.fid)) return;
-          this.seenEvents.add(msg.fid);
+          if (!this.recordSeenEvent(msg.fid)) return;
         }
         this.lastSeenByPeer.set(peerUid, Date.now());
         this.handleIncomingEvent(
@@ -958,13 +1006,40 @@ export class OnlineRoomClient {
     this.raceMatch = null;
   }
 
+  private stopMiniTimers() {
+    if (this.miniMatch?.timer) {
+      clearTimeout(this.miniMatch.timer);
+      this.miniMatch.timer = null;
+    }
+    this.miniMatch = null;
+  }
+
   private hostStartNextLavaRound() {
     const match = this.lavaMatch;
     if (!this.isHost || !match || !match.active || this.closedByUser) return;
     match.round += 1;
-    match.phase = 'seek';
+    match.phase = 'white';
     match.boardColors = createBalancedLavaBoard();
     match.targetColor = Math.floor(Math.random() * 6);
+    const spinMs = 2600;
+
+    this.emitEvent('lava:phase', {
+      phase: 'white',
+      round: match.round,
+      boardColors: match.boardColors,
+      targetColor: match.targetColor,
+      durationMs: spinMs,
+    });
+
+    match.timer = setTimeout(() => {
+      this.hostRevealLavaColors();
+    }, spinMs);
+  }
+
+  private hostRevealLavaColors() {
+    const match = this.lavaMatch;
+    if (!this.isHost || !match || !match.active || this.closedByUser) return;
+    match.phase = 'seek';
     const durationMs = Math.max(3800, 6800 - (match.round - 1) * 450);
 
     this.emitEvent('lava:phase', {
@@ -1212,7 +1287,10 @@ export class OnlineRoomClient {
         kind === 'race:stop' ||
         kind === 'rabbit:response' ||
         kind === 'rabbit:claim' ||
-        kind === 'rabbit:stop');
+        kind === 'rabbit:stop' ||
+        kind === 'mini:response' ||
+        kind === 'mini:stomp' ||
+        kind === 'mini:stop');
 
     if (targetUid && targetUid !== this.selfId && !isHostCoordinatorCommand) {
       return;
@@ -1601,6 +1679,86 @@ export class OnlineRoomClient {
         this.emitEvent('rabbit:ended', { byName: senderName });
         return;
       }
+
+      if (kind === 'mini:response') {
+        const challengerId = String(msg.targetId || '');
+        const accepted = Boolean(msg.accepted);
+        if (accepted && challengerId) {
+          this.stopMiniTimers();
+          const stomps: Record<string, number> = {
+            [challengerId]: 0,
+            [senderUid]: 0,
+          };
+          this.miniMatch = {
+            active: true,
+            phase: 'countdown',
+            footTier: 0,
+            participants: [challengerId, senderUid],
+            names: {
+              [challengerId]: this.getPlayerName(challengerId),
+              [senderUid]: senderName,
+            },
+            stomps,
+            timer: null,
+          };
+          this.emitEvent('mini:start', {
+            challengerId,
+            challengerName: this.getPlayerName(challengerId),
+            opponentId: senderUid,
+            opponentName: senderName,
+            countdownSec: 3,
+            stomps,
+          });
+          this.miniMatch.timer = setTimeout(() => {
+            if (this.miniMatch && this.miniMatch.active) {
+              this.miniMatch.phase = 'playing';
+            }
+          }, 3000);
+        } else if (challengerId) {
+          this.emitEvent(
+            'mini:declined',
+            { fromId: senderUid, fromName: senderName },
+            challengerId
+          );
+        }
+        return;
+      }
+
+      if (kind === 'mini:stomp') {
+        const m = this.miniMatch;
+        const victimId = String(msg.victimId || senderUid);
+        if (!m || !m.active) return;
+        m.stomps[victimId] = (m.stomps[victimId] || 0) + 1;
+        const nextCount = m.stomps[victimId];
+        this.emitEvent('mini:stomp_sync', {
+          victimId,
+          victimName: m.names[victimId] || senderName,
+          sx: Number(msg.sx || 218),
+          sz: Number(msg.sz || 0),
+          stomps: { ...m.stomps },
+        });
+        if (nextCount >= 3) {
+          const winnerId =
+            m.participants.find((pid) => pid !== victimId) || victimId;
+          const winnerName = m.names[winnerId] || 'Rival';
+          const finalStomps = { ...m.stomps };
+          this.stopMiniTimers();
+          this.emitEvent('mini:win', {
+            loserId: victimId,
+            loserName: m.names[victimId] || senderName,
+            winnerId,
+            winnerName,
+            stomps: finalStomps,
+          });
+        }
+        return;
+      }
+
+      if (kind === 'mini:stop' && this.miniMatch?.active) {
+        this.stopMiniTimers();
+        this.emitEvent('mini:ended', { byName: senderName });
+        return;
+      }
     }
 
     // 5. Client Callback Dispatch
@@ -1736,7 +1894,12 @@ export class OnlineRoomClient {
       });
     } else if (kind === 'lava:phase') {
       this.callbacks.onLavaPhase?.({
-        phase: msg.phase === 'lava' ? 'lava' : 'seek',
+        phase:
+          msg.phase === 'lava'
+            ? 'lava'
+            : msg.phase === 'white'
+              ? 'white'
+              : 'seek',
         round: Number(msg.round || 1),
         boardColors: Array.isArray(msg.boardColors)
           ? msg.boardColors.map((n) => Number(n))
@@ -1892,6 +2055,50 @@ export class OnlineRoomClient {
       this.callbacks.onRabbitEnded?.({
         byName: String(msg.byName || senderName),
       });
+    } else if (kind === 'mini:invite' && fromOther) {
+      this.callbacks.onMiniInvite?.({ fromId: senderUid, fromName: senderName });
+    } else if (kind === 'mini:start') {
+      this.callbacks.onMiniStart?.({
+        challengerId: String(msg.challengerId || ''),
+        challengerName: String(msg.challengerName || 'Jugador'),
+        opponentId: String(msg.opponentId || ''),
+        opponentName: String(msg.opponentName || 'Jugador'),
+        countdownSec: Number(msg.countdownSec || 3),
+        stomps: (msg.stomps as Record<string, number>) || {},
+      });
+    } else if (kind === 'mini:declined' && fromOther) {
+      this.callbacks.onMiniDeclined?.({
+        fromId: String(msg.fromId || senderUid),
+        fromName: String(msg.fromName || senderName),
+      });
+    } else if (kind === 'mini:state' && fromOther) {
+      this.callbacks.onMiniState?.({
+        gx: Number(msg.gx || 218),
+        gz: Number(msg.gz || 0),
+        gyaw: Number(msg.gyaw || 0),
+        footTier: Number(msg.footTier || 0),
+        moving: Boolean(msg.moving),
+      });
+    } else if (kind === 'mini:stomp_sync') {
+      this.callbacks.onMiniStomp?.({
+        victimId: String(msg.victimId || ''),
+        victimName: String(msg.victimName || 'Jugador'),
+        sx: Number(msg.sx || 218),
+        sz: Number(msg.sz || 0),
+        stomps: (msg.stomps as Record<string, number>) || {},
+      });
+    } else if (kind === 'mini:win') {
+      this.callbacks.onMiniWin?.({
+        loserId: String(msg.loserId || ''),
+        loserName: String(msg.loserName || 'Jugador'),
+        winnerId: String(msg.winnerId || ''),
+        winnerName: String(msg.winnerName || 'Jugador'),
+        stomps: (msg.stomps as Record<string, number>) || {},
+      });
+    } else if (kind === 'mini:ended') {
+      this.callbacks.onMiniEnded?.({
+        byName: String(msg.byName || senderName),
+      });
     }
   }
 
@@ -1971,7 +2178,7 @@ export class OnlineRoomClient {
       cleanPayload.character !== this.lastCharacter ||
       cleanPayload.punchTimer > 0.18;
 
-    const minIntervalMs = p2pActive ? 2500 : 100;
+    const minIntervalMs = p2pActive ? 2500 : 120;
     if (!stateChanged && now - this.lastMqttPosSentMs < minIntervalMs) {
       return;
     }
@@ -2215,12 +2422,57 @@ export class OnlineRoomClient {
     this.emitEvent('rabbit:stop', {});
   }
 
+  public sendMiniInvite(targetId: string) {
+    this.emitEvent('mini:invite', {}, targetId);
+  }
+
+  public sendMiniResponse(targetId: string, accepted: boolean) {
+    this.emitEvent('mini:response', { targetId, accepted });
+  }
+
+  public sendMiniState(payload: {
+    gx: number;
+    gz: number;
+    gyaw: number;
+    footTier: number;
+    moving: boolean;
+  }) {
+    const clean = {
+      gx: clampNum(payload.gx, -950, 950),
+      gz: clampNum(payload.gz, -950, 950),
+      gyaw: normalizeYaw(payload.gyaw),
+      footTier: Math.max(0, Math.min(20, Math.round(payload.footTier || 0))),
+      moving: Boolean(payload.moving),
+    };
+    const p2pOk = this.broadcastP2P('mini:state', clean, false);
+    if (!p2pOk) {
+      const now = Date.now();
+      if (now - this.lastMqttMiniSentMs >= 100) {
+        this.lastMqttMiniSentMs = now;
+        this.emitEvent('mini:state', clean);
+      }
+    }
+  }
+
+  public sendMiniStomp(victimId: string, sx: number, sz: number) {
+    this.emitEvent('mini:stomp', {
+      victimId,
+      sx: clampNum(sx, -950, 950),
+      sz: clampNum(sz, -950, 950),
+    });
+  }
+
+  public sendMiniStop() {
+    this.emitEvent('mini:stop', {});
+  }
+
   public close() {
     if (this.closedByUser) return;
     this.closedByUser = true;
     this.stopLavaTimers();
     this.stopRopeTimers();
     this.stopRaceTimers();
+    this.stopMiniTimers();
 
     window.clearInterval(this.lobbyHeartbeatTimer);
     window.clearInterval(this.helloRetryTimer);

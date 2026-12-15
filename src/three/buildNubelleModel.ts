@@ -6,7 +6,12 @@ export type NubelleAccessoryId =
   | 'heartGlasses'
   | 'cloudBackpack'
   | 'rainbowWings'
-  | 'starCrown';
+  | 'starCrown'
+  | 'starHeadband'
+  | 'antennaHeadband'
+  | 'heartHeadband'
+  | 'chapulinAntennas'
+  | 'chavoHat';
 
 export interface NubelleRig {
   root: THREE.Group;
@@ -126,8 +131,321 @@ function createCloudCluster(
   return g;
 }
 
+function createChavoPlaidTexture(maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#3f7d41';
+  ctx.fillRect(0, 0, 128, 128);
+
+  // Classic olive / forest green plaid pattern
+  for (let i = 0; i < 128; i += 32) {
+    ctx.fillStyle = 'rgba(26, 62, 30, 0.55)';
+    ctx.fillRect(i, 0, 14, 128);
+    ctx.fillRect(0, i, 128, 14);
+    ctx.fillStyle = 'rgba(182, 224, 134, 0.36)';
+    ctx.fillRect(i + 18, 0, 6, 128);
+    ctx.fillRect(0, i + 18, 128, 6);
+    ctx.fillStyle = 'rgba(218, 72, 62, 0.42)';
+    ctx.fillRect(i + 26, 0, 2, 128);
+    ctx.fillRect(0, i + 26, 128, 2);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.anisotropy = Math.max(1, maxAniso);
+  return tex;
+}
+
+export function buildThemedHeadAccessories(opts: {
+  headGroup: THREE.Group;
+  headTopY: number;
+  maxAnisotropy: number;
+  trackGeo: <T extends THREE.BufferGeometry>(g: T) => T;
+  trackMat: <T extends THREE.Material>(m: T) => T;
+  trackTex: <T extends THREE.Texture>(t: T) => T;
+  addOutline?: (mesh: THREE.Mesh, sx?: number, sy?: number, sz?: number) => void;
+}) {
+  const { headGroup, headTopY, maxAnisotropy, trackGeo, trackMat, trackTex, addOutline } = opts;
+
+  const outline = (m: THREE.Mesh, sx = 1.09, sy = sx, sz = sx) => {
+    if (addOutline) addOutline(m, sx, sy, sz);
+  };
+
+  const makeHeartGeo = (scale = 1) => {
+    const s = new THREE.Shape();
+    s.moveTo(0, -0.11 * scale);
+    s.bezierCurveTo(0.15 * scale, -0.02 * scale, 0.18 * scale, 0.13 * scale, 0.075 * scale, 0.145 * scale);
+    s.bezierCurveTo(0.02 * scale, 0.155 * scale, 0, 0.095 * scale, 0, 0.07 * scale);
+    s.bezierCurveTo(0, 0.095 * scale, -0.02 * scale, 0.155 * scale, -0.075 * scale, 0.145 * scale);
+    s.bezierCurveTo(-0.18 * scale, 0.13 * scale, -0.15 * scale, -0.02 * scale, 0, -0.11 * scale);
+    const geo = new THREE.ExtrudeGeometry(s, {
+      depth: 0.045 * scale,
+      bevelEnabled: true,
+      bevelThickness: 0.015 * scale,
+      bevelSize: 0.015 * scale,
+      bevelSegments: 2,
+    });
+    geo.center();
+    return trackGeo(geo);
+  };
+
+  // 1. Diadema de Estrellas (starHeadband)
+  const starHeadband = new THREE.Group();
+  starHeadband.position.set(0, headTopY - 0.1, 0.06);
+  starHeadband.visible = false;
+  const bandPinkMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xff82b8, roughness: 0.34, metalness: 0.15 })
+  );
+  const starYellowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffe45e,
+      emissive: 0xffca28,
+      emissiveIntensity: 0.32,
+      roughness: 0.24,
+      metalness: 0.25,
+    })
+  );
+  const starCyanMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x72ebff,
+      emissive: 0x2cc8ff,
+      emissiveIntensity: 0.26,
+      roughness: 0.24,
+      metalness: 0.22,
+    })
+  );
+  const starArch = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.56, 0.045, 8, 28, Math.PI)),
+    bandPinkMat
+  );
+  outline(starArch, 1.07);
+  starHeadband.add(starArch);
+
+  const starConfigs: Array<[number, number, number, THREE.Material, number]> = [
+    [-0.36, 0.64, 0.22, starCyanMat, 0.11],
+    [0, 0.78, 0, starYellowMat, 0.14],
+    [0.36, 0.64, -0.22, starCyanMat, 0.11],
+  ];
+  const stemGeo = trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.24, 8));
+  starConfigs.forEach(([sx, sy, rotZ, mat, size]) => {
+    const stem = new THREE.Mesh(stemGeo, bandPinkMat);
+    stem.position.set(sx * 0.76, sy - 0.14, 0);
+    stem.rotation.z = rotZ;
+    const star = new THREE.Mesh(trackGeo(createStarGeometry(size, size * 0.48, 0.04, 0.01)), mat);
+    star.position.set(sx, sy, 0.02);
+    star.rotation.z = rotZ * 0.6;
+    outline(star, 1.12);
+    starHeadband.add(stem, star);
+  });
+  headGroup.add(starHeadband);
+
+  // 2. Diadema de Antenas (antennaHeadband)
+  const antennaHeadband = new THREE.Group();
+  antennaHeadband.position.set(0, headTopY - 0.1, 0.06);
+  antennaHeadband.visible = false;
+  const bandMintMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x5be7b8, roughness: 0.32, metalness: 0.15 })
+  );
+  const orbGlowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xa6ff6b,
+      emissive: 0x62f238,
+      emissiveIntensity: 0.45,
+      roughness: 0.2,
+      metalness: 0.18,
+    })
+  );
+  const antArch = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.56, 0.044, 8, 28, Math.PI)),
+    bandMintMat
+  );
+  outline(antArch, 1.07);
+  antennaHeadband.add(antArch);
+  [-1, 1].forEach((side) => {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.24, 0.5, 0),
+      new THREE.Vector3(side * 0.34, 0.74, 0.06),
+      new THREE.Vector3(side * 0.46, 0.94, 0.1),
+    ]);
+    const stalk = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(curve, 12, 0.024, 8, false)), bandMintMat);
+    outline(stalk, 1.12);
+    const bulb = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.1, 14, 12)), orbGlowMat);
+    bulb.position.set(side * 0.46, 0.96, 0.1);
+    outline(bulb, 1.1);
+    const haloRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.13, 0.015, 6, 18)), starCyanMat);
+    haloRing.position.set(side * 0.46, 0.96, 0.1);
+    haloRing.rotation.x = Math.PI / 2.6;
+    antennaHeadband.add(stalk, bulb, haloRing);
+  });
+  headGroup.add(antennaHeadband);
+
+  // 3. Diadema de Corazones (heartHeadband)
+  const heartHeadband = new THREE.Group();
+  heartHeadband.position.set(0, headTopY - 0.1, 0.06);
+  heartHeadband.visible = false;
+  const bandHotPinkMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xff4785, roughness: 0.32, metalness: 0.14 })
+  );
+  const heartRedMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xff2b6a,
+      emissive: 0xff1e56,
+      emissiveIntensity: 0.24,
+      roughness: 0.26,
+      metalness: 0.12,
+    })
+  );
+  const heartArch = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.56, 0.044, 8, 28, Math.PI)),
+    bandHotPinkMat
+  );
+  outline(heartArch, 1.07);
+  heartHeadband.add(heartArch);
+  const sharedHeartGeo = makeHeartGeo(1.05);
+  [-1, 1].forEach((side) => {
+    const stem = new THREE.Mesh(stemGeo, bandHotPinkMat);
+    stem.position.set(side * 0.26, 0.62, 0.02);
+    stem.rotation.z = -side * 0.24;
+    const heart = new THREE.Mesh(sharedHeartGeo, heartRedMat);
+    heart.position.set(side * 0.34, 0.78, 0.03);
+    heart.rotation.z = -side * 0.18;
+    outline(heart, 1.12);
+    heartHeadband.add(stem, heart);
+  });
+  const centerHeart = new THREE.Mesh(makeHeartGeo(0.72), starYellowMat);
+  centerHeart.position.set(0, 0.61, 0.05);
+  outline(centerHeart, 1.12);
+  heartHeadband.add(centerHeart);
+  headGroup.add(heartHeadband);
+
+  // 4. Antenitas de Vinil (Chapulín Colorado) (chapulinAntennas)
+  const chapulinAntennas = new THREE.Group();
+  chapulinAntennas.position.set(0, headTopY - 0.08, 0.04);
+  chapulinAntennas.visible = false;
+  const vinylRedMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xe61c24,
+      emissive: 0x990b10,
+      emissiveIntensity: 0.12,
+      roughness: 0.2,
+      metalness: 0.12,
+    })
+  );
+  const vinylYellowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffdf24,
+      emissive: 0xffb800,
+      emissiveIntensity: 0.22,
+      roughness: 0.18,
+      metalness: 0.15,
+    })
+  );
+  const chapBand = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.57, 0.048, 8, 28, Math.PI)),
+    vinylRedMat
+  );
+  outline(chapBand, 1.07);
+  chapulinAntennas.add(chapBand);
+  [-1, 1].forEach((side) => {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.18, 0.53, 0.02),
+      new THREE.Vector3(side * 0.3, 0.8, 0.14),
+      new THREE.Vector3(side * 0.44, 0.96, 0.28),
+      new THREE.Vector3(side * 0.5, 0.9, 0.36),
+    ]);
+    const ant = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(curve, 16, 0.032, 8, false)), vinylRedMat);
+    outline(ant, 1.1);
+    const tip = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.115, 14, 12)), vinylYellowMat);
+    tip.position.set(side * 0.5, 0.89, 0.37);
+    outline(tip, 1.09);
+    chapulinAntennas.add(ant, tip);
+  });
+  headGroup.add(chapulinAntennas);
+
+  // 5. Sombrerito del Chavo del Ocho (chavoHat)
+  const chavoHat = new THREE.Group();
+  chavoHat.position.set(0, headTopY + 0.02, -0.02);
+  chavoHat.visible = false;
+  const plaidTex = trackTex(createChavoPlaidTexture(maxAnisotropy));
+  const plaidMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: plaidTex,
+      roughness: 0.82,
+      metalness: 0.02,
+    })
+  );
+  const visorMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x264d29,
+      roughness: 0.72,
+      metalness: 0.04,
+    })
+  );
+  const capDome = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(0.56, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55)),
+    plaidMat
+  );
+  capDome.scale.set(1.04, 0.72, 1.02);
+  capDome.position.y = -0.04;
+  capDome.castShadow = true;
+  outline(capDome, 1.06);
+
+  const capButton = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.06, 10, 8)), visorMat);
+  capButton.position.set(0, 0.36, 0);
+
+  const capVisor = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.5, 0.54, 0.05, 18, 1, false, -Math.PI * 0.36, Math.PI * 0.72)),
+    visorMat
+  );
+  capVisor.position.set(0, -0.03, 0.32);
+  capVisor.rotation.x = 0.14;
+  capVisor.castShadow = true;
+  outline(capVisor, 1.06);
+
+  const flapShape = new THREE.Shape();
+  flapShape.moveTo(-0.18, 0);
+  flapShape.lineTo(0.18, 0);
+  flapShape.quadraticCurveTo(0.22, -0.26, 0.1, -0.44);
+  flapShape.quadraticCurveTo(0, -0.5, -0.1, -0.44);
+  flapShape.quadraticCurveTo(-0.22, -0.26, -0.18, 0);
+  const flapGeo = trackGeo(
+    new THREE.ExtrudeGeometry(flapShape, {
+      depth: 0.045,
+      bevelEnabled: true,
+      bevelThickness: 0.015,
+      bevelSize: 0.015,
+      bevelSegments: 2,
+    })
+  );
+  flapGeo.center();
+  [-1, 1].forEach((side) => {
+    const flap = new THREE.Mesh(flapGeo, plaidMat);
+    flap.position.set(side * 0.58, -0.2, -0.04);
+    flap.rotation.y = side * (Math.PI / 2);
+    flap.rotation.x = side * 0.14;
+    flap.castShadow = true;
+    outline(flap, 1.08);
+    chavoHat.add(flap);
+  });
+  chavoHat.add(capDome, capButton, capVisor);
+  headGroup.add(chavoHat);
+
+  return {
+    starHeadband,
+    antennaHeadband,
+    heartHeadband,
+    chapulinAntennas,
+    chavoHat,
+  };
+}
+
 export function buildNubelleModel(maxAnisotropy = 4): NubelleRig {
   const textures: NubelleTextureSet = createNubelleTextures(maxAnisotropy);
+  const extraTextures: THREE.Texture[] = [];
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
 
@@ -138,6 +456,10 @@ export function buildNubelleModel(maxAnisotropy = 4): NubelleRig {
   const trackMat = <T extends THREE.Material>(m: T): T => {
     materials.push(m);
     return m;
+  };
+  const trackExtraTex = <T extends THREE.Texture>(t: T): T => {
+    extraTextures.push(t);
+    return t;
   };
 
   // Crisp black outline & edge materials for Roblox-cartoon definition
@@ -1044,12 +1366,23 @@ export function buildNubelleModel(maxAnisotropy = 4): NubelleRig {
   starCrown.add(crownBase, crownStar, crownGem);
   headGroup.add(starCrown);
 
+  const themedHeadAccessories = buildThemedHeadAccessories({
+    headGroup,
+    headTopY: 0.56,
+    maxAnisotropy,
+    trackGeo,
+    trackMat,
+    trackTex: trackExtraTex,
+    addOutline: (m, sx = 1.08, sy = sx, sz = sx) => addBlackOutline(m, sx, sy, sz),
+  });
+
   const accessories: Record<NubelleAccessoryId, THREE.Group> = {
     starWand,
     heartGlasses,
     cloudBackpack,
     rainbowWings,
     starCrown,
+    ...themedHeadAccessories,
   };
 
   const setAccessories = (equipped: Partial<Record<NubelleAccessoryId, boolean>>) => {
@@ -1077,6 +1410,7 @@ export function buildNubelleModel(maxAnisotropy = 4): NubelleRig {
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
+      extraTextures.forEach((t) => t.dispose());
       textures.dispose();
     },
   };

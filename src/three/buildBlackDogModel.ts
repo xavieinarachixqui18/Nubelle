@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   buildNubelleModel,
+  buildThemedHeadAccessories,
   createStarGeometry,
   NubelleAccessoryId,
   NubelleRig,
@@ -376,12 +377,25 @@ export function buildBlackDogModel(maxAnisotropy = 4): NubelleRig {
   starCrown.add(crownStar);
   headGroup.add(starCrown);
 
+  const themedHeadAccessories = buildThemedHeadAccessories({
+    headGroup,
+    headTopY: 0.52,
+    maxAnisotropy,
+    trackGeo,
+    trackMat,
+    trackTex: (t) => {
+      textures.push(t);
+      return t;
+    },
+  });
+
   const accessories: Record<NubelleAccessoryId, THREE.Group> = {
     starWand,
     heartGlasses,
     cloudBackpack,
     rainbowWings,
     starCrown,
+    ...themedHeadAccessories,
   };
 
   const setAccessories = (equipped: Partial<Record<NubelleAccessoryId, boolean>>) => {

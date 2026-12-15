@@ -185,7 +185,11 @@ export class MqttWsClient {
       ws.onmessage = (ev) => {
         if (this.closedByUser) return;
         const chunk = new Uint8Array(ev.data as ArrayBuffer);
-        this.rxBuffer = concatBytes(this.rxBuffer, chunk);
+        if (this.rxBuffer.length + chunk.length > 131072) {
+          this.rxBuffer = chunk;
+        } else {
+          this.rxBuffer = concatBytes(this.rxBuffer, chunk);
+        }
         this.processRxBuffer();
       };
 

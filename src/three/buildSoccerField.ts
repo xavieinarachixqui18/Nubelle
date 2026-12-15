@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { AABB, LAVA_COLORS, SOCCER_FIELD } from './schoolMapData';
 
-export type SoccerArenaMode = 'grass' | 'colors' | 'lava';
+export type SoccerArenaMode = 'grass' | 'white' | 'colors' | 'lava';
 
 export interface SoccerFieldDeps {
   group: THREE.Group;
@@ -22,20 +22,20 @@ export interface SoccerFieldSystem {
 
 function createFieldTurfTexture(maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
 
-  const stripeW = 64;
+  const stripeW = 32;
   for (let i = 0; i < 8; i++) {
     ctx.fillStyle = i % 2 === 0 ? '#3bb558' : '#339e4c';
-    ctx.fillRect(i * stripeW, 0, stripeW, 512);
+    ctx.fillRect(i * stripeW, 0, stripeW, 256);
   }
 
   // Subtle mowed grass grain
   ctx.fillStyle = 'rgba(255,255,255,0.035)';
-  for (let y = 0; y < 512; y += 8) {
-    ctx.fillRect(0, y, 512, 2);
+  for (let y = 0; y < 256; y += 4) {
+    ctx.fillRect(0, y, 256, 1);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -92,24 +92,24 @@ function createLavaSurfaceTexture(maxAniso: number): THREE.CanvasTexture {
 
 function createStadiumBannerTexture(maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 128;
+  canvas.width = 256;
+  canvas.height = 64;
   const ctx = canvas.getContext('2d')!;
 
   ctx.fillStyle = '#1d1633';
-  ctx.fillRect(0, 0, 512, 128);
+  ctx.fillRect(0, 0, 256, 64);
   const rainbow = ['#ff4769', '#ff9636', '#ffe142', '#44d97b', '#38b6ff', '#b06bff'];
   rainbow.forEach((col, i) => {
     ctx.fillStyle = col;
-    ctx.fillRect(i * (512 / 6), 0, 512 / 6 + 1, 14);
-    ctx.fillRect(i * (512 / 6), 114, 512 / 6 + 1, 14);
+    ctx.fillRect(i * (256 / 6), 0, 256 / 6 + 1, 7);
+    ctx.fillRect(i * (256 / 6), 57, 256 / 6 + 1, 7);
   });
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 34px "Trebuchet MS", sans-serif';
+  ctx.font = 'bold 17px "Trebuchet MS", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('CANCHA ARCOÍRIS', 256, 66);
+  ctx.fillText('CANCHA ARCOÍRIS', 128, 33);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -184,6 +184,15 @@ export function buildSoccerField({
     })
   );
 
+  const whiteTileMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xe6eeff,
+      emissiveIntensity: 0.14,
+      roughness: 0.34,
+      metalness: 0.04,
+    })
+  );
   const colorTileMats = LAVA_COLORS.map((c) =>
     trackMat(
       new THREE.MeshStandardMaterial({
@@ -471,7 +480,10 @@ export function buildSoccerField({
       const cIdx = activeBoard[i] ?? 0;
       const tile = tileMeshes[i];
       tile.visible = true;
-      if (mode === 'colors') {
+      if (mode === 'white') {
+        tile.material = whiteTileMat;
+        tile.position.y = 0.08;
+      } else if (mode === 'colors') {
         const isSafe = activeTarget >= 0 && cIdx === activeTarget;
         tile.material = isSafe ? safeHighlightMats[cIdx] : colorTileMats[cIdx];
         tile.position.y = isSafe ? 0.12 : 0.08;

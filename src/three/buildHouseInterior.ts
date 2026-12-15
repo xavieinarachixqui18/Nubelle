@@ -58,24 +58,24 @@ function toWorldBox(
 
 function createWavyRainbowComforterTexture(maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
   const palette = ['#ff3f7f', '#ff7b29', '#0088c2', '#6f42c1', '#ff8fb8', '#ffa833', '#00a3a3'];
 
   ctx.fillStyle = palette[0];
-  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillRect(0, 0, 256, 256);
 
   for (let band = 0; band < 10; band++) {
     ctx.beginPath();
-    const baseY = -40 + band * 64;
+    const baseY = -20 + band * 32;
     ctx.moveTo(0, baseY);
-    for (let x = 0; x <= 512; x += 16) {
-      const wave = Math.sin(x * 0.022 + band * 1.1) * 34 + Math.cos(x * 0.011 - band) * 18;
+    for (let x = 0; x <= 256; x += 8) {
+      const wave = Math.sin(x * 0.044 + band * 1.1) * 17 + Math.cos(x * 0.022 - band) * 9;
       ctx.lineTo(x, baseY + wave);
     }
-    ctx.lineTo(512, 540);
-    ctx.lineTo(0, 540);
+    ctx.lineTo(256, 270);
+    ctx.lineTo(0, 270);
     ctx.closePath();
     ctx.fillStyle = palette[band % palette.length];
     ctx.fill();
@@ -83,8 +83,8 @@ function createWavyRainbowComforterTexture(maxAniso: number): THREE.CanvasTextur
 
   // Subtle fabric weave highlight
   ctx.fillStyle = 'rgba(255,255,255,0.08)';
-  for (let y = 0; y < 512; y += 8) {
-    ctx.fillRect(0, y, 512, 2);
+  for (let y = 0; y < 256; y += 4) {
+    ctx.fillRect(0, y, 256, 1);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -95,17 +95,17 @@ function createWavyRainbowComforterTexture(maxAniso: number): THREE.CanvasTextur
 
 function createRainbowMuralWallTexture(maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
+  canvas.width = 256;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#fdf8f2';
-  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillRect(0, 0, 256, 128);
 
   const stripes = ['#ff5f73', '#ff9838', '#ffe14d', '#7ee08f', '#6ac4ff'];
-  const cx = 180;
-  const cy = 256;
-  const startR = 235;
-  const w = 22;
+  const cx = 90;
+  const cy = 128;
+  const startR = 117.5;
+  const w = 11;
 
   stripes.forEach((col, i) => {
     const r = startR - i * w;
@@ -120,7 +120,7 @@ function createRainbowMuralWallTexture(maxAniso: number): THREE.CanvasTexture {
   // Left horizontal extension of the rainbow band
   stripes.forEach((col, i) => {
     ctx.fillStyle = col;
-    ctx.fillRect(0, 21 + i * w, 182, w);
+    ctx.fillRect(0, 10.5 + i * w, 91, w);
   });
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -131,20 +131,20 @@ function createRainbowMuralWallTexture(maxAniso: number): THREE.CanvasTexture {
 
 function createWoodPlankTexture(maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#d7b48d';
-  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillRect(0, 0, 256, 256);
 
   for (let row = 0; row < 8; row++) {
-    const y = row * 64;
+    const y = row * 32;
     ctx.fillStyle = row % 2 === 0 ? '#d8b690' : '#cfa982';
-    ctx.fillRect(0, y, 512, 62);
+    ctx.fillRect(0, y, 256, 31);
     ctx.fillStyle = '#b48a62';
-    ctx.fillRect(0, y + 62, 512, 2);
-    const seamX = ((row * 173) % 380) + 60;
-    ctx.fillRect(seamX, y, 2, 64);
+    ctx.fillRect(0, y + 31, 256, 1);
+    const seamX = ((row * 87) % 190) + 30;
+    ctx.fillRect(seamX, y, 1, 32);
   }
 
   const tex = new THREE.CanvasTexture(canvas);

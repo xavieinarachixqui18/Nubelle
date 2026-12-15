@@ -28,6 +28,7 @@ import {
 } from '../three/buildBlackDogModel';
 import { PowerUpQuestKind, SHOP_POSITION } from '../three/buildCollectiblesAndShop';
 import { buildMouthKartRig, MouthKartRig } from '../three/buildKartTrack';
+import { createScreamGiantRig, ScreamGiantRig } from '../three/buildScreamGiant';
 import {
   BreakableMaterialKind,
   BreakableObject,
@@ -40,11 +41,14 @@ import {
 import {
   ClassSubject,
   DETENTION_ROOM_ID,
+  generateBalancedLavaBoard,
   JUMP_ROPE_ARENA,
   KART_TRACK_ARENA,
+  LAVA_COLORS,
   PARK_ZONE,
   RABBIT_ROOM_ARENA,
   SCHOOL_BUILDINGS,
+  SOCCER_FIELD,
 } from '../three/schoolMapData';
 import {
   GameSessionConfig,
@@ -136,6 +140,41 @@ const SHOP_CATALOG: ShopCatalogItem[] = [
     desc: 'Hermosas alas de colores pastel en la espalda.',
     price: 9,
     emoji: '🌈',
+  },
+  {
+    id: 'starHeadband',
+    name: 'Diadema de Estrellas',
+    desc: 'Diadema brillante con tres estrellas mágicas en tu cabeza.',
+    price: 6,
+    emoji: '🌟',
+  },
+  {
+    id: 'antennaHeadband',
+    name: 'Diadema de Antenas',
+    desc: 'Divertidas antenas espaciales con luces neón.',
+    price: 6,
+    emoji: '👽',
+  },
+  {
+    id: 'heartHeadband',
+    name: 'Diadema de Corazones',
+    desc: 'Diadema adorable con corazones flotantes rosa.',
+    price: 6,
+    emoji: '💖',
+  },
+  {
+    id: 'chapulinAntennas',
+    name: 'Antenitas de Vinil',
+    desc: 'Antenas rojas con puntas amarillas estilo Chapulín Colorado.',
+    price: 8,
+    emoji: '🦗',
+  },
+  {
+    id: 'chavoHat',
+    name: 'Sombrerito del Chavo',
+    desc: 'Gorra clásica verde a cuadros con orejeras del Chavo del 8.',
+    price: 9,
+    emoji: '🧢',
   },
 ];
 
@@ -1104,6 +1143,164 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   } | null>(null);
   const rabbitClaimQueueRef = useRef<Array<{ isP1: boolean }>>([]);
 
+  // 4. El Piso es Lava (Cancha de Fútbol Arcoíris + Ruleta de Colores)
+  const [floorLavaHud, setFloorLavaHud] = useState<{
+    active: boolean;
+    phase: 'countdown' | 'white' | 'seek' | 'lava';
+    countdown: number;
+    round: number;
+    targetColor: number;
+    timeLeft: number;
+    opponentName: string;
+    rouletteIdx: number;
+  }>({
+    active: false,
+    phase: 'countdown',
+    countdown: 3,
+    round: 1,
+    targetColor: 0,
+    timeLeft: 0,
+    opponentName: '',
+    rouletteIdx: 0,
+  });
+  const [incomingLavaInvite, setIncomingLavaInvite] = useState<{
+    fromId: string;
+    fromName: string;
+  } | null>(null);
+  const [floorLavaWinner, setFloorLavaWinner] = useState<{
+    winnerName: string;
+    iWon: boolean;
+    round: number;
+    opponentId: string;
+    opponentName: string;
+    isLocal: boolean;
+  } | null>(null);
+  const [lavaPainFlash, setLavaPainFlash] = useState(false);
+  const floorLavaRef = useRef<{
+    active: boolean;
+    phase: 'idle' | 'countdown' | 'white' | 'seek' | 'lava';
+    countdown: number;
+    round: number;
+    targetColor: number;
+    boardColors: number[];
+    phaseTimer: number;
+    rouletteAccum: number;
+    rouletteIdx: number;
+    burnSent: boolean;
+    opponentId: string;
+    opponentName: string;
+    isLocal: boolean;
+    autoInvitedOnline: boolean;
+  }>({
+    active: false,
+    phase: 'idle',
+    countdown: 3,
+    round: 1,
+    targetColor: 0,
+    boardColors: [],
+    phaseTimer: 0,
+    rouletteAccum: 0,
+    rouletteIdx: 0,
+    burnSent: false,
+    opponentId: '',
+    opponentName: '',
+    isLocal: false,
+    autoInvitedOnline: false,
+  });
+  const lavaStartQueueRef = useRef<{
+    opponentName: string;
+    opponentId?: string;
+    isLocal: boolean;
+  } | null>(null);
+
+  // 5. Míniminijuego (Enanismo + Scream Gigante con Pies Crecientes + Jugo de Tomate)
+  const [miniScreamHud, setMiniScreamHud] = useState<{
+    active: boolean;
+    phase: 'countdown' | 'playing';
+    countdown: number;
+    footTier: number;
+    nextGrowSec: number;
+    p1Stomps: number;
+    p2Stomps: number;
+    opponentName: string;
+  }>({
+    active: false,
+    phase: 'countdown',
+    countdown: 3,
+    footTier: 0,
+    nextGrowSec: 10,
+    p1Stomps: 0,
+    p2Stomps: 0,
+    opponentName: '',
+  });
+  const [incomingMiniInvite, setIncomingMiniInvite] = useState<{
+    fromId: string;
+    fromName: string;
+  } | null>(null);
+  const [miniScreamWinner, setMiniScreamWinner] = useState<{
+    winnerName: string;
+    iWon: boolean;
+    p1Stomps: number;
+    p2Stomps: number;
+    opponentId: string;
+    opponentName: string;
+    isLocal: boolean;
+  } | null>(null);
+  const [tomatoSplashFlash, setTomatoSplashFlash] = useState(false);
+  const miniScreamRef = useRef<{
+    active: boolean;
+    phase: 'idle' | 'countdown' | 'playing';
+    countdown: number;
+    footTier: number;
+    growTimer: number;
+    giantX: number;
+    giantZ: number;
+    giantYaw: number;
+    targetGiantX: number;
+    targetGiantZ: number;
+    targetGiantYaw: number;
+    targetFootTier: number;
+    giantMoving: boolean;
+    p1Stomps: number;
+    p2Stomps: number;
+    p1Invuln: number;
+    p2Invuln: number;
+    opponentId: string;
+    opponentName: string;
+    isLocal: boolean;
+    autoInvitedOnline: boolean;
+  }>({
+    active: false,
+    phase: 'idle',
+    countdown: 3,
+    footTier: 0,
+    growTimer: 0,
+    giantX: SOCCER_FIELD.cx,
+    giantZ: SOCCER_FIELD.cz,
+    giantYaw: 0,
+    targetGiantX: SOCCER_FIELD.cx,
+    targetGiantZ: SOCCER_FIELD.cz,
+    targetGiantYaw: 0,
+    targetFootTier: 0,
+    giantMoving: false,
+    p1Stomps: 0,
+    p2Stomps: 0,
+    p1Invuln: 0,
+    p2Invuln: 0,
+    opponentId: '',
+    opponentName: '',
+    isLocal: false,
+    autoInvitedOnline: false,
+  });
+  const miniStartQueueRef = useRef<{
+    opponentName: string;
+    opponentId?: string;
+    isLocal: boolean;
+  } | null>(null);
+
+  const mapOpenRef = useRef(false);
+  mapOpenRef.current = mapOpen;
+
   // Online room live HUD state
   const [onlineStatus, setOnlineStatus] = useState<OnlineStatus>('disconnected');
   const [activeRoomCode, setActiveRoomCode] = useState(sessionConfig.roomCode || 'SOL1');
@@ -1159,6 +1356,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         cloudBackpack: Boolean(economy.equipped.cloudBackpack),
         rainbowWings: Boolean(economy.equipped.rainbowWings),
         starCrown: Boolean(economy.equipped.starCrown),
+        starHeadband: Boolean(economy.equipped.starHeadband),
+        antennaHeadband: Boolean(economy.equipped.antennaHeadband),
+        heartHeadband: Boolean(economy.equipped.heartHeadband),
+        chapulinAntennas: Boolean(economy.equipped.chapulinAntennas),
+        chavoHat: Boolean(economy.equipped.chavoHat),
       });
     }
   }, [economy]);
@@ -1262,6 +1464,67 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       nearP2: false,
     });
     setFindRabbitWinner(null);
+    floorLavaRef.current = {
+      active: false,
+      phase: 'idle',
+      countdown: 3,
+      round: 1,
+      targetColor: 0,
+      boardColors: [],
+      phaseTimer: 0,
+      rouletteAccum: 0,
+      rouletteIdx: 0,
+      burnSent: false,
+      opponentId: '',
+      opponentName: '',
+      isLocal: isLocalSplit,
+      autoInvitedOnline: false,
+    };
+    setFloorLavaHud({
+      active: false,
+      phase: 'countdown',
+      countdown: 3,
+      round: 1,
+      targetColor: 0,
+      timeLeft: 0,
+      opponentName: '',
+      rouletteIdx: 0,
+    });
+    setFloorLavaWinner(null);
+    miniScreamRef.current = {
+      active: false,
+      phase: 'idle',
+      countdown: 3,
+      footTier: 0,
+      growTimer: 0,
+      giantX: SOCCER_FIELD.cx,
+      giantZ: SOCCER_FIELD.cz,
+      giantYaw: 0,
+      targetGiantX: SOCCER_FIELD.cx,
+      targetGiantZ: SOCCER_FIELD.cz,
+      targetGiantYaw: 0,
+      targetFootTier: 0,
+      giantMoving: false,
+      p1Stomps: 0,
+      p2Stomps: 0,
+      p1Invuln: 0,
+      p2Invuln: 0,
+      opponentId: '',
+      opponentName: '',
+      isLocal: isLocalSplit,
+      autoInvitedOnline: false,
+    };
+    setMiniScreamHud({
+      active: false,
+      phase: 'countdown',
+      countdown: 3,
+      footTier: 0,
+      nextGrowSec: 10,
+      p1Stomps: 0,
+      p2Stomps: 0,
+      opponentName: '',
+    });
+    setMiniScreamWinner(null);
 
     if (isLocalSplit && sessionConfig.gameMode === 'manzanotas') {
       manzanotasStartQueueRef.current = { opponentName: sessionConfig.p2Name };
@@ -1277,6 +1540,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       };
     } else if (isLocalSplit && sessionConfig.gameMode === 'find_rabbit') {
       rabbitStartQueueRef.current = {
+        opponentName: sessionConfig.p2Name,
+        isLocal: true,
+      };
+    } else if (isLocalSplit && sessionConfig.gameMode === 'floor_lava') {
+      lavaStartQueueRef.current = {
+        opponentName: sessionConfig.p2Name,
+        isLocal: true,
+      };
+    } else if (isLocalSplit && sessionConfig.gameMode === 'mini_scream') {
+      miniStartQueueRef.current = {
         opponentName: sessionConfig.p2Name,
         isLocal: true,
       };
@@ -1311,11 +1584,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2)
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.35)
     );
     renderer.setSize(w, h);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
     mountEl.appendChild(renderer.domElement);
 
     // Studio Environment Reflections
@@ -1345,12 +1620,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     sun.shadow.normalBias = 0.02;
     scene.add(sun);
 
-    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
     const world: SchoolWorld = buildSchoolWorld(maxAniso);
     scene.add(world.group);
 
     // Pre-allocated pooled shatter shard particles (zero per-frame allocations)
-    type ShardKind = BreakableMaterialKind | 'appleRed' | 'appleCream';
+    type ShardKind =
+      | BreakableMaterialKind
+      | 'appleRed'
+      | 'appleCream'
+      | 'tomatoRed'
+      | 'tomatoDark';
     const shardGeo = new THREE.BoxGeometry(0.24, 0.16, 0.09);
     const shardMats: Record<ShardKind, THREE.MeshStandardMaterial> = {
       door: new THREE.MeshStandardMaterial({ color: 0xffb8d9, roughness: 0.48 }),
@@ -1364,6 +1644,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       plant: new THREE.MeshStandardMaterial({ color: 0x77d67b, roughness: 0.65 }),
       appleRed: new THREE.MeshStandardMaterial({ color: 0xe6293c, roughness: 0.35 }),
       appleCream: new THREE.MeshStandardMaterial({ color: 0xfff3c4, roughness: 0.45 }),
+      tomatoRed: new THREE.MeshStandardMaterial({ color: 0xeb172a, roughness: 0.2 }),
+      tomatoDark: new THREE.MeshStandardMaterial({ color: 0x9c0817, roughness: 0.25 }),
     };
     interface ShardParticle {
       mesh: THREE.Mesh;
@@ -1449,6 +1731,47 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const p2KartRig: MouthKartRig = buildMouthKartRig('pink');
     p2KartRig.root.visible = false;
     scene.add(p2KartRig.root);
+
+    // Pre-allocated Scream Giant Rig & Tomato Juice Puddle Pool for Míniminijuego
+    const screamGiant: ScreamGiantRig = createScreamGiantRig(maxAniso);
+    screamGiant.root.scale.setScalar(1.68);
+    screamGiant.root.visible = false;
+    scene.add(screamGiant.root);
+
+    const tomatoPuddleGeo = new THREE.CircleGeometry(0.65, 16);
+    const tomatoPuddleMat = new THREE.MeshStandardMaterial({
+      color: 0xd91224,
+      emissive: 0x450309,
+      emissiveIntensity: 0.25,
+      roughness: 0.16,
+      metalness: 0.05,
+    });
+    const tomatoPuddlePool: THREE.Mesh[] = [];
+    let tomatoPuddleCursor = 0;
+    for (let i = 0; i < 18; i++) {
+      const pm = new THREE.Mesh(tomatoPuddleGeo, tomatoPuddleMat);
+      pm.rotation.x = -Math.PI / 2;
+      pm.position.set(SOCCER_FIELD.cx, 0.065, SOCCER_FIELD.cz);
+      pm.visible = false;
+      scene.add(pm);
+      tomatoPuddlePool.push(pm);
+    }
+    const clearTomatoPuddles = () => {
+      tomatoPuddleCursor = 0;
+      for (let i = 0; i < tomatoPuddlePool.length; i++) {
+        tomatoPuddlePool[i].visible = false;
+      }
+    };
+    const spawnTomatoSplatter = (sx: number, sz: number) => {
+      const pm = tomatoPuddlePool[tomatoPuddleCursor % tomatoPuddlePool.length];
+      tomatoPuddleCursor++;
+      pm.position.set(sx, 0.065, sz);
+      pm.rotation.z = Math.random() * Math.PI * 2;
+      pm.scale.setScalar(1.1 + Math.random() * 0.95);
+      pm.visible = true;
+      spawnShards(sx, 0.35, sz, 'tomatoRed', 14);
+      spawnShards(sx, 0.45, sz, 'tomatoDark', 8);
+    };
 
     interface GiantAppleRuntime {
       group: THREE.Group;
@@ -1668,6 +1991,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       cloudBackpack: Boolean(economyRef.current.equipped.cloudBackpack),
       rainbowWings: Boolean(economyRef.current.equipped.rainbowWings),
       starCrown: Boolean(economyRef.current.equipped.starCrown),
+      starHeadband: Boolean(economyRef.current.equipped.starHeadband),
+      antennaHeadband: Boolean(economyRef.current.equipped.antennaHeadband),
+      heartHeadband: Boolean(economyRef.current.equipped.heartHeadband),
+      chapulinAntennas: Boolean(economyRef.current.equipped.chapulinAntennas),
+      chavoHat: Boolean(economyRef.current.equipped.chavoHat),
     });
     nubelleRigRef.current = nubelle;
     scene.add(nubelle.root);
@@ -2039,6 +2367,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 findRabbitRef.current.autoInvitedOnline = true;
                 onlineClient?.sendRabbitInvite(firstOpp.id);
                 showToast(`🐰 Invitación de Encontrar al Conejo enviada a ${firstOpp.name}`);
+              } else if (
+                sessionConfig.gameMode === 'floor_lava' &&
+                !floorLavaRef.current.active &&
+                !floorLavaRef.current.autoInvitedOnline
+              ) {
+                floorLavaRef.current.autoInvitedOnline = true;
+                onlineClient?.sendLavaInvite(firstOpp.id);
+                showToast(`🌋 Invitación de El Piso es Lava enviada a ${firstOpp.name}`);
+              } else if (
+                sessionConfig.gameMode === 'mini_scream' &&
+                !miniScreamRef.current.active &&
+                !miniScreamRef.current.autoInvitedOnline
+              ) {
+                miniScreamRef.current.autoInvitedOnline = true;
+                onlineClient?.sendMiniInvite(firstOpp.id);
+                showToast(`👻 Invitación de Míniminijuego enviada a ${firstOpp.name}`);
               }
             }
           },
@@ -2077,6 +2421,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               findRabbitRef.current.autoInvitedOnline = true;
               onlineClient?.sendRabbitInvite(rp.id);
               showToast(`🐰 Invitación de Encontrar al Conejo enviada a ${rp.name}`);
+            } else if (
+              sessionConfig.gameMode === 'floor_lava' &&
+              !floorLavaRef.current.active &&
+              !floorLavaRef.current.autoInvitedOnline
+            ) {
+              floorLavaRef.current.autoInvitedOnline = true;
+              onlineClient?.sendLavaInvite(rp.id);
+              showToast(`🌋 Invitación de El Piso es Lava enviada a ${rp.name}`);
+            } else if (
+              sessionConfig.gameMode === 'mini_scream' &&
+              !miniScreamRef.current.active &&
+              !miniScreamRef.current.autoInvitedOnline
+            ) {
+              miniScreamRef.current.autoInvitedOnline = true;
+              onlineClient?.sendMiniInvite(rp.id);
+              showToast(`👻 Invitación de Míniminijuego enviada a ${rp.name}`);
             }
           },
           onPlayerState: (rp) => {
@@ -2723,6 +3083,298 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             findRabbitRef.current.active = false;
             setFindRabbitHud((prev) => ({ ...prev, active: false }));
             showToast(`Encontrar el Conejo terminado por ${payload.byName}`);
+          },
+          onLavaInvite: (payload) => {
+            setIncomingLavaInvite({ fromId: payload.fromId, fromName: payload.fromName });
+            retroAudio.playDuelStart(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
+          },
+          onLavaDeclined: (payload) => {
+            showToast(`${payload.fromName} rechazó El Piso es Lava`);
+          },
+          onLavaStart: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const isChallenger = payload.challengerId === selfId;
+            const oppId = isChallenger ? payload.opponentId : payload.challengerId;
+            const oppName = isChallenger ? payload.opponentName : payload.challengerName;
+            manzanotasRef.current.active = false;
+            duelRef.current.active = false;
+            jumpRopeRef.current.active = false;
+            kartRaceRef.current.active = false;
+            findRabbitRef.current.active = false;
+            miniScreamRef.current.active = false;
+            clearTomatoPuddles();
+            player.sittingOn = null;
+            player.preSitPos = null;
+            player.slideAnim = null;
+            nubelle.bodyGroup.rotation.set(0, 0, 0);
+            player.x = SOCCER_FIELD.cx + (isChallenger ? -4 : 4);
+            player.z = SOCCER_FIELD.cz;
+            player.y = 0;
+            player.vy = 0;
+            player.yaw = isChallenger ? Math.PI / 2 : -Math.PI / 2;
+            world.setSoccerArenaMode('white');
+            floorLavaRef.current = {
+              active: true,
+              phase: 'countdown',
+              countdown: payload.countdownSec || 3,
+              round: 1,
+              targetColor: 0,
+              boardColors: [],
+              phaseTimer: payload.countdownSec || 3,
+              rouletteAccum: 0,
+              rouletteIdx: 0,
+              burnSent: false,
+              opponentId: oppId,
+              opponentName: oppName,
+              isLocal: false,
+              autoInvitedOnline: true,
+            };
+            setFloorLavaWinner(null);
+            setTalkModalTarget(null);
+            setIncomingLavaInvite(null);
+            setFloorLavaHud({
+              active: true,
+              phase: 'countdown',
+              countdown: 3,
+              round: 1,
+              targetColor: 0,
+              timeLeft: 3,
+              opponentName: oppName,
+              rouletteIdx: 0,
+            });
+            retroAudio.playCountdownBeep(
+              false,
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast(`🌋 ¡El Piso es Lava vs ${oppName}! Tablero blanco listo`);
+          },
+          onLavaPhase: (payload) => {
+            const fl = floorLavaRef.current;
+            if (!fl.active) return;
+            fl.phase = payload.phase;
+            fl.round = payload.round;
+            fl.boardColors = payload.boardColors;
+            fl.targetColor = payload.targetColor;
+            fl.phaseTimer = Math.max(0.2, (payload.durationMs || 3000) / 1000);
+            fl.burnSent = false;
+            if (payload.phase === 'white') {
+              world.setSoccerArenaMode('white', payload.boardColors, payload.targetColor);
+              retroAudio.playRouletteTick(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast(`🎡 Ronda ${payload.round}: ¡Girando ruleta de color!`);
+            } else if (payload.phase === 'seek') {
+              world.setSoccerArenaMode('colors', payload.boardColors, payload.targetColor);
+              retroAudio.playRouletteLand(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              const cName = LAVA_COLORS[payload.targetColor]?.name || 'Seguro';
+              showToast(`🏃 ¡Párate en el color ${cName}!`);
+            } else {
+              world.setSoccerArenaMode('lava', payload.boardColors, payload.targetColor);
+              retroAudio.playLavaErupt(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast('🔥 ¡EL PISO ES LAVA! ¡No pises la lava!');
+            }
+          },
+          onLavaWin: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const iWon = payload.winnerId === selfId;
+            const oppId = floorLavaRef.current.opponentId;
+            const oppName = floorLavaRef.current.opponentName;
+            floorLavaRef.current.active = false;
+            floorLavaRef.current.phase = 'idle';
+            world.setSoccerArenaMode('grass');
+            setFloorLavaHud((prev) => ({ ...prev, active: false }));
+            setFloorLavaWinner({
+              winnerName: payload.winnerName,
+              iWon,
+              round: payload.round,
+              opponentId: oppId,
+              opponentName: oppName,
+              isLocal: false,
+            });
+            if (iWon) {
+              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              retroAudio.playSuccess(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast('🏆 ¡Ganaste El Piso es Lava! +25 monedas');
+            } else {
+              retroAudio.playLavaBurn(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast(`🤕 ¡Te quemaste en la lava! Ganó ${payload.winnerName}`);
+            }
+          },
+          onLavaEnded: (payload) => {
+            floorLavaRef.current.active = false;
+            floorLavaRef.current.phase = 'idle';
+            world.setSoccerArenaMode('grass');
+            setFloorLavaHud((prev) => ({ ...prev, active: false }));
+            showToast(`El Piso es Lava terminado por ${payload.byName}`);
+          },
+          onMiniInvite: (payload) => {
+            setIncomingMiniInvite({ fromId: payload.fromId, fromName: payload.fromName });
+            retroAudio.playDuelStart(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
+          },
+          onMiniDeclined: (payload) => {
+            showToast(`${payload.fromName} rechazó Míniminijuego`);
+          },
+          onMiniStart: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const isChallenger = payload.challengerId === selfId;
+            const oppId = isChallenger ? payload.opponentId : payload.challengerId;
+            const oppName = isChallenger ? payload.opponentName : payload.challengerName;
+            manzanotasRef.current.active = false;
+            duelRef.current.active = false;
+            jumpRopeRef.current.active = false;
+            kartRaceRef.current.active = false;
+            findRabbitRef.current.active = false;
+            floorLavaRef.current.active = false;
+            world.setSoccerArenaMode('grass');
+            clearTomatoPuddles();
+            player.sittingOn = null;
+            player.preSitPos = null;
+            player.slideAnim = null;
+            nubelle.bodyGroup.rotation.set(0, 0, 0);
+            player.x = SOCCER_FIELD.cx + (isChallenger ? -6.5 : 6.5);
+            player.z = SOCCER_FIELD.cz + (isChallenger ? -4 : 4);
+            player.y = 0;
+            player.vy = 0;
+            screamGiant.setFootScale(1);
+            miniScreamRef.current = {
+              active: true,
+              phase: 'countdown',
+              countdown: payload.countdownSec || 3,
+              footTier: 0,
+              growTimer: 0,
+              giantX: SOCCER_FIELD.cx,
+              giantZ: SOCCER_FIELD.cz,
+              giantYaw: 0,
+              targetGiantX: SOCCER_FIELD.cx,
+              targetGiantZ: SOCCER_FIELD.cz,
+              targetGiantYaw: 0,
+              targetFootTier: 0,
+              giantMoving: false,
+              p1Stomps: payload.stomps[selfId] ?? 0,
+              p2Stomps: payload.stomps[oppId] ?? 0,
+              p1Invuln: 0,
+              p2Invuln: 0,
+              opponentId: oppId,
+              opponentName: oppName,
+              isLocal: false,
+              autoInvitedOnline: true,
+            };
+            setMiniScreamWinner(null);
+            setTalkModalTarget(null);
+            setIncomingMiniInvite(null);
+            setMiniScreamHud({
+              active: true,
+              phase: 'countdown',
+              countdown: 3,
+              footTier: 0,
+              nextGrowSec: 10,
+              p1Stomps: 0,
+              p2Stomps: 0,
+              opponentName: oppName,
+            });
+            retroAudio.playCountdownBeep(
+              false,
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast(`👻 ¡Míniminijuego vs ${oppName}! ¡Esquiva al Scream gigante!`);
+          },
+          onMiniState: (payload) => {
+            const ms = miniScreamRef.current;
+            if (!ms.active) return;
+            ms.targetGiantX = payload.gx;
+            ms.targetGiantZ = payload.gz;
+            ms.targetGiantYaw = payload.gyaw;
+            ms.targetFootTier = payload.footTier;
+            ms.giantMoving = payload.moving;
+          },
+          onMiniStomp: (payload) => {
+            const ms = miniScreamRef.current;
+            if (!ms.active) return;
+            const selfId = onlineClient?.selfId || '';
+            const oppId = ms.opponentId;
+            ms.p1Stomps = payload.stomps[selfId] ?? ms.p1Stomps;
+            ms.p2Stomps = payload.stomps[oppId] ?? ms.p2Stomps;
+            spawnTomatoSplatter(payload.sx, payload.sz);
+            retroAudio.playTomatoSplat(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            retroAudio.playPainScream(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            if (payload.victimId === selfId) {
+              setTomatoSplashFlash(true);
+              window.setTimeout(() => setTomatoSplashFlash(false), 850);
+              showToast(`🍅 ¡Scream te aplastó! (${ms.p1Stomps}/3)`);
+            } else {
+              showToast(`🍅 ¡Scream aplastó a ${payload.victimName}! (${ms.p2Stomps}/3)`);
+            }
+          },
+          onMiniWin: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const iWon = payload.winnerId === selfId;
+            const oppId = miniScreamRef.current.opponentId;
+            const oppName = miniScreamRef.current.opponentName;
+            const p1St = payload.stomps[selfId] ?? miniScreamRef.current.p1Stomps;
+            const p2St = payload.stomps[oppId] ?? miniScreamRef.current.p2Stomps;
+            miniScreamRef.current.active = false;
+            miniScreamRef.current.phase = 'idle';
+            clearTomatoPuddles();
+            setMiniScreamHud((prev) => ({ ...prev, active: false }));
+            setMiniScreamWinner({
+              winnerName: payload.winnerName,
+              iWon,
+              p1Stomps: p1St,
+              p2Stomps: p2St,
+              opponentId: oppId,
+              opponentName: oppName,
+              isLocal: false,
+            });
+            if (iWon) {
+              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              retroAudio.playSuccess(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast('🏆 ¡Sobreviviste al Scream Gigante! +25 monedas');
+            } else {
+              retroAudio.playFail(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast(`🍅 ¡Te pisaron 3 veces! Ganó ${payload.winnerName}`);
+            }
+          },
+          onMiniEnded: (payload) => {
+            miniScreamRef.current.active = false;
+            miniScreamRef.current.phase = 'idle';
+            clearTomatoPuddles();
+            setMiniScreamHud((prev) => ({ ...prev, active: false }));
+            showToast(`Míniminijuego terminado por ${payload.byName}`);
           },
           onPlayerHit: (payload) => {
             const { sfxEnabled: sfx, hapticsEnabled: hap, volume: vol } =
@@ -3864,9 +4516,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       t: number,
       delta: number
     ) => {
+      const isMiniDwarf = miniScreamRef.current.active;
       const isTiny = isP1 && powerUpsRef.current.tinyMode > 0;
-      const colR = isTiny ? 0.08 : 0.42;
-      const targetScale = isTiny ? 0.084 : 0.84;
+      const colR = isMiniDwarf ? 0.16 : isTiny ? 0.08 : 0.42;
+      const targetScale = isMiniDwarf ? 0.26 : isTiny ? 0.084 : 0.84;
       const curScale = actorRig.root.scale.x;
       const nextScale = THREE.MathUtils.damp(curScale, targetScale, 10, delta);
       actorRig.root.scale.setScalar(nextScale);
@@ -4171,9 +4824,19 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     let disposed = false;
     let uiSyncAccum = 0;
     let netSyncAccum = 0;
+    let shadowFrameIdx = 0;
+    let lavaArenaDirty = false;
     let lastZone = 'Patio Central';
     let lastNearId = '';
     let lastNearIdP2 = '';
+    let lastMapX = player.x;
+    let lastMapZ = player.z;
+    let lastPuHj = -1;
+    let lastPuSs = -1;
+    let lastPuTm = -1;
+    let lastQActive = false;
+    let lastQCol = -1;
+    let lastQDist = -1;
     const activeFaded = new Set<FadeOccluder>();
 
     const updateCameraFollow = (
@@ -4224,22 +4887,27 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         return;
       }
 
+      const isMiniDwarf = miniScreamRef.current.active;
       const isTiny = isP1 && powerUpsRef.current.tinyMode > 0;
-      const targetDist = isTiny ? Math.min(cs.distance, 1.35) : cs.distance;
+      const targetDist = isMiniDwarf
+        ? Math.min(cs.distance, 5.4)
+        : isTiny
+          ? Math.min(cs.distance, 1.35)
+          : cs.distance;
       cs.effectiveDist = THREE.MathUtils.damp(
         cs.effectiveDist,
         targetDist,
         9,
         delta
       );
-      const targetNear = isTiny ? 0.04 : 0.15;
+      const targetNear = isMiniDwarf ? 0.08 : isTiny ? 0.04 : 0.15;
       if (Math.abs(cam.near - targetNear) > 0.005) {
         cam.near = targetNear;
         cam.updateProjectionMatrix();
       }
 
       const lookX = actor.x;
-      const lookY = actor.y + (isTiny ? 0.16 : 1.32);
+      const lookY = actor.y + (isMiniDwarf ? 0.55 : isTiny ? 0.16 : 1.32);
       const lookZ = actor.z;
       const desiredCamX =
         lookX + Math.sin(cs.yaw) * Math.cos(cs.pitch) * cs.effectiveDist;
@@ -5031,6 +5699,152 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         );
       }
 
+      // Start El Piso es Lava (Cancha de Fútbol Arcoíris)
+      if (lavaStartQueueRef.current) {
+        const info = lavaStartQueueRef.current;
+        lavaStartQueueRef.current = null;
+        manzanotasRef.current.active = false;
+        duelRef.current.active = false;
+        jumpRopeRef.current.active = false;
+        kartRaceRef.current.active = false;
+        findRabbitRef.current.active = false;
+        miniScreamRef.current.active = false;
+        clearTomatoPuddles();
+
+        player.sittingOn = null;
+        player.preSitPos = null;
+        player.slideAnim = null;
+        nubelle.bodyGroup.rotation.set(0, 0, 0);
+        player.x = SOCCER_FIELD.cx - 4;
+        player.z = SOCCER_FIELD.cz;
+        player.y = 0;
+        player.vy = 0;
+        player.yaw = Math.PI / 2;
+        if (isLocalSplit && p2Rig) {
+          player2.sittingOn = null;
+          player2.preSitPos = null;
+          player2.slideAnim = null;
+          p2Rig.bodyGroup.rotation.set(0, 0, 0);
+          player2.x = SOCCER_FIELD.cx + 4;
+          player2.z = SOCCER_FIELD.cz;
+          player2.y = 0;
+          player2.vy = 0;
+          player2.yaw = -Math.PI / 2;
+        }
+        world.setSoccerArenaMode('white');
+        floorLavaRef.current = {
+          active: true,
+          phase: 'countdown',
+          countdown: 3,
+          round: 1,
+          targetColor: 0,
+          boardColors: [],
+          phaseTimer: 3,
+          rouletteAccum: 0,
+          rouletteIdx: 0,
+          burnSent: false,
+          opponentId: info.opponentId || 'local-p2',
+          opponentName: info.opponentName,
+          isLocal: info.isLocal,
+          autoInvitedOnline: !info.isLocal,
+        };
+        setFloorLavaWinner(null);
+        setTalkModalTarget(null);
+        setFloorLavaHud({
+          active: true,
+          phase: 'countdown',
+          countdown: 3,
+          round: 1,
+          targetColor: 0,
+          timeLeft: 3,
+          opponentName: info.opponentName,
+          rouletteIdx: 0,
+        });
+        retroAudio.playCountdownBeep(
+          false,
+          settingsRef.current.sfxEnabled,
+          settingsRef.current.volume
+        );
+        showToast(`🌋 ¡El Piso es Lava vs ${info.opponentName}! Tablero blanco listo`);
+      }
+
+      // Start Míniminijuego (Enanismo + Scream Gigante)
+      if (miniStartQueueRef.current) {
+        const info = miniStartQueueRef.current;
+        miniStartQueueRef.current = null;
+        manzanotasRef.current.active = false;
+        duelRef.current.active = false;
+        jumpRopeRef.current.active = false;
+        kartRaceRef.current.active = false;
+        findRabbitRef.current.active = false;
+        floorLavaRef.current.active = false;
+        world.setSoccerArenaMode('grass');
+        clearTomatoPuddles();
+
+        player.sittingOn = null;
+        player.preSitPos = null;
+        player.slideAnim = null;
+        nubelle.bodyGroup.rotation.set(0, 0, 0);
+        player.x = SOCCER_FIELD.cx - 6.5;
+        player.z = SOCCER_FIELD.cz - 4;
+        player.y = 0;
+        player.vy = 0;
+        player.yaw = Math.PI / 4;
+        if (isLocalSplit && p2Rig) {
+          player2.sittingOn = null;
+          player2.preSitPos = null;
+          player2.slideAnim = null;
+          p2Rig.bodyGroup.rotation.set(0, 0, 0);
+          player2.x = SOCCER_FIELD.cx + 6.5;
+          player2.z = SOCCER_FIELD.cz + 4;
+          player2.y = 0;
+          player2.vy = 0;
+          player2.yaw = -Math.PI * 0.75;
+        }
+        screamGiant.setFootScale(1);
+        miniScreamRef.current = {
+          active: true,
+          phase: 'countdown',
+          countdown: 3,
+          footTier: 0,
+          growTimer: 0,
+          giantX: SOCCER_FIELD.cx,
+          giantZ: SOCCER_FIELD.cz,
+          giantYaw: 0,
+          targetGiantX: SOCCER_FIELD.cx,
+          targetGiantZ: SOCCER_FIELD.cz,
+          targetGiantYaw: 0,
+          targetFootTier: 0,
+          giantMoving: false,
+          p1Stomps: 0,
+          p2Stomps: 0,
+          p1Invuln: 0,
+          p2Invuln: 0,
+          opponentId: info.opponentId || 'local-p2',
+          opponentName: info.opponentName,
+          isLocal: info.isLocal,
+          autoInvitedOnline: !info.isLocal,
+        };
+        setMiniScreamWinner(null);
+        setTalkModalTarget(null);
+        setMiniScreamHud({
+          active: true,
+          phase: 'countdown',
+          countdown: 3,
+          footTier: 0,
+          nextGrowSec: 10,
+          p1Stomps: 0,
+          p2Stomps: 0,
+          opponentName: info.opponentName,
+        });
+        retroAudio.playCountdownBeep(
+          false,
+          settingsRef.current.sfxEnabled,
+          settingsRef.current.volume
+        );
+        showToast(`👻 ¡Míniminijuego vs ${info.opponentName}! ¡Esquiva al Scream gigante!`);
+      }
+
       // Dark-Forest Atmosphere Transition when inside Jump Rope Clearing or Match
       const inDarkForest =
         jumpRopeRef.current.active ||
@@ -5285,6 +6099,398 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }
         } else if (req.isP1) {
           onlineClient?.sendRabbitClaim(fr.spotIndex);
+        }
+      }
+
+      // Tick El Piso es Lava Minigame
+      const fl = floorLavaRef.current;
+      if (fl.active) {
+        lavaArenaDirty = true;
+        const minPitchX = SOCCER_FIELD.cx - 15.2;
+        const maxPitchX = SOCCER_FIELD.cx + 15.2;
+        const minPitchZ = SOCCER_FIELD.cz - 11.2;
+        const maxPitchZ = SOCCER_FIELD.cz + 11.2;
+        player.x = THREE.MathUtils.clamp(player.x, minPitchX, maxPitchX);
+        player.z = THREE.MathUtils.clamp(player.z, minPitchZ, maxPitchZ);
+        if (isLocalSplit) {
+          player2.x = THREE.MathUtils.clamp(player2.x, minPitchX, maxPitchX);
+          player2.z = THREE.MathUtils.clamp(player2.z, minPitchZ, maxPitchZ);
+        }
+
+        if (fl.phase === 'countdown') {
+          const prevC = Math.ceil(fl.countdown);
+          fl.countdown = Math.max(0, fl.countdown - delta);
+          fl.phaseTimer = fl.countdown;
+          const nextC = Math.ceil(fl.countdown);
+          if (nextC !== prevC && nextC > 0) {
+            retroAudio.playCountdownBeep(
+              false,
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+          }
+          if (fl.countdown <= 0 && fl.isLocal) {
+            fl.round = 1;
+            fl.phase = 'white';
+            fl.phaseTimer = 2.6;
+            fl.rouletteAccum = 0;
+            fl.boardColors = generateBalancedLavaBoard();
+            fl.targetColor = Math.floor(Math.random() * LAVA_COLORS.length);
+            fl.burnSent = false;
+            world.setSoccerArenaMode('white', fl.boardColors, fl.targetColor);
+            retroAudio.playRouletteTick(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast('🎡 Ronda 1: ¡Girando ruleta de color!');
+          }
+        } else if (fl.phase === 'white') {
+          fl.phaseTimer = Math.max(0, fl.phaseTimer - delta);
+          fl.rouletteAccum += delta;
+          if (fl.rouletteAccum >= 0.11) {
+            fl.rouletteAccum -= 0.11;
+            fl.rouletteIdx = (fl.rouletteIdx + 1) % LAVA_COLORS.length;
+            retroAudio.playRouletteTick(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+          }
+          if (fl.isLocal && fl.phaseTimer <= 0) {
+            fl.phase = 'seek';
+            fl.rouletteIdx = fl.targetColor;
+            fl.phaseTimer = Math.max(3.6, 6.2 - (fl.round - 1) * 0.45);
+            world.setSoccerArenaMode('colors', fl.boardColors, fl.targetColor);
+            retroAudio.playRouletteLand(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            const cName = LAVA_COLORS[fl.targetColor]?.name || 'Seguro';
+            showToast(`🏃 ¡Párate en el color ${cName}!`);
+          }
+        } else if (fl.phase === 'seek') {
+          fl.phaseTimer = Math.max(0, fl.phaseTimer - delta);
+          if (fl.isLocal && fl.phaseTimer <= 0) {
+            fl.phase = 'lava';
+            fl.phaseTimer = 3.2;
+            fl.burnSent = false;
+            world.setSoccerArenaMode('lava', fl.boardColors, fl.targetColor);
+            retroAudio.playLavaErupt(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast('🔥 ¡EL PISO ES LAVA! ¡No pises la lava!');
+          }
+        } else if (fl.phase === 'lava') {
+          fl.phaseTimer = Math.max(0, fl.phaseTimer - delta);
+          const p1Burned = player.y <= 0.32 && world.isSoccerLavaAt(player.x, player.z);
+          const p2Burned =
+            fl.isLocal &&
+            isLocalSplit &&
+            player2.y <= 0.32 &&
+            world.isSoccerLavaAt(player2.x, player2.z);
+
+          if (p1Burned || p2Burned) {
+            const burnedActor = p1Burned ? player : player2;
+            spawnShards(burnedActor.x, 0.5, burnedActor.z, 'appleRed', 10);
+            retroAudio.playLavaBurn(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            retroAudio.playPainScream(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 42);
+            setLavaPainFlash(true);
+            window.setTimeout(() => setLavaPainFlash(false), 1100);
+
+            if (fl.isLocal) {
+              const p1Won = !p1Burned;
+              const wName = p1Won ? sessionConfig.p1Name : sessionConfig.p2Name;
+              const bName = p1Burned ? sessionConfig.p1Name : sessionConfig.p2Name;
+              fl.active = false;
+              fl.phase = 'idle';
+              world.setSoccerArenaMode('grass');
+              lavaArenaDirty = false;
+              setFloorLavaHud((prev) => ({ ...prev, active: false }));
+              setFloorLavaWinner({
+                winnerName: wName,
+                iWon: p1Won,
+                round: fl.round,
+                opponentId: 'local-p2',
+                opponentName: fl.opponentName,
+                isLocal: true,
+              });
+              if (p1Won) {
+                setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+                retroAudio.playSuccess(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+              }
+              showToast(`🤕 ¡AAAY! ¡${bName} se quemó en la lava! Ganó ${wName}`);
+            } else if (!fl.burnSent) {
+              fl.burnSent = true;
+              onlineClient?.sendLavaBurned();
+              showToast('🤕 ¡AAAY! ¡El piso es lava, me quemé!');
+            }
+          } else if (fl.isLocal && fl.phaseTimer <= 0) {
+            fl.round += 1;
+            fl.phase = 'white';
+            fl.phaseTimer = 2.6;
+            fl.rouletteAccum = 0;
+            fl.boardColors = generateBalancedLavaBoard();
+            fl.targetColor = Math.floor(Math.random() * LAVA_COLORS.length);
+            world.setSoccerArenaMode('white', fl.boardColors, fl.targetColor);
+            retroAudio.playRouletteTick(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast(`🎡 Ronda ${fl.round}: ¡Girando ruleta de color!`);
+          }
+        }
+      } else if (lavaArenaDirty) {
+        lavaArenaDirty = false;
+        world.setSoccerArenaMode('grass');
+      }
+
+      // Tick Míniminijuego (Enanismo + Scream Gigante + Jugo de Tomate)
+      const ms = miniScreamRef.current;
+      screamGiant.root.visible = ms.active;
+      if (ms.active) {
+        const minPitchX = SOCCER_FIELD.cx - 15.2;
+        const maxPitchX = SOCCER_FIELD.cx + 15.2;
+        const minPitchZ = SOCCER_FIELD.cz - 11.2;
+        const maxPitchZ = SOCCER_FIELD.cz + 11.2;
+        player.x = THREE.MathUtils.clamp(player.x, minPitchX, maxPitchX);
+        player.z = THREE.MathUtils.clamp(player.z, minPitchZ, maxPitchZ);
+        if (isLocalSplit) {
+          player2.x = THREE.MathUtils.clamp(player2.x, minPitchX, maxPitchX);
+          player2.z = THREE.MathUtils.clamp(player2.z, minPitchZ, maxPitchZ);
+        }
+        if (ms.p1Invuln > 0) ms.p1Invuln = Math.max(0, ms.p1Invuln - delta);
+        if (ms.p2Invuln > 0) ms.p2Invuln = Math.max(0, ms.p2Invuln - delta);
+
+        if (ms.phase === 'countdown') {
+          const prevC = Math.ceil(ms.countdown);
+          ms.countdown = Math.max(0, ms.countdown - delta);
+          const nextC = Math.ceil(ms.countdown);
+          if (nextC !== prevC && nextC > 0) {
+            retroAudio.playCountdownBeep(
+              false,
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+          }
+          screamGiant.root.position.set(ms.giantX, 0, ms.giantZ);
+          screamGiant.root.rotation.y = ms.giantYaw;
+          screamGiant.update(t, false, ms.footTier);
+          if (ms.countdown <= 0) {
+            ms.phase = 'playing';
+            ms.growTimer = 0;
+            retroAudio.playCountdownBeep(
+              true,
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast('👻 ¡Huye! ¡Los pies de Scream crecen cada 10s!');
+          }
+        } else if (ms.phase === 'playing') {
+          const isCoordinator = ms.isLocal || Boolean(onlineClient?.getIsHost());
+          if (isCoordinator) {
+            ms.growTimer += delta;
+            if (ms.growTimer >= 10.0) {
+              ms.growTimer -= 10.0;
+              ms.footTier += 1;
+              screamGiant.setFootScale(1 + ms.footTier * 0.48);
+              retroAudio.playGiantStomp(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume,
+                ms.footTier
+              );
+              triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 28);
+              showToast(`👻 ¡Los pies de Scream crecieron! (Nivel ${ms.footTier + 1})`);
+            }
+
+            // Pick closest active player target (preferring non-invulnerable)
+            let targetX = player.x;
+            let targetZ = player.z;
+            let bestScore = Math.hypot(player.x - ms.giantX, player.z - ms.giantZ) + (ms.p1Invuln > 0 ? 40 : 0);
+            if (ms.isLocal && isLocalSplit) {
+              const s2 = Math.hypot(player2.x - ms.giantX, player2.z - ms.giantZ) + (ms.p2Invuln > 0 ? 40 : 0);
+              if (s2 < bestScore) {
+                bestScore = s2;
+                targetX = player2.x;
+                targetZ = player2.z;
+              }
+            } else if (!ms.isLocal) {
+              remotePlayers.forEach((rp) => {
+                const sRem = Math.hypot(rp.renderX - ms.giantX, rp.renderZ - ms.giantZ);
+                if (sRem < bestScore) {
+                  bestScore = sRem;
+                  targetX = rp.renderX;
+                  targetZ = rp.renderZ;
+                }
+              });
+            }
+
+            const dx = targetX - ms.giantX;
+            const dz = targetZ - ms.giantZ;
+            const distToTarget = Math.hypot(dx, dz);
+            if (distToTarget > 0.25) {
+              ms.giantMoving = true;
+              const speed = 6.9 + Math.min(3.4, ms.footTier * 0.42);
+              const inv = 1 / distToTarget;
+              ms.giantX = THREE.MathUtils.clamp(
+                ms.giantX + dx * inv * speed * delta,
+                SOCCER_FIELD.cx - 14.2,
+                SOCCER_FIELD.cx + 14.2
+              );
+              ms.giantZ = THREE.MathUtils.clamp(
+                ms.giantZ + dz * inv * speed * delta,
+                SOCCER_FIELD.cz - 10.2,
+                SOCCER_FIELD.cz + 10.2
+              );
+              const targetYaw = Math.atan2(dx, dz);
+              let yDiff = targetYaw - ms.giantYaw;
+              while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+              while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+              ms.giantYaw += yDiff * Math.min(1, delta * 8);
+            } else {
+              ms.giantMoving = false;
+            }
+          } else {
+            ms.giantX = THREE.MathUtils.damp(ms.giantX, ms.targetGiantX, 12, delta);
+            ms.giantZ = THREE.MathUtils.damp(ms.giantZ, ms.targetGiantZ, 12, delta);
+            let yDiff = ms.targetGiantYaw - ms.giantYaw;
+            while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+            while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+            ms.giantYaw += yDiff * Math.min(1, delta * 12);
+            if (ms.targetFootTier !== ms.footTier) {
+              ms.footTier = ms.targetFootTier;
+              screamGiant.setFootScale(1 + ms.footTier * 0.48);
+              retroAudio.playGiantStomp(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume,
+                ms.footTier
+              );
+              showToast(`👻 ¡Los pies de Scream crecieron! (Nivel ${ms.footTier + 1})`);
+            }
+          }
+
+          screamGiant.root.position.set(ms.giantX, 0, ms.giantZ);
+          screamGiant.root.rotation.y = ms.giantYaw;
+          screamGiant.update(t, ms.giantMoving, ms.footTier);
+
+          // Check Stomp Collision on P1 (and P2 if local split) against both oversized feet
+          const footScale = 1 + ms.footTier * 0.48;
+          const stanceHalf = (0.28 + (footScale - 1) * 0.14) * 1.68;
+          const hitR = 0.38 * 1.68 * footScale + 0.24;
+          const cosY = Math.cos(ms.giantYaw);
+          const sinY = Math.sin(ms.giantYaw);
+          const leftFootX = ms.giantX - cosY * stanceHalf;
+          const leftFootZ = ms.giantZ + sinY * stanceHalf;
+          const rightFootX = ms.giantX + cosY * stanceHalf;
+          const rightFootZ = ms.giantZ - sinY * stanceHalf;
+
+          const checkStompOn = (actor: PlayerRuntime, invuln: number): boolean => {
+            if (invuln > 0 || actor.y >= 0.75 * footScale) return false;
+            const dL = Math.hypot(actor.x - leftFootX, actor.z - leftFootZ);
+            const dR = Math.hypot(actor.x - rightFootX, actor.z - rightFootZ);
+            return dL <= hitR || dR <= hitR;
+          };
+
+          if (checkStompOn(player, ms.p1Invuln)) {
+            ms.p1Invuln = 1.7;
+            const awayAng = Math.atan2(player.z - ms.giantZ, player.x - ms.giantX);
+            player.knockVx = Math.cos(awayAng) * 9.5;
+            player.knockVz = Math.sin(awayAng) * 9.5;
+            player.vy = 5.2;
+            player.grounded = false;
+            spawnTomatoSplatter(player.x, player.z);
+            retroAudio.playTomatoSplat(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            retroAudio.playPainScream(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 45);
+            setTomatoSplashFlash(true);
+            window.setTimeout(() => setTomatoSplashFlash(false), 850);
+
+            if (ms.isLocal) {
+              ms.p1Stomps += 1;
+              if (ms.p1Stomps >= 3) {
+                ms.active = false;
+                ms.phase = 'idle';
+                clearTomatoPuddles();
+                setMiniScreamHud((prev) => ({ ...prev, active: false, p1Stomps: 3 }));
+                setMiniScreamWinner({
+                  winnerName: sessionConfig.p2Name,
+                  iWon: false,
+                  p1Stomps: 3,
+                  p2Stomps: ms.p2Stomps,
+                  opponentId: 'local-p2',
+                  opponentName: ms.opponentName,
+                  isLocal: true,
+                });
+                retroAudio.playFail(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+                showToast(`🍅 ¡${sessionConfig.p1Name} fue pisado 3 veces! Ganó ${sessionConfig.p2Name}`);
+              } else {
+                showToast(`🍅 ¡Scream aplastó a ${sessionConfig.p1Name}! (${ms.p1Stomps}/3)`);
+              }
+            } else {
+              onlineClient?.sendMiniStomp(onlineClient.selfId, player.x, player.z);
+            }
+          }
+
+          if (ms.active && ms.isLocal && isLocalSplit && checkStompOn(player2, ms.p2Invuln)) {
+            ms.p2Invuln = 1.7;
+            const awayAng2 = Math.atan2(player2.z - ms.giantZ, player2.x - ms.giantX);
+            player2.knockVx = Math.cos(awayAng2) * 9.5;
+            player2.knockVz = Math.sin(awayAng2) * 9.5;
+            player2.vy = 5.2;
+            player2.grounded = false;
+            spawnTomatoSplatter(player2.x, player2.z);
+            retroAudio.playTomatoSplat(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            retroAudio.playPainScream(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 45);
+            ms.p2Stomps += 1;
+            if (ms.p2Stomps >= 3) {
+              ms.active = false;
+              ms.phase = 'idle';
+              clearTomatoPuddles();
+              setMiniScreamHud((prev) => ({ ...prev, active: false, p2Stomps: 3 }));
+              setMiniScreamWinner({
+                winnerName: sessionConfig.p1Name,
+                iWon: true,
+                p1Stomps: ms.p1Stomps,
+                p2Stomps: 3,
+                opponentId: 'local-p2',
+                opponentName: ms.opponentName,
+                isLocal: true,
+              });
+              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              retroAudio.playSuccess(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast(`🏆 ¡${sessionConfig.p2Name} fue pisado 3 veces! ¡Ganaste!`);
+            } else {
+              showToast(`🍅 ¡Scream aplastó a ${sessionConfig.p2Name}! (${ms.p2Stomps}/3)`);
+            }
+          }
         }
       }
 
@@ -5650,7 +6856,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         if (kartRaceRef.current.active && rp.state.id === kartRaceRef.current.opponentId) {
           return;
         }
-        rp.rig.root.scale.setScalar(0.84);
+        rp.rig.root.scale.setScalar(miniScreamRef.current.active ? 0.26 : 0.84);
         rp.renderX = THREE.MathUtils.damp(rp.renderX, rp.state.x, 12, delta);
         rp.renderY = THREE.MathUtils.damp(rp.renderY, rp.state.y, 12, delta);
         rp.renderZ = THREE.MathUtils.damp(rp.renderZ, rp.state.z, 12, delta);
@@ -6386,6 +7592,19 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               punchTimer: Number(player.punchTimer.toFixed(2)),
               equipped: economyRef.current.equipped as Record<string, boolean>,
             });
+            if (
+              miniScreamRef.current.active &&
+              miniScreamRef.current.phase === 'playing' &&
+              onlineClient.getIsHost()
+            ) {
+              onlineClient.sendMiniState({
+                gx: miniScreamRef.current.giantX,
+                gz: miniScreamRef.current.giantZ,
+                gyaw: miniScreamRef.current.giantYaw,
+                footTier: miniScreamRef.current.footTier,
+                moving: miniScreamRef.current.giantMoving,
+              });
+            }
           }
         }
       }
@@ -6419,24 +7638,49 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             );
           }
         }
-        setPlayerMapPos({ x: player.x, z: player.z });
-        setPowerUpHud({
-          highJump: Math.ceil(powerUpsRef.current.highJump),
-          superSpeed: Math.ceil(powerUpsRef.current.superSpeed),
-          tinyMode: Math.ceil(powerUpsRef.current.tinyMode),
-        });
-        const qStatus = world.getPowerUpQuestInfo();
-        if (qStatus.active) {
-          setQuestHud({
-            active: true,
-            collected: qStatus.totalCoins - qStatus.remainingCoins,
-            total: qStatus.totalCoins,
-            distMeters: Math.round(
-              Math.hypot(qStatus.targetX - player.x, qStatus.targetZ - player.z)
-            ),
+        if (
+          mapOpenRef.current &&
+          (Math.abs(player.x - lastMapX) > 0.25 || Math.abs(player.z - lastMapZ) > 0.25)
+        ) {
+          lastMapX = player.x;
+          lastMapZ = player.z;
+          setPlayerMapPos({ x: player.x, z: player.z });
+        }
+        const puHj = Math.ceil(powerUpsRef.current.highJump);
+        const puSs = Math.ceil(powerUpsRef.current.superSpeed);
+        const puTm = Math.ceil(powerUpsRef.current.tinyMode);
+        if (puHj !== lastPuHj || puSs !== lastPuSs || puTm !== lastPuTm) {
+          lastPuHj = puHj;
+          lastPuSs = puSs;
+          lastPuTm = puTm;
+          setPowerUpHud({
+            highJump: puHj,
+            superSpeed: puSs,
+            tinyMode: puTm,
           });
-        } else {
-          setQuestHud((prev) => (prev.active ? { ...prev, active: false } : prev));
+        }
+        const qStatus = world.getPowerUpQuestInfo();
+        const qCol = qStatus.active ? qStatus.totalCoins - qStatus.remainingCoins : 0;
+        const qDist = qStatus.active
+          ? Math.round(Math.hypot(qStatus.targetX - player.x, qStatus.targetZ - player.z))
+          : 0;
+        if (
+          qStatus.active !== lastQActive ||
+          (qStatus.active && (qCol !== lastQCol || qDist !== lastQDist))
+        ) {
+          lastQActive = qStatus.active;
+          lastQCol = qCol;
+          lastQDist = qDist;
+          if (qStatus.active) {
+            setQuestHud({
+              active: true,
+              collected: qCol,
+              total: qStatus.totalCoins,
+              distMeters: qDist,
+            });
+          } else {
+            setQuestHud((prev) => (prev.active ? { ...prev, active: false } : prev));
+          }
         }
 
         if (manzanotasRef.current.active) {
@@ -6500,13 +7744,43 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }));
         }
 
+        if (floorLavaRef.current.active) {
+          const flNow = floorLavaRef.current;
+          setFloorLavaHud((prev) => ({
+            ...prev,
+            active: true,
+            phase: flNow.phase === 'idle' ? 'countdown' : flNow.phase,
+            countdown: Math.ceil(flNow.countdown),
+            round: flNow.round,
+            targetColor: flNow.targetColor,
+            timeLeft: Number(flNow.phaseTimer.toFixed(1)),
+            rouletteIdx: flNow.rouletteIdx,
+          }));
+        }
+
+        if (miniScreamRef.current.active) {
+          const msNow = miniScreamRef.current;
+          setMiniScreamHud((prev) => ({
+            ...prev,
+            active: true,
+            phase: msNow.phase === 'countdown' ? 'countdown' : 'playing',
+            countdown: Math.ceil(msNow.countdown),
+            footTier: msNow.footTier,
+            nextGrowSec: Math.max(1, Math.ceil(10 - msNow.growTimer)),
+            p1Stomps: msNow.p1Stomps,
+            p2Stomps: msNow.p2Stomps,
+          }));
+        }
+
         // Detect nearby multiplayer player to talk & challenge to any minigame
         const anyMatchActive =
           duelRef.current.active ||
           manzanotasRef.current.active ||
           jumpRopeRef.current.active ||
           kartRaceRef.current.active ||
-          findRabbitRef.current.active;
+          findRabbitRef.current.active ||
+          floorLavaRef.current.active ||
+          miniScreamRef.current.active;
         if (!anyMatchActive) {
           if (isLocalSplit) {
             const d2 = Math.hypot(player2.x - player.x, player2.z - player.z);
@@ -6563,7 +7837,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
-      // Render Single or Split-Screen Dual Viewports
+      // Render Single or Split-Screen Dual Viewports (throttle shadows to every 2nd frame)
+      shadowFrameIdx = (shadowFrameIdx + 1) & 1;
+      if (shadowFrameIdx === 0) {
+        renderer.shadowMap.needsUpdate = true;
+      }
       const renderW = mountEl.clientWidth || w;
       const renderH = mountEl.clientHeight || h;
       if (isLocalSplit && camera2) {
@@ -6644,6 +7922,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       slashArcRimMat.dispose();
       p1KartRig.dispose?.();
       p2KartRig.dispose?.();
+      screamGiant.dispose();
+      tomatoPuddleGeo.dispose();
+      tomatoPuddleMat.dispose();
       world.dispose();
       nubelle.dispose();
       envTarget.dispose();
@@ -6959,6 +8240,60 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       onlineClientRef.current?.sendRabbitStop();
     }
     showToast('Saliste de Encontrar el Conejo');
+  };
+
+  const handleChallengeFloorLava = () => {
+    if (!talkModalTarget) return;
+    retroAudio.playClick(sfxEnabled, volume);
+    if (talkModalTarget.isLocal) {
+      lavaStartQueueRef.current = {
+        opponentName: talkModalTarget.name,
+        isLocal: true,
+      };
+      setTalkModalTarget(null);
+    } else {
+      onlineClientRef.current?.sendLavaInvite(talkModalTarget.id);
+      setTalkModalTarget(null);
+      showToast(`🌋 Invitación de El Piso es Lava enviada a ${talkModalTarget.name}...`);
+    }
+  };
+
+  const handleStopFloorLava = () => {
+    retroAudio.playBack(sfxEnabled, volume);
+    floorLavaRef.current.active = false;
+    floorLavaRef.current.phase = 'idle';
+    setFloorLavaHud((prev) => ({ ...prev, active: false }));
+    if (sessionConfig.mode === 'online') {
+      onlineClientRef.current?.sendLavaStop();
+    }
+    showToast('Saliste de El Piso es Lava');
+  };
+
+  const handleChallengeMiniScream = () => {
+    if (!talkModalTarget) return;
+    retroAudio.playClick(sfxEnabled, volume);
+    if (talkModalTarget.isLocal) {
+      miniStartQueueRef.current = {
+        opponentName: talkModalTarget.name,
+        isLocal: true,
+      };
+      setTalkModalTarget(null);
+    } else {
+      onlineClientRef.current?.sendMiniInvite(talkModalTarget.id);
+      setTalkModalTarget(null);
+      showToast(`👻 Invitación de Míniminijuego enviada a ${talkModalTarget.name}...`);
+    }
+  };
+
+  const handleStopMiniScream = () => {
+    retroAudio.playBack(sfxEnabled, volume);
+    miniScreamRef.current.active = false;
+    miniScreamRef.current.phase = 'idle';
+    setMiniScreamHud((prev) => ({ ...prev, active: false }));
+    if (sessionConfig.mode === 'online') {
+      onlineClientRef.current?.sendMiniStop();
+    }
+    showToast('Saliste de Míniminijuego');
   };
 
   const isLocalSplit = sessionConfig.mode === 'local';
@@ -7319,6 +8654,110 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
+      {/* Active El Piso es Lava Scoreboard & Spinning Color Roulette */}
+      {floorLavaHud.active && (
+        <>
+          <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#2a121c]/95 border-2 border-[#ff6b35] shadow-[3px_3px_0_rgba(0,0,0,0.5)] flex items-center gap-2 max-w-[95%]">
+            <p className="font-pixel text-[11px] text-[#ffe9db] whitespace-nowrap">
+              {floorLavaHud.phase === 'countdown'
+                ? `🌋 Tablero Blanco · Inicia en ${floorLavaHud.countdown}...`
+                : floorLavaHud.phase === 'white'
+                  ? `🎡 Ronda ${floorLavaHud.round} · Ruleta girando... (${floorLavaHud.timeLeft}s)`
+                  : floorLavaHud.phase === 'seek'
+                    ? `🏃 ¡Corre al ${LAVA_COLORS[floorLavaHud.targetColor]?.name || 'Color'}! · ${floorLavaHud.timeLeft}s`
+                    : `🔥 ¡EL PISO ES LAVA! · ${floorLavaHud.timeLeft}s`}
+            </p>
+            <button
+              type="button"
+              onClick={handleStopFloorLava}
+              aria-label="Terminar El Piso es Lava"
+              className="w-5 h-5 bg-[#4d1b29] hover:bg-[#73263c] border border-[#ff6b35] text-[#ffd6c2] flex items-center justify-center"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+
+          {floorLavaHud.phase !== 'countdown' && (() => {
+            const shownIdx =
+              floorLavaHud.phase === 'white'
+                ? floorLavaHud.rouletteIdx
+                : floorLavaHud.targetColor;
+            const activeSpec = LAVA_COLORS[shownIdx] ?? LAVA_COLORS[0];
+            const wheelDeg = -(shownIdx * 60 + 30);
+            return (
+              <div className="pointer-events-none absolute top-25 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-3 py-1.5 bg-[#1b1124]/95 border-2 border-white shadow-[3px_3px_0_rgba(0,0,0,0.45)]">
+                <div className="relative w-12 h-12 flex items-center justify-center shrink-0">
+                  <div
+                    className="w-11 h-11 rounded-full border-2 border-white transition-transform duration-100"
+                    style={{
+                      transform: `rotate(${wheelDeg}deg)`,
+                      background:
+                        'conic-gradient(#ff4769 0deg 60deg, #ff9636 60deg 120deg, #ffe142 120deg 180deg, #44d97b 180deg 240deg, #38b6ff 240deg 300deg, #b06bff 300deg 360deg)',
+                    }}
+                  />
+                  <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[5px] border-r-[5px] border-t-[8px] border-l-transparent border-r-transparent border-t-white" />
+                </div>
+                <div className="flex items-center gap-2">
+                  <div
+                    className="w-7 h-7 border-2 border-white shadow-sm shrink-0"
+                    style={{ backgroundColor: activeSpec.hex }}
+                  />
+                  <div>
+                    <p className="font-pixel text-[10px] text-[#e6d7f5]">
+                      {floorLavaHud.phase === 'white' ? 'Ruleta:' : 'Color Seguro:'}
+                    </p>
+                    <p className="font-pixel text-xs text-white leading-tight">
+                      {activeSpec.name}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+        </>
+      )}
+
+      {/* Active Míniminijuego Scoreboard */}
+      {miniScreamHud.active && (
+        <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#140e1a]/95 border-2 border-[#e0243c] shadow-[3px_3px_0_rgba(0,0,0,0.55)] flex items-center gap-2 max-w-[95%]">
+          <p className="font-pixel text-[10px] text-[#ffe8ec] whitespace-nowrap">
+            {miniScreamHud.phase === 'countdown'
+              ? `👻 ¡Enanismo! Scream ataca en ${miniScreamHud.countdown}...`
+              : `👻 Pies Nv.${miniScreamHud.footTier + 1} (+${miniScreamHud.nextGrowSec}s) · 🍅 ${sessionConfig.p1Name}: ${miniScreamHud.p1Stomps}/3 vs ${miniScreamHud.p2Stomps}/3 :${miniScreamHud.opponentName}`}
+          </p>
+          <button
+            type="button"
+            onClick={handleStopMiniScream}
+            aria-label="Terminar Míniminijuego"
+            className="w-5 h-5 bg-[#40121a] hover:bg-[#691c2a] border border-[#e0243c] text-[#ffd6dc] flex items-center justify-center"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
+
+      {/* Burn Pain Flash Overlay (El Piso es Lava) */}
+      {lavaPainFlash && (
+        <div className="pointer-events-none fixed inset-0 z-30 bg-[#ff3b1f]/45 border-[6px] border-[#ffe142] flex items-center justify-center">
+          <div className="px-4 py-2 bg-[#4a0900]/95 border-2 border-[#ffe142] shadow-lg">
+            <p className="font-pixel text-sm text-[#fff3b0]">
+              🤕 ¡AAAY! ¡ME QUEMÉ EN LA LAVA!
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Tomato Juice Splatter Flash Overlay (Míniminijuego) */}
+      {tomatoSplashFlash && (
+        <div className="pointer-events-none fixed inset-0 z-30 bg-[#d91224]/45 border-[6px] border-[#ff707e] flex items-center justify-center">
+          <div className="px-4 py-2 bg-[#52050d]/95 border-2 border-[#ff9aa4] shadow-lg">
+            <p className="font-pixel text-sm text-[#ffe3e6]">
+              🍅 ¡APLASTADO! ¡JUGO DE TOMATE!
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Incoming Online Duel Invite */}
       {incomingDuelInvite && !duelHud.active && (
         <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-[330px] bg-[#fff9fc] border-2 border-[#d94884] shadow-[4px_4px_0_rgba(217,108,152,0.45)] p-3 space-y-2">
@@ -7519,6 +8958,86 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
+      {/* Incoming Online El Piso es Lava Invite */}
+      {incomingLavaInvite && !floorLavaHud.active && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-[340px] bg-[#2a121c] border-2 border-[#ff6b35] shadow-[4px_4px_0_rgba(0,0,0,0.55)] p-3 space-y-2">
+          <p className="font-pixel text-xs text-[#ffb08f] text-center">
+            🌋 ¡{incomingLavaInvite.fromName} te reta a El Piso es Lava!
+          </p>
+          <p className="font-body text-[11px] text-[#ffe5db] text-center">
+            Mira la ruleta de colores y corre al color seguro antes de que el tablero se vuelva lava.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendLavaResponse(
+                  incomingLavaInvite.fromId,
+                  true
+                );
+                setIncomingLavaInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+            >
+              Aceptar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendLavaResponse(
+                  incomingLavaInvite.fromId,
+                  false
+                );
+                setIncomingLavaInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#4d1b29] hover:bg-[#73263c] border-2 border-[#ff6b35] font-pixel text-xs text-[#ffd6c2]"
+            >
+              Rechazar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Incoming Online Míniminijuego Invite */}
+      {incomingMiniInvite && !miniScreamHud.active && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-[340px] bg-[#140e1a] border-2 border-[#e0243c] shadow-[4px_4px_0_rgba(0,0,0,0.6)] p-3 space-y-2">
+          <p className="font-pixel text-xs text-[#ff8a99] text-center">
+            👻 ¡{incomingMiniInvite.fromName} te reta a Míniminijuego!
+          </p>
+          <p className="font-body text-[11px] text-[#f5dce0] text-center">
+            Encógete con enanismo y esquiva al Scream gigante. ¡Sus pies crecen cada 10s! 3 pisadas y pierdes.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendMiniResponse(
+                  incomingMiniInvite.fromId,
+                  true
+                );
+                setIncomingMiniInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+            >
+              Aceptar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendMiniResponse(
+                  incomingMiniInvite.fromId,
+                  false
+                );
+                setIncomingMiniInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#40121a] hover:bg-[#691c2a] border-2 border-[#e0243c] font-pixel text-xs text-[#ffd6dc]"
+            >
+              Rechazar
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Interaction Feedback Toast */}
       {toastMsg && (
         <div className="pointer-events-none absolute top-24 left-1/2 -translate-x-1/2 z-20 px-4 py-2 bg-[#fff9fc]/95 border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] max-w-[88%]">
@@ -7574,7 +9093,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               !manzanotasHud.active &&
               !jumpRopeHud.active &&
               !kartRaceHud.active &&
-              !findRabbitHud.active && (
+              !findRabbitHud.active &&
+              !floorLavaHud.active &&
+              !miniScreamHud.active && (
               <button
                 type="button"
                 onClick={() => {
@@ -8661,6 +10182,26 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   Busca el peluche en lockers, libreros, sillas y pizarrones.
                 </span>
               </button>
+              <button
+                type="button"
+                onClick={handleChallengeFloorLava}
+                className="w-full min-h-[48px] px-3 py-2 bg-[#ffe7db] hover:bg-[#ffd2bd] border-2 border-[#ff6b35] font-pixel text-xs text-[#8f2908] leading-snug"
+              >
+                🌋 El Piso es Lava · Ruleta de Colores
+                <span className="block font-body text-[10px] font-semibold text-[#9c3f20] mt-0.5">
+                  Corre al color que indique la ruleta o te quemarás con la lava.
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleChallengeMiniScream}
+                className="w-full min-h-[48px] px-3 py-2 bg-[#1c1324] hover:bg-[#2d1e3b] border-2 border-[#e0243c] font-pixel text-xs text-[#ffd6dc] leading-snug"
+              >
+                👻 Míniminijuego · Scream Gigante
+                <span className="block font-body text-[10px] font-semibold text-[#f2c4cb] mt-0.5">
+                  ¡Enanismo vs pies gigantes que crecen cada 10s! 3 pisadas y pierdes.
+                </span>
+              </button>
             </div>
           </div>
         </div>
@@ -8869,6 +10410,110 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 type="button"
                 onClick={() => setFindRabbitWinner(null)}
                 className="flex-1 min-h-[40px] bg-[#ffe8f2] hover:bg-[#ffd6e8] border-2 border-[#e68cb0] font-pixel text-xs text-[#b84479]"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* El Piso es Lava Winner Modal */}
+      {floorLavaWinner && (
+        <div
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b0c12]/80 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Resultado de El Piso es Lava"
+        >
+          <div className="w-full max-w-[330px] bg-[#2a121c] border-[3px] border-[#ff6b35] shadow-[6px_6px_0_rgba(0,0,0,0.55)] p-4 space-y-3 text-center">
+            <h3 className="font-pixel text-sm text-[#ffb08f]">
+              🌋 ¡{floorLavaWinner.winnerName} sobrevivió!
+            </h3>
+            <p className="font-body text-xs text-[#ffe5db]">
+              Llegaron hasta la <strong>Ronda {floorLavaWinner.round}</strong>
+            </p>
+            {floorLavaWinner.iWon && (
+              <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
+                +25 monedas corazón de premio
+              </p>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playClick(sfxEnabled, volume);
+                  if (floorLavaWinner.isLocal) {
+                    lavaStartQueueRef.current = {
+                      opponentName: floorLavaWinner.opponentName,
+                      isLocal: true,
+                    };
+                  } else if (floorLavaWinner.opponentId) {
+                    onlineClientRef.current?.sendLavaInvite(floorLavaWinner.opponentId);
+                    showToast(`🌋 Revancha enviada a ${floorLavaWinner.opponentName}`);
+                  }
+                  setFloorLavaWinner(null);
+                }}
+                className="flex-1 min-h-[40px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+              >
+                Revancha
+              </button>
+              <button
+                type="button"
+                onClick={() => setFloorLavaWinner(null)}
+                className="flex-1 min-h-[40px] bg-[#4d1b29] hover:bg-[#73263c] border-2 border-[#ff6b35] font-pixel text-xs text-[#ffd6c2]"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Míniminijuego Winner Modal */}
+      {miniScreamWinner && (
+        <div
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#0c0712]/80 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Resultado de Míniminijuego"
+        >
+          <div className="w-full max-w-[330px] bg-[#140e1a] border-[3px] border-[#e0243c] shadow-[6px_6px_0_rgba(0,0,0,0.6)] p-4 space-y-3 text-center">
+            <h3 className="font-pixel text-sm text-[#ff8a99]">
+              👻 ¡{miniScreamWinner.winnerName} ganó Míniminijuego!
+            </h3>
+            <p className="font-pixel text-xs text-[#f5dce0]">
+              🍅 {sessionConfig.p1Name}: {miniScreamWinner.p1Stomps}/3 vs {miniScreamWinner.p2Stomps}/3 :{miniScreamWinner.opponentName}
+            </p>
+            {miniScreamWinner.iWon && (
+              <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
+                +25 monedas corazón de premio
+              </p>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playClick(sfxEnabled, volume);
+                  if (miniScreamWinner.isLocal) {
+                    miniStartQueueRef.current = {
+                      opponentName: miniScreamWinner.opponentName,
+                      isLocal: true,
+                    };
+                  } else if (miniScreamWinner.opponentId) {
+                    onlineClientRef.current?.sendMiniInvite(miniScreamWinner.opponentId);
+                    showToast(`👻 Revancha enviada a ${miniScreamWinner.opponentName}`);
+                  }
+                  setMiniScreamWinner(null);
+                }}
+                className="flex-1 min-h-[40px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+              >
+                Revancha
+              </button>
+              <button
+                type="button"
+                onClick={() => setMiniScreamWinner(null)}
+                className="flex-1 min-h-[40px] bg-[#40121a] hover:bg-[#691c2a] border-2 border-[#e0243c] font-pixel text-xs text-[#ffd6dc]"
               >
                 Cerrar
               </button>

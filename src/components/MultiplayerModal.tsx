@@ -357,7 +357,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                   {
                     id: 'floor_lava' as MultiplayerGameId,
                     title: '🌋 El Piso es Lava (Cancha)',
-                    desc: 'Teletransporte a la cancha de fútbol, conteo de 3, cuadros de colores y ruleta. ¡El primero quemado pierde!',
+                    desc: 'Tablero blanco, ruleta gira y elige un color, los cuadros se rellenan y el resto se hace lava que quema 🤕.',
                   },
                   {
                     id: 'jump_rope' as MultiplayerGameId,
@@ -373,6 +373,11 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                     id: 'find_rabbit' as MultiplayerGameId,
                     title: '🐰 Encontrar el Conejo (3 pts)',
                     desc: 'Salón con sillas, libreros, pizarrones y lockers. ¡El primero en hallar 3 conejos de peluche gana!',
+                  },
+                  {
+                    id: 'mini_scream' as MultiplayerGameId,
+                    title: '👻 Míniminijuego (Scream Gigante)',
+                    desc: 'Enanismo contra un Scream 2x cuyos pies crecen cada 10s. ¡Esquívalo o te aplasta con jugo de tomate (3 veces = pierdes)!',
                   },
                 ].map((g) => (
                   <button

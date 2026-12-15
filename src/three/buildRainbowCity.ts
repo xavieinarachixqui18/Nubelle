@@ -43,27 +43,27 @@ export interface RainbowCityBuildDeps {
 
 function createGarageRainbowTexture(maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 320;
+  canvas.width = 256;
+  canvas.height = 160;
   const ctx = canvas.getContext('2d')!;
 
   ctx.fillStyle = '#f5f4f8';
-  ctx.fillRect(0, 0, 512, 320);
+  ctx.fillRect(0, 0, 256, 160);
 
   ctx.strokeStyle = '#d4d0e0';
-  ctx.lineWidth = 3;
-  for (let y = 54; y < 320; y += 54) {
+  ctx.lineWidth = 2;
+  for (let y = 27; y < 160; y += 27) {
     ctx.beginPath();
     ctx.moveTo(0, y);
-    ctx.lineTo(512, y);
+    ctx.lineTo(256, y);
     ctx.stroke();
   }
 
   const stripes = ['#ff7499', '#ffa858', '#ffe464', '#7de08e', '#6bc6ff', '#b584ff'];
-  const cx = 256;
-  const cy = 320;
-  const outerR = 232;
-  const bandW = 24;
+  const cx = 128;
+  const cy = 160;
+  const outerR = 116;
+  const bandW = 12;
 
   stripes.forEach((col, i) => {
     const r = outerR - i * bandW;
@@ -76,8 +76,8 @@ function createGarageRainbowTexture(maxAniso: number): THREE.CanvasTexture {
   });
 
   ctx.strokeStyle = '#24192e';
-  ctx.lineWidth = 8;
-  ctx.strokeRect(4, 4, 504, 312);
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 252, 156);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

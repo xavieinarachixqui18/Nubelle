@@ -124,6 +124,7 @@ const GAME_MODE_LABELS: Record<string, string> = {
   jump_rope: 'Salta la Cuerda',
   kart_race: 'Carrera de Bocas',
   find_rabbit: 'Encuentra al Conejo',
+  mini_scream: 'Míniminijuego',
 };
 
 export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
@@ -481,7 +482,7 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2)
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5)
     );
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -535,7 +536,7 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
     scene.add(shadowCatcher);
 
     // Shared soft radial contact shadow disc for every character
-    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
     const contactTex = createSoftContactShadowTexture();
     contactTex.anisotropy = Math.max(1, maxAniso);
     const contactGeo = new THREE.CircleGeometry(0.68, 28);

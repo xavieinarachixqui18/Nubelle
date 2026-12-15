@@ -32,35 +32,35 @@ export interface JumpRopeForestSystem {
 
 function createForestGroundTexture(maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
 
-  const grad = ctx.createRadialGradient(256, 256, 28, 256, 256, 256);
+  const grad = ctx.createRadialGradient(128, 128, 14, 128, 128, 128);
   grad.addColorStop(0, '#2a3629');
   grad.addColorStop(0.55, '#1d2921');
   grad.addColorStop(1, '#111914');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillRect(0, 0, 256, 256);
 
   // Subtle forest moss & pebble speckles
-  for (let i = 0; i < 240; i++) {
-    const x = (i * 97 + 19) % 512;
-    const y = (i * 151 + 43) % 512;
+  for (let i = 0; i < 140; i++) {
+    const x = (i * 49 + 11) % 256;
+    const y = (i * 79 + 23) % 256;
     ctx.fillStyle =
       i % 3 === 0 ? 'rgba(65, 92, 62, 0.25)' : 'rgba(18, 24, 20, 0.38)';
     ctx.beginPath();
-    ctx.arc(x, y, 2 + (i % 5), 0, Math.PI * 2);
+    ctx.arc(x, y, 1.2 + (i % 3), 0, Math.PI * 2);
     ctx.fill();
   }
 
   // Faint moonlight jump line
   ctx.strokeStyle = 'rgba(180, 210, 255, 0.28)';
-  ctx.lineWidth = 6;
-  ctx.setLineDash([16, 12]);
+  ctx.lineWidth = 3;
+  ctx.setLineDash([8, 6]);
   ctx.beginPath();
-  ctx.moveTo(116, 256);
-  ctx.lineTo(396, 256);
+  ctx.moveTo(58, 128);
+  ctx.lineTo(198, 128);
   ctx.stroke();
   ctx.setLineDash([]);
 

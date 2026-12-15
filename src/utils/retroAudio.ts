@@ -44,6 +44,11 @@ class RetroAudioEngine {
     osc.connect(gain);
     gain.connect(ctx.destination);
 
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+
     osc.start(now);
     osc.stop(now + duration + 0.02);
   }
@@ -101,6 +106,10 @@ class RetroAudioEngine {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
       osc.connect(gain);
       gain.connect(ctx.destination);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
       osc.start(now);
       osc.stop(now + dur + 0.02);
     }
@@ -127,6 +136,10 @@ class RetroAudioEngine {
 
     osc.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
     osc.start(now);
     osc.stop(now + 0.1);
   }
@@ -191,6 +204,11 @@ class RetroAudioEngine {
     noise.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
+    noise.onended = () => {
+      noise.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
     noise.start(now);
   }
 
@@ -309,6 +327,12 @@ class RetroAudioEngine {
     hp.connect(bp);
     bp.connect(gain);
     gain.connect(ctx.destination);
+    noise.onended = () => {
+      noise.disconnect();
+      hp.disconnect();
+      bp.disconnect();
+      gain.disconnect();
+    };
     noise.start(now);
   }
 
@@ -748,6 +772,11 @@ class RetroAudioEngine {
     src.connect(hp);
     hp.connect(gain);
     gain.connect(ctx.destination);
+    src.onended = () => {
+      src.disconnect();
+      hp.disconnect();
+      gain.disconnect();
+    };
     src.start(now);
   }
 
@@ -809,6 +838,116 @@ class RetroAudioEngine {
     this.playTone(587.33, 0.08, 'triangle', v, 0);
     this.playTone(783.99, 0.08, 'triangle', v, 0.08);
     this.playTone(1046.5, 0.16, 'sine', v, 0.16);
+  }
+
+  playPainScream(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc2.type = 'triangle';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(920, now + 0.09);
+    osc.frequency.exponentialRampToValueAtTime(340, now + 0.44);
+
+    osc2.frequency.setValueAtTime(760, now);
+    osc2.frequency.exponentialRampToValueAtTime(1180, now + 0.08);
+    osc2.frequency.exponentialRampToValueAtTime(420, now + 0.44);
+
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1350, now);
+    filter.Q.value = 1.4;
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.16 * volume, now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.46);
+
+    osc.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      osc2.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+    osc.start(now);
+    osc2.start(now);
+    osc.stop(now + 0.48);
+    osc2.stop(now + 0.48);
+  }
+
+  playGiantStomp(enabled = true, volume = 0.7, tier = 0) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const baseFreq = Math.max(52, 108 - tier * 10);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(baseFreq * 1.8, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.48, now + 0.28);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.2 * volume, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+    osc.start(now);
+    osc.stop(now + 0.32);
+  }
+
+  playTomatoSplat(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = 0.32;
+    const bufSize = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      const p = i / bufSize;
+      const wet = 0.65 + 0.35 * Math.sin(p * Math.PI * 9);
+      d[i] = (Math.random() * 2 - 1) * wet * Math.pow(1 - p, 0.9);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1150, now);
+    filter.frequency.exponentialRampToValueAtTime(240, now + dur);
+    filter.Q.value = 1.1;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.24 * volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.onended = () => {
+      src.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+    src.start(now);
+
+    this.playTone(130, 0.14, 'triangle', 0.11 * volume, 0);
   }
 
   stopBgm() {
