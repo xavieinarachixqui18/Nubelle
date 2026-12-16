@@ -70,6 +70,24 @@ jobs:
               w = w.replace(/retries=\d+/, "retries=3");
               fs.writeFileSync(wp, w);
             }
+
+            const mp = "android/app/src/main/AndroidManifest.xml";
+            if (fs.existsSync(mp)) {
+              let m = fs.readFileSync(mp, "utf8");
+              const perms = [
+                "android.permission.RECORD_AUDIO",
+                "android.permission.MODIFY_AUDIO_SETTINGS"
+              ];
+              for (const perm of perms) {
+                if (!m.includes(perm)) {
+                  m = m.replace(
+                    "<application",
+                    `    <uses-permission android:name="${perm}" />\n    <application`
+                  );
+                }
+              }
+              fs.writeFileSync(mp, m);
+            }
           '
 
       - name: Compilar y firmar APK Release (Pixel-Heart.apk)

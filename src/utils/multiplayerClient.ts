@@ -82,6 +82,16 @@ export interface RemotePlayerState {
 
 export type OnlineStatus = 'connecting' | 'connected' | 'disconnected' | 'error';
 
+export interface VoiceChatState {
+  enabled: boolean;
+  connecting: boolean;
+  muted: boolean;
+  deafened: boolean;
+  connectedPeers: number;
+  speakingPeers: string[];
+  error: string | null;
+}
+
 export function getDefaultWsUrl(): string {
   if (typeof window === 'undefined') return '';
   const { protocol, host } = window.location;
@@ -105,6 +115,7 @@ export interface OnlineClientCallbacks {
   onStatusChange?: (status: OnlineStatus) => void;
   onRoomError?: (message: string) => void;
   onP2PChange?: (connectedCount: number) => void;
+  onVoiceState?: (state: VoiceChatState) => void;
   onInit?: (payload: {
     selfId: string;
     code: string;
@@ -450,6 +461,12 @@ interface PeerConnectionEntry {
   reliableChannel: RTCDataChannel | null;
   pendingIce: RTCIceCandidateInit[];
   makingOffer: boolean;
+  ignoreOffer: boolean;
+  pendingRenegotiate: boolean;
+  audioSenders: RTCRtpSender[];
+  remoteStream: MediaStream | null;
+  remoteAudio: HTMLAudioElement | null;
+  audioConnected: boolean;
 }
 
 export class OnlineRoomClient {
@@ -503,6 +520,28 @@ export class OnlineRoomClient {
   private lastLyingFlag = false;
   private lastSleepingFlag = false;
   private lastEmoteSeqSent = 0;
+
+  // WebRTC Voice Chat state
+  private localAudioStream: MediaStream | null = null;
+  private voiceEnabled = false;
+  private voiceConnecting = false;
+  private voiceMuted = false;
+  private voiceDeafened = false;
+  private voiceError: string | null = null;
+  private audioCtx: AudioContext | null = null;
+  private selfAnalyser: AnalyserNode | null = null;
+  private selfSource: MediaStreamAudioSourceNode | null = null;
+  private selfMeterData: Uint8Array<ArrayBuffer> | null = null;
+  private peerAnalysers = new Map<
+    string,
+    {
+      analyser: AnalyserNode;
+      source: MediaStreamAudioSourceNode;
+      data: Uint8Array<ArrayBuffer>;
+    }
+  >();
+  private voiceMeterTimer = 0;
+  private speakingPeersSet = new Set<string>();
 
   // Host-authoritative minigame states
   private manzanotasMatch: {
@@ -890,6 +929,240 @@ export class OnlineRoomClient {
     };
   }
 
+  private getVoiceConnectedPeersCount(): number {
+    let count = 0;
+    this.peers.forEach((p) => {
+      if (
+        p.audioConnected ||
+        p.pc.connectionState === 'connected' ||
+        p.pc.iceConnectionState === 'connected' ||
+        p.pc.iceConnectionState === 'completed'
+      ) {
+        count++;
+      }
+    });
+    return count;
+  }
+
+  public getVoiceState(): VoiceChatState {
+    return {
+      enabled: this.voiceEnabled,
+      connecting: this.voiceConnecting,
+      muted: this.voiceMuted,
+      deafened: this.voiceDeafened,
+      connectedPeers: this.getVoiceConnectedPeersCount(),
+      speakingPeers: Array.from(this.speakingPeersSet),
+      error: this.voiceError,
+    };
+  }
+
+  private emitVoiceState() {
+    if (this.closedByUser) return;
+    this.callbacks.onVoiceState?.(this.getVoiceState());
+  }
+
+  private ensureAudioContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    if (this.audioCtx && this.audioCtx.state !== 'closed') {
+      if (this.audioCtx.state === 'suspended') {
+        void this.audioCtx.resume().catch(() => {});
+      }
+      return this.audioCtx;
+    }
+    const Ctor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!Ctor) return null;
+    try {
+      this.audioCtx = new Ctor();
+      if (this.audioCtx.state === 'suspended') {
+        void this.audioCtx.resume().catch(() => {});
+      }
+      return this.audioCtx;
+    } catch {
+      return null;
+    }
+  }
+
+  private setupSelfAnalyser() {
+    this.teardownSelfAnalyser();
+    if (!this.localAudioStream) return;
+    const ctx = this.ensureAudioContext();
+    if (!ctx) return;
+    try {
+      const source = ctx.createMediaStreamSource(this.localAudioStream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      this.selfSource = source;
+      this.selfAnalyser = analyser;
+      this.selfMeterData = new Uint8Array(
+        new ArrayBuffer(analyser.frequencyBinCount)
+      );
+      this.ensureVoiceMeterTimer();
+    } catch {
+      // Optional visual meter
+    }
+  }
+
+  private teardownSelfAnalyser() {
+    try {
+      this.selfSource?.disconnect();
+      this.selfAnalyser?.disconnect();
+    } catch {
+      // Ignore audio graph cleanup error
+    }
+    this.selfSource = null;
+    this.selfAnalyser = null;
+    this.selfMeterData = null;
+    this.speakingPeersSet.delete(this.selfId);
+  }
+
+  private setupPeerAnalyser(peerUid: string, stream: MediaStream) {
+    this.teardownPeerAnalyser(peerUid);
+    const ctx = this.ensureAudioContext();
+    if (!ctx) return;
+    try {
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      this.peerAnalysers.set(peerUid, {
+        analyser,
+        source,
+        data: new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount)),
+      });
+      this.ensureVoiceMeterTimer();
+    } catch {
+      // Optional visual meter
+    }
+  }
+
+  private teardownPeerAnalyser(peerUid: string) {
+    const rec = this.peerAnalysers.get(peerUid);
+    if (rec) {
+      try {
+        rec.source.disconnect();
+        rec.analyser.disconnect();
+      } catch {
+        // Ignore
+      }
+      this.peerAnalysers.delete(peerUid);
+    }
+    this.speakingPeersSet.delete(peerUid);
+  }
+
+  private ensureVoiceMeterTimer() {
+    if (this.voiceMeterTimer || typeof window === 'undefined') return;
+    this.voiceMeterTimer = window.setInterval(() => {
+      if (this.closedByUser) return;
+      if (!this.selfAnalyser && this.peerAnalysers.size === 0) {
+        this.stopVoiceMeterTimer();
+        return;
+      }
+      const next = new Set<string>();
+      const readLevel = (
+        analyser: AnalyserNode,
+        buf: Uint8Array<ArrayBuffer>
+      ): number => {
+        analyser.getByteTimeDomainData(buf);
+        let maxDev = 0;
+        for (let i = 0; i < buf.length; i++) {
+          const dev = Math.abs(buf[i] - 128);
+          if (dev > maxDev) maxDev = dev;
+        }
+        return maxDev;
+      };
+      if (
+        this.voiceEnabled &&
+        !this.voiceMuted &&
+        this.selfAnalyser &&
+        this.selfMeterData
+      ) {
+        if (readLevel(this.selfAnalyser, this.selfMeterData) >= 7) {
+          next.add(this.selfId);
+        }
+      }
+      if (!this.voiceDeafened) {
+        this.peerAnalysers.forEach((rec, pid) => {
+          if (readLevel(rec.analyser, rec.data) >= 6) {
+            next.add(pid);
+          }
+        });
+      }
+      let changed = next.size !== this.speakingPeersSet.size;
+      if (!changed) {
+        next.forEach((id) => {
+          if (!this.speakingPeersSet.has(id)) changed = true;
+        });
+      }
+      if (changed) {
+        this.speakingPeersSet = next;
+        this.emitVoiceState();
+      }
+    }, 160);
+  }
+
+  private stopVoiceMeterTimer() {
+    if (this.voiceMeterTimer) {
+      window.clearInterval(this.voiceMeterTimer);
+      this.voiceMeterTimer = 0;
+    }
+  }
+
+  private attachLocalAudioToPeer(entry: PeerConnectionEntry) {
+    if (!this.voiceEnabled || !this.localAudioStream) return;
+    if (entry.audioSenders.length > 0) return;
+    const tracks = this.localAudioStream.getAudioTracks();
+    for (const track of tracks) {
+      try {
+        track.enabled = !this.voiceMuted;
+        const sender = entry.pc.addTrack(track, this.localAudioStream);
+        entry.audioSenders.push(sender);
+      } catch {
+        // Ignore duplicate track error
+      }
+    }
+  }
+
+  private async renegotiatePeer(peerUid: string) {
+    if (this.closedByUser) return;
+    const entry = this.peers.get(peerUid);
+    if (!entry) {
+      if (this.knownPlayers.has(peerUid)) {
+        await this.createPeerAndOffer(peerUid);
+      }
+      return;
+    }
+    if (this.voiceEnabled && this.localAudioStream) {
+      this.attachLocalAudioToPeer(entry);
+    }
+    if (entry.makingOffer || entry.pc.signalingState !== 'stable') {
+      entry.pendingRenegotiate = true;
+      return;
+    }
+    entry.pendingRenegotiate = false;
+    try {
+      entry.makingOffer = true;
+      const offer = await entry.pc.createOffer();
+      if (entry.pc.signalingState !== 'stable') {
+        entry.pendingRenegotiate = true;
+        return;
+      }
+      await entry.pc.setLocalDescription(offer);
+      this.emitEvent(
+        'rtc:offer',
+        { sdp: JSON.stringify(entry.pc.localDescription) },
+        peerUid
+      );
+    } catch {
+      // Ignore transient renegotiation failure
+    } finally {
+      entry.makingOffer = false;
+    }
+  }
+
   private createBasePeerEntry(peerUid: string): PeerConnectionEntry {
     const pc = new RTCPeerConnection(RTC_CONFIG);
     const entry: PeerConnectionEntry = {
@@ -898,6 +1171,12 @@ export class OnlineRoomClient {
       reliableChannel: null,
       pendingIce: [],
       makingOffer: false,
+      ignoreOffer: false,
+      pendingRenegotiate: false,
+      audioSenders: [],
+      remoteStream: null,
+      remoteAudio: null,
+      audioConnected: false,
     };
     this.peers.set(peerUid, entry);
 
@@ -915,9 +1194,55 @@ export class OnlineRoomClient {
       this.setupPeerDataChannel(peerUid, event.channel, entry);
     };
 
+    pc.ontrack = (event) => {
+      if (this.closedByUser || event.track.kind !== 'audio') return;
+      const stream =
+        (event.streams && event.streams[0]) || new MediaStream([event.track]);
+      entry.remoteStream = stream;
+      entry.audioConnected = true;
+
+      if (typeof document !== 'undefined') {
+        if (!entry.remoteAudio) {
+          const audio = document.createElement('audio');
+          audio.autoplay = true;
+          (audio as HTMLAudioElement & { playsInline: boolean }).playsInline =
+            true;
+          audio.style.display = 'none';
+          document.body.appendChild(audio);
+          entry.remoteAudio = audio;
+        }
+        entry.remoteAudio.muted = this.voiceDeafened;
+        entry.remoteAudio.srcObject = stream;
+        void entry.remoteAudio.play().catch(() => {});
+      }
+
+      if (this.voiceEnabled) {
+        this.setupPeerAnalyser(peerUid, stream);
+      }
+      this.emitVoiceState();
+
+      event.track.onended = () => {
+        if (this.closedByUser) return;
+        entry.audioConnected = false;
+        this.teardownPeerAnalyser(peerUid);
+        this.emitVoiceState();
+      };
+    };
+
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+      if (pc.connectionState === 'connected') {
+        this.emitVoiceState();
+      } else if (
+        pc.connectionState === 'failed' ||
+        pc.connectionState === 'closed' ||
+        pc.connectionState === 'disconnected'
+      ) {
+        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+          entry.audioConnected = false;
+          this.teardownPeerAnalyser(peerUid);
+        }
         this.callbacks.onP2PChange?.(this.getOpenP2PCount());
+        this.emitVoiceState();
       }
     };
 
@@ -925,6 +1250,7 @@ export class OnlineRoomClient {
   }
 
   private async createPeerAndOffer(peerUid: string) {
+    if (this.closedByUser || this.peers.has(peerUid)) return;
     const entry = this.createBasePeerEntry(peerUid);
     const fast = entry.pc.createDataChannel('fast', {
       ordered: false,
@@ -933,6 +1259,10 @@ export class OnlineRoomClient {
     const reliable = entry.pc.createDataChannel('reliable', { ordered: true });
     this.setupPeerDataChannel(peerUid, fast, entry);
     this.setupPeerDataChannel(peerUid, reliable, entry);
+
+    if (this.voiceEnabled && this.localAudioStream) {
+      this.attachLocalAudioToPeer(entry);
+    }
 
     try {
       entry.makingOffer = true;
@@ -957,6 +1287,7 @@ export class OnlineRoomClient {
   ) {
     if (senderUid === this.selfId || this.closedByUser) return;
     let entry = this.peers.get(senderUid);
+    const polite = this.selfId > senderUid;
 
     if (kind === 'rtc:offer') {
       if (!entry) {
@@ -966,11 +1297,22 @@ export class OnlineRoomClient {
         const sdp = JSON.parse(
           String(payload.sdp || '')
         ) as RTCSessionDescriptionInit;
+        const offerCollision =
+          entry.makingOffer || entry.pc.signalingState !== 'stable';
+        entry.ignoreOffer = !polite && offerCollision;
+        if (entry.ignoreOffer) return;
+
         await entry.pc.setRemoteDescription(new RTCSessionDescription(sdp));
         for (const cand of entry.pendingIce) {
           await entry.pc.addIceCandidate(new RTCIceCandidate(cand));
         }
         entry.pendingIce = [];
+
+        const hasAudioSection = Boolean(sdp.sdp && sdp.sdp.includes('m=audio'));
+        if (hasAudioSection && this.voiceEnabled && this.localAudioStream) {
+          this.attachLocalAudioToPeer(entry);
+        }
+
         const answer = await entry.pc.createAnswer();
         await entry.pc.setLocalDescription(answer);
         this.emitEvent(
@@ -978,6 +1320,16 @@ export class OnlineRoomClient {
           { sdp: JSON.stringify(entry.pc.localDescription) },
           senderUid
         );
+
+        if (
+          this.voiceEnabled &&
+          this.localAudioStream &&
+          entry.audioSenders.length === 0
+        ) {
+          void this.renegotiatePeer(senderUid);
+        } else if (entry.pendingRenegotiate) {
+          void this.renegotiatePeer(senderUid);
+        }
       } catch {
         // Ignore stale offer
       }
@@ -992,6 +1344,9 @@ export class OnlineRoomClient {
             await entry.pc.addIceCandidate(new RTCIceCandidate(cand));
           }
           entry.pendingIce = [];
+          if (entry.pendingRenegotiate) {
+            void this.renegotiatePeer(senderUid);
+          }
         }
       } catch {
         // Ignore answer mismatch
@@ -1010,7 +1365,9 @@ export class OnlineRoomClient {
           entry.pendingIce.push(cand);
         }
       } catch {
-        // Ignore invalid ICE candidate
+        if (!entry.ignoreOffer) {
+          // Ignore invalid ICE candidate
+        }
       }
     }
   }
@@ -1018,7 +1375,15 @@ export class OnlineRoomClient {
   private closePeer(peerUid: string) {
     const entry = this.peers.get(peerUid);
     if (!entry) return;
+    this.teardownPeerAnalyser(peerUid);
     try {
+      if (entry.remoteAudio) {
+        entry.remoteAudio.pause();
+        entry.remoteAudio.srcObject = null;
+        entry.remoteAudio.remove();
+        entry.remoteAudio = null;
+      }
+      entry.remoteStream = null;
       entry.fastChannel?.close();
       entry.reliableChannel?.close();
       entry.pc.close();
@@ -1027,6 +1392,7 @@ export class OnlineRoomClient {
     }
     this.peers.delete(peerUid);
     this.callbacks.onP2PChange?.(this.getOpenP2PCount());
+    this.emitVoiceState();
   }
 
   private broadcastP2P(
@@ -2323,6 +2689,165 @@ export class OnlineRoomClient {
   // --- Public Methods ---
   public setCallbacks(nextCallbacks: OnlineClientCallbacks) {
     this.callbacks = nextCallbacks;
+    this.emitVoiceState();
+  }
+
+  public async enableVoiceChat(): Promise<boolean> {
+    if (this.closedByUser) return false;
+    if (this.voiceEnabled && this.localAudioStream) {
+      this.setVoiceMuted(false);
+      this.peers.forEach((entry) => {
+        if (entry.remoteAudio && !this.voiceDeafened) {
+          void entry.remoteAudio.play().catch(() => {});
+        }
+      });
+      return true;
+    }
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getUserMedia !== 'function'
+    ) {
+      this.voiceError = 'Tu navegador o dispositivo no soporta micrófono';
+      this.voiceConnecting = false;
+      this.emitVoiceState();
+      return false;
+    }
+
+    this.voiceConnecting = true;
+    this.voiceError = null;
+    this.emitVoiceState();
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+        video: false,
+      });
+
+      if (this.closedByUser) {
+        stream.getTracks().forEach((t) => t.stop());
+        return false;
+      }
+
+      this.localAudioStream = stream;
+      this.voiceEnabled = true;
+      this.voiceConnecting = false;
+      this.voiceMuted = false;
+      this.voiceError = null;
+      stream.getAudioTracks().forEach((t) => {
+        t.enabled = true;
+      });
+
+      this.setupSelfAnalyser();
+
+      // Resume remote audio elements & hook analysers if peers already sent audio
+      this.peers.forEach((entry, pid) => {
+        if (entry.remoteAudio) {
+          entry.remoteAudio.muted = this.voiceDeafened;
+          void entry.remoteAudio.play().catch(() => {});
+        }
+        if (entry.remoteStream && !this.peerAnalysers.has(pid)) {
+          this.setupPeerAnalyser(pid, entry.remoteStream);
+        }
+      });
+
+      // Attach audio to existing peers and connect any peers missing a PeerConnection
+      const peerIds = new Set<string>([
+        ...Array.from(this.peers.keys()),
+        ...Array.from(this.knownPlayers.keys()),
+      ]);
+      peerIds.forEach((pid) => {
+        if (pid !== this.selfId) {
+          void this.renegotiatePeer(pid);
+        }
+      });
+
+      this.emitVoiceState();
+      return true;
+    } catch {
+      this.voiceConnecting = false;
+      this.voiceEnabled = false;
+      this.voiceError = 'Permiso de micrófono denegado o no disponible';
+      this.emitVoiceState();
+      return false;
+    }
+  }
+
+  public disableVoiceChat() {
+    this.teardownSelfAnalyser();
+    if (this.localAudioStream) {
+      this.localAudioStream.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          // Ignore stop error
+        }
+      });
+      this.localAudioStream = null;
+    }
+    this.voiceEnabled = false;
+    this.voiceConnecting = false;
+    this.voiceMuted = false;
+    this.voiceError = null;
+
+    this.peers.forEach((entry, pid) => {
+      if (entry.audioSenders.length > 0) {
+        for (const sender of entry.audioSenders) {
+          try {
+            entry.pc.removeTrack(sender);
+          } catch {
+            // Ignore removeTrack error
+          }
+        }
+        entry.audioSenders = [];
+        void this.renegotiatePeer(pid);
+      }
+    });
+
+    if (this.peerAnalysers.size === 0) {
+      this.stopVoiceMeterTimer();
+    }
+    this.emitVoiceState();
+  }
+
+  public setVoiceMuted(muted: boolean) {
+    this.voiceMuted = Boolean(muted);
+    if (this.localAudioStream) {
+      this.localAudioStream.getAudioTracks().forEach((t) => {
+        t.enabled = !this.voiceMuted;
+      });
+    }
+    if (this.voiceMuted) {
+      this.speakingPeersSet.delete(this.selfId);
+    }
+    this.emitVoiceState();
+  }
+
+  public setVoiceDeafened(deafened: boolean) {
+    this.voiceDeafened = Boolean(deafened);
+    this.peers.forEach((entry, pid) => {
+      if (entry.remoteAudio) {
+        entry.remoteAudio.muted = this.voiceDeafened;
+        if (!this.voiceDeafened) {
+          void entry.remoteAudio.play().catch(() => {});
+        }
+      }
+      if (this.voiceDeafened) {
+        this.speakingPeersSet.delete(pid);
+      }
+    });
+    this.emitVoiceState();
+  }
+
+  public clearVoiceError() {
+    if (this.voiceError) {
+      this.voiceError = null;
+      this.emitVoiceState();
+    }
   }
 
   public isConnected(): boolean {
@@ -2743,6 +3268,18 @@ export class OnlineRoomClient {
     this.stopRaceTimers();
     this.stopMiniTimers();
     this.stopTagTimers();
+    this.stopVoiceMeterTimer();
+    this.teardownSelfAnalyser();
+    if (this.localAudioStream) {
+      this.localAudioStream.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          // Ignore
+        }
+      });
+      this.localAudioStream = null;
+    }
 
     window.clearInterval(this.lobbyHeartbeatTimer);
     window.clearInterval(this.helloRetryTimer);
@@ -2756,6 +3293,10 @@ export class OnlineRoomClient {
     }
 
     Array.from(this.peers.keys()).forEach((pid) => this.closePeer(pid));
+    if (this.audioCtx && this.audioCtx.state !== 'closed') {
+      void this.audioCtx.close().catch(() => {});
+    }
+    this.audioCtx = null;
     this.mqtt?.close();
     this.mqtt = null;
   }

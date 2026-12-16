@@ -8,8 +8,11 @@ import {
   Hammer,
   Map as MapIcon,
   MessageCircle,
+  Mic,
+  MicOff,
   Monitor,
   Music,
+  PhoneOff,
   RotateCcw,
   Send,
   ShoppingBag,
@@ -17,6 +20,7 @@ import {
   Sparkles,
   User,
   Users,
+  Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
@@ -60,6 +64,7 @@ import {
   OnlineRoomClient,
   OnlineStatus,
   RemotePlayerState,
+  VoiceChatState,
 } from '../utils/multiplayerClient';
 import { retroAudio, triggerAndroidHaptic } from '../utils/retroAudio';
 import { ClassroomMinigamesModal } from './ClassroomMinigames';
@@ -1694,6 +1699,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const [chatMessages, setChatMessages] = useState<
     Array<{ id: string; name: string; text: string }>
   >([]);
+  const [voiceState, setVoiceState] = useState<VoiceChatState>({
+    enabled: false,
+    connecting: false,
+    muted: false,
+    deafened: false,
+    connectedPeers: 0,
+    speakingPeers: [],
+    error: null,
+  });
+  const [voicePanelOpen, setVoicePanelOpen] = useState(false);
 
   // Mutable refs accessed cleanly inside Three.js animation loop
   const keysRef = useRef<Record<string, boolean>>({});
@@ -2855,6 +2870,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           },
           onP2PChange: (count) => {
             setP2pCount(count);
+          },
+          onVoiceState: (vs) => {
+            setVoiceState(vs);
           },
           onInit: (payload) => {
             setActiveRoomCode(payload.code);
@@ -4130,6 +4148,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         onlineClient.setCallbacks(onlineCallbacks);
         setOnlineStatus(onlineClient.isConnected() ? 'connected' : 'connecting');
         setP2pCount(onlineClient.getP2PCount());
+        setVoiceState(onlineClient.getVoiceState());
         onlineCallbacks.onInit?.(onlineClient.getSnapshotForGame());
       } else {
         onlineClient = new OnlineRoomClient(
@@ -9822,12 +9841,190 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => setChatOpen((v) => !v)}
+            onClick={() => {
+              setVoicePanelOpen(false);
+              setChatOpen((v) => !v);
+            }}
             className="pointer-events-auto px-2 py-0.5 bg-[#fff9fc]/95 border border-[#8bc5f5] font-pixel text-[10px] text-[#1f5585] flex items-center gap-1"
           >
             <MessageCircle className="w-3 h-3" />
             <span>Chat</span>
           </button>
+
+          {!voiceState.enabled ? (
+            <button
+              type="button"
+              disabled={voiceState.connecting}
+              onClick={async () => {
+                retroAudio.playClick(sfxEnabled, volume);
+                triggerAndroidHaptic(hapticsEnabled, 14);
+                const ok = await onlineClientRef.current?.enableVoiceChat();
+                if (ok) {
+                  showToast('🎙️ Chat de voz activado');
+                }
+              }}
+              aria-label="Activar chat de voz"
+              className="pointer-events-auto px-2 py-0.5 bg-[#fff9fc]/95 hover:bg-white border border-[#e68cb0] font-pixel text-[10px] text-[#b84479] flex items-center gap-1 disabled:opacity-60"
+            >
+              <Mic className="w-3 h-3" />
+              <span>{voiceState.connecting ? 'Abriendo...' : 'Voz'}</span>
+            </button>
+          ) : (
+            <div className="pointer-events-auto flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playClick(sfxEnabled, volume);
+                  triggerAndroidHaptic(hapticsEnabled, 12);
+                  onlineClientRef.current?.setVoiceMuted(!voiceState.muted);
+                }}
+                aria-label={voiceState.muted ? 'Activar micrófono' : 'Silenciar micrófono'}
+                className={`px-2 py-0.5 border font-pixel text-[10px] flex items-center gap-1 ${
+                  voiceState.muted
+                    ? 'bg-[#ffe8ee]/95 border-[#e05270] text-[#a3223e]'
+                    : voiceState.speakingPeers.includes(
+                          onlineClientRef.current?.selfId || ''
+                        )
+                      ? 'bg-[#dcfce7]/95 border-[#16a34a] text-[#14532d]'
+                      : 'bg-[#ecfdf5]/95 border-[#22c55e] text-[#15803d]'
+                }`}
+              >
+                {voiceState.muted ? (
+                  <MicOff className="w-3 h-3" />
+                ) : (
+                  <Mic className="w-3 h-3" />
+                )}
+                <span>
+                  {voiceState.muted
+                    ? 'Mute'
+                    : voiceState.connectedPeers > 0
+                      ? `Voz·${voiceState.connectedPeers}`
+                      : 'Vivo'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playClick(sfxEnabled, volume);
+                  setChatOpen(false);
+                  setVoicePanelOpen((v) => !v);
+                }}
+                aria-label="Opciones de chat de voz"
+                className={`px-1.5 py-0.5 border font-pixel text-[10px] flex items-center gap-0.5 ${
+                  voiceState.deafened
+                    ? 'bg-[#fff4e6]/95 border-[#e59838] text-[#8a4d09]'
+                    : 'bg-[#fff9fc]/95 border-[#8bc5f5] text-[#1f5585]'
+                }`}
+              >
+                {voiceState.deafened ? (
+                  <VolumeX className="w-3 h-3" />
+                ) : (
+                  <Volume2 className="w-3 h-3" />
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Online Voice Error Banner */}
+      {isOnline && voiceState.error && (
+        <div className="absolute top-22 left-3 z-25 w-64 bg-[#fff2f6] border-2 border-[#e05270] shadow-md p-2 flex items-center justify-between gap-2">
+          <p className="font-body text-[11px] text-[#9e1c3a] leading-tight">
+            {voiceState.error}
+          </p>
+          <button
+            type="button"
+            onClick={() => onlineClientRef.current?.clearVoiceError()}
+            className="px-1.5 py-0.5 bg-[#ffe0e8] border border-[#e05270] font-pixel text-[10px] text-[#9e1c3a]"
+          >
+            OK
+          </button>
+        </div>
+      )}
+
+      {/* Online Voice Chat Control Drawer */}
+      {isOnline && voicePanelOpen && voiceState.enabled && !voiceState.error && (
+        <div className="absolute top-22 left-3 z-25 w-60 bg-[#fff9fc]/95 border-2 border-[#8bc5f5] shadow-md p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-pixel text-[11px] text-[#1f5585]">
+              🎙️ Chat de Voz
+            </span>
+            <span className="font-body text-[11px] text-[#3f6791]">
+              {voiceState.connectedPeers > 0
+                ? `${voiceState.connectedPeers} en audio`
+                : 'Esperando voz'}
+            </span>
+          </div>
+          {voiceState.speakingPeers.length > 0 && (
+            <p className="font-body text-[11px] text-[#15803d]">
+              🔊 Hablando ahora:{' '}
+              {voiceState.speakingPeers.includes(
+                onlineClientRef.current?.selfId || ''
+              )
+                ? voiceState.speakingPeers.length > 1
+                  ? 'Tú y tus amigos'
+                  : 'Tú'
+                : `${voiceState.speakingPeers.length} amigo(s)`}
+            </p>
+          )}
+          <div className="flex flex-col gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.playClick(sfxEnabled, volume);
+                onlineClientRef.current?.setVoiceMuted(!voiceState.muted);
+              }}
+              className={`w-full min-h-[34px] px-2 border font-pixel text-[10px] flex items-center justify-center gap-1.5 ${
+                voiceState.muted
+                  ? 'bg-[#ffe8ee] border-[#e05270] text-[#a3223e]'
+                  : 'bg-[#ecfdf5] border-[#22c55e] text-[#15803d]'
+              }`}
+            >
+              {voiceState.muted ? (
+                <MicOff className="w-3.5 h-3.5" />
+              ) : (
+                <Mic className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {voiceState.muted ? 'Activar Micrófono' : 'Silenciar Micrófono'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.playClick(sfxEnabled, volume);
+                onlineClientRef.current?.setVoiceDeafened(!voiceState.deafened);
+              }}
+              className={`w-full min-h-[34px] px-2 border font-pixel text-[10px] flex items-center justify-center gap-1.5 ${
+                voiceState.deafened
+                  ? 'bg-[#fff4e6] border-[#e59838] text-[#8a4d09]'
+                  : 'bg-[#eef8ff] border-[#6cb0e8] text-[#1c5182]'
+              }`}
+            >
+              {voiceState.deafened ? (
+                <VolumeX className="w-3.5 h-3.5" />
+              ) : (
+                <Volume2 className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {voiceState.deafened ? 'Escuchar Amigos' : 'Silenciar Amigos'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.playBack(sfxEnabled, volume);
+                onlineClientRef.current?.disableVoiceChat();
+                setVoicePanelOpen(false);
+                showToast('Chat de voz desconectado');
+              }}
+              className="w-full min-h-[34px] px-2 bg-[#ffe8ee] hover:bg-[#ffd5df] border border-[#e05270] font-pixel text-[10px] text-[#a3223e] flex items-center justify-center gap-1.5"
+            >
+              <PhoneOff className="w-3.5 h-3.5" />
+              <span>Apagar Voz</span>
+            </button>
+          </div>
         </div>
       )}
 

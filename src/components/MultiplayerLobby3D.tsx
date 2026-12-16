@@ -1,7 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { ArrowLeft, Check, Copy, Play, Users } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Mic,
+  MicOff,
+  PhoneOff,
+  Play,
+  Users,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { CharacterId, createCharacterRig } from '../three/buildBlackDogModel';
 import { NubelleAccessoryId, NubelleRig } from '../three/buildNubelleModel';
 import {
@@ -10,6 +21,7 @@ import {
   OnlineRoomClient,
   OnlineStatus,
   RemotePlayerState,
+  VoiceChatState,
 } from '../utils/multiplayerClient';
 import { retroAudio, triggerAndroidHaptic } from '../utils/retroAudio';
 import type { ResolutionTarget } from './RetroModals';
@@ -165,6 +177,15 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
   const [countdown, setCountdown] = useState<number | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [voiceState, setVoiceState] = useState<VoiceChatState>({
+    enabled: false,
+    connecting: false,
+    muted: false,
+    deafened: false,
+    connectedPeers: 0,
+    speakingPeers: [],
+    error: null,
+  });
 
   const callbacksRef = useRef({
     onLaunchWorld,
@@ -281,6 +302,9 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
         },
         onRoomError: (msg) => {
           setErrorMsg(msg);
+        },
+        onVoiceState: (vs) => {
+          setVoiceState(vs);
         },
         onInit: (payload) => {
           setSelfId(payload.selfId);
@@ -926,28 +950,126 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
           </div>
 
           {sessionConfig.mode === 'online' && (
-            <button
-              type="button"
-              onClick={handleCopyInviteLink}
-              className="min-h-[44px] px-3 bg-[#eef8ff] hover:bg-[#dff1ff] border-2 border-[#6cb0e8] shadow-[3px_3px_0_rgba(108,176,232,0.28)] font-pixel text-[11px] text-[#1c5182] flex items-center gap-1.5 active:scale-95 transition-transform"
-            >
-              <Copy className="w-3.5 h-3.5" />
-              <span>{copiedLink ? '¡Copiado!' : 'Copiar Link'}</span>
-            </button>
+            <>
+              {!voiceState.enabled ? (
+                <button
+                  type="button"
+                  disabled={voiceState.connecting}
+                  onClick={() => {
+                    retroAudio.playClick(sfxEnabled, volume);
+                    triggerAndroidHaptic(hapticsEnabled, 14);
+                    void clientRef.current?.enableVoiceChat();
+                  }}
+                  aria-label="Activar chat de voz"
+                  title="Activar chat de voz"
+                  className="min-h-[44px] px-3 bg-[#fff7fb] hover:bg-[#ffeaf4] border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(217,108,152,0.28)] font-pixel text-[11px] text-[#b84479] flex items-center gap-1.5 active:scale-95 transition-transform disabled:opacity-60"
+                >
+                  <Mic className="w-3.5 h-3.5" />
+                  <span>{voiceState.connecting ? 'Abriendo...' : 'Voz'}</span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.playClick(sfxEnabled, volume);
+                      triggerAndroidHaptic(hapticsEnabled, 12);
+                      clientRef.current?.setVoiceMuted(!voiceState.muted);
+                    }}
+                    aria-label={voiceState.muted ? 'Activar micrófono' : 'Silenciar micrófono'}
+                    title={voiceState.muted ? 'Activar micrófono' : 'Silenciar micrófono'}
+                    className={`min-h-[44px] px-2.5 border-2 shadow-[3px_3px_0_rgba(217,108,152,0.28)] font-pixel text-[11px] flex items-center gap-1.5 active:scale-95 transition-transform ${
+                      voiceState.muted
+                        ? 'bg-[#ffe8ee] border-[#e05270] text-[#a3223e]'
+                        : voiceState.speakingPeers.includes(selfId)
+                          ? 'bg-[#dcfce7] border-[#16a34a] text-[#15803d]'
+                          : 'bg-[#ecfdf5] border-[#22c55e] text-[#15803d]'
+                    }`}
+                  >
+                    {voiceState.muted ? (
+                      <MicOff className="w-3.5 h-3.5" />
+                    ) : (
+                      <Mic className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {voiceState.muted
+                        ? 'Mute'
+                        : voiceState.connectedPeers > 0
+                          ? `Voz (${voiceState.connectedPeers})`
+                          : 'Voz'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.playClick(sfxEnabled, volume);
+                      clientRef.current?.setVoiceDeafened(!voiceState.deafened);
+                    }}
+                    aria-label={voiceState.deafened ? 'Escuchar amigos' : 'Silenciar amigos'}
+                    title={voiceState.deafened ? 'Escuchar amigos' : 'Silenciar amigos'}
+                    className={`min-h-[44px] px-2 border-2 shadow-[3px_3px_0_rgba(217,108,152,0.25)] flex items-center justify-center active:scale-95 transition-transform ${
+                      voiceState.deafened
+                        ? 'bg-[#fff4e6] border-[#e59838] text-[#8a4d09]'
+                        : 'bg-white border-[#6cb0e8] text-[#1c5182]'
+                    }`}
+                  >
+                    {voiceState.deafened ? (
+                      <VolumeX className="w-3.5 h-3.5" />
+                    ) : (
+                      <Volume2 className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.playBack(sfxEnabled, volume);
+                      clientRef.current?.disableVoiceChat();
+                    }}
+                    aria-label="Salir del chat de voz"
+                    title="Apagar chat de voz"
+                    className="min-h-[44px] px-2 bg-[#ffe8ee] hover:bg-[#ffd5df] border-2 border-[#e05270] shadow-[3px_3px_0_rgba(224,82,112,0.25)] text-[#a3223e] flex items-center justify-center active:scale-95 transition-transform"
+                  >
+                    <PhoneOff className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleCopyInviteLink}
+                className="min-h-[44px] px-3 bg-[#eef8ff] hover:bg-[#dff1ff] border-2 border-[#6cb0e8] shadow-[3px_3px_0_rgba(108,176,232,0.28)] font-pixel text-[11px] text-[#1c5182] flex items-center gap-1.5 active:scale-95 transition-transform"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>{copiedLink ? '¡Copiado!' : 'Copiar Link'}</span>
+              </button>
+            </>
           )}
         </div>
       </div>
 
       {/* Room Status / Error Banner (static, no pulsing dots) */}
-      {(errorMsg || (sessionConfig.mode === 'online' && onlineStatus !== 'connected')) && (
-        <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#fff5fa] border-2 border-[#e68cb0] shadow-sm">
+      {(errorMsg ||
+        voiceState.error ||
+        (sessionConfig.mode === 'online' && onlineStatus !== 'connected')) && (
+        <div className="pointer-events-auto absolute top-16 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#fff5fa] border-2 border-[#e68cb0] shadow-sm flex items-center gap-2">
           <p className="font-body text-xs text-[#b84479] text-center whitespace-nowrap">
             {errorMsg
               ? errorMsg
-              : onlineStatus === 'connecting'
-                ? `Conectando a la sala ${roomCode}...`
-                : 'Reconectando a la sala...'}
+              : voiceState.error
+                ? voiceState.error
+                : onlineStatus === 'connecting'
+                  ? `Conectando a la sala ${roomCode}...`
+                  : 'Reconectando a la sala...'}
           </p>
+          {voiceState.error && !errorMsg && (
+            <button
+              type="button"
+              onClick={() => clientRef.current?.clearVoiceError()}
+              className="font-pixel text-[10px] text-[#b84479] px-1 border border-[#e68cb0]"
+            >
+              OK
+            </button>
+          )}
         </div>
       )}
 
