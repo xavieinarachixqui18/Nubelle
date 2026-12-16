@@ -125,6 +125,7 @@ const GAME_MODE_LABELS: Record<string, string> = {
   kart_race: 'Carrera de Bocas',
   find_rabbit: 'Encuentra al Conejo',
   mini_scream: 'Míniminijuego',
+  tag: 'Las Traes',
 };
 
 export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
@@ -474,15 +475,19 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
       return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
     })();
 
+    const isMobile =
+      typeof navigator !== 'undefined' &&
+      (navigator.maxTouchPoints > 0 || window.innerWidth <= 900);
+
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
+      antialias: !isSoftwareGl && !isMobile,
+      powerPreference: isMobile ? 'default' : 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5)
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.1 : 1.5)
     );
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -511,7 +516,7 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
     keyLight.position.set(3.5, 6.5, 5.2);
     if (!isSoftwareGl) {
       keyLight.castShadow = true;
-      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.mapSize.set(isMobile ? 512 : 1024, isMobile ? 512 : 1024);
       keyLight.shadow.camera.near = 0.5;
       keyLight.shadow.camera.far = 20;
       keyLight.shadow.camera.left = -5;
@@ -673,6 +678,9 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
     const clock = new THREE.Clock();
     let frameId = 0;
     let disposed = false;
+    let mobileSkip = false;
+    let isPageHidden =
+      typeof document !== 'undefined' ? document.visibilityState === 'hidden' : false;
 
     const afterDraw = (cb: () => void) => {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -692,8 +700,15 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
     };
 
     const tick = () => {
-      if (disposed) return;
-      const dt = Math.min(clock.getDelta(), 0.05);
+      if (disposed || isPageHidden) return;
+      if (isMobile && !isSoftwareGl) {
+        mobileSkip = !mobileSkip;
+        if (mobileSkip) {
+          frameId = window.requestAnimationFrame(tick);
+          return;
+        }
+      }
+      const dt = Math.min(clock.getDelta(), 0.068);
       const elapsed = clock.elapsedTime;
 
       syncParticipants();
@@ -785,10 +800,26 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
       }
     };
 
-    tick();
+    const handleVisibilityChange = () => {
+      if (disposed) return;
+      isPageHidden = document.visibilityState === 'hidden';
+      if (isPageHidden) {
+        window.cancelAnimationFrame(frameId);
+        window.clearTimeout(frameId);
+      } else {
+        clock.getDelta();
+        tick();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    if (!isPageHidden) {
+      tick();
+    }
 
     return () => {
       disposed = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
       window.removeEventListener('resize', handleResize);

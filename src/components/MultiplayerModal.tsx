@@ -379,6 +379,11 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                     title: '👻 Míniminijuego (Scream Gigante)',
                     desc: 'Enanismo contra un Scream 2x cuyos pies crecen cada 10s. ¡Esquívalo o te aplasta con jugo de tomate (3 veces = pierdes)!',
                   },
+                  {
+                    id: 'tag' as MultiplayerGameId,
+                    title: '🌈 Las Traes (60s)',
+                    desc: 'Estira la mano para tocar al rival y volverlo arcoíris. El perseguido acelera 2s cada 15s y el que las trae lanza tomates que frenan 1s.',
+                  },
                 ].map((g) => (
                   <button
                     key={g.id}

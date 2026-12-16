@@ -369,6 +369,7 @@ function animateCharacterRig(
     isClimbing?: boolean;
     seesawAngle?: number | null;
     punchTimer: number;
+    reachTimer?: number;
   },
   t: number,
   delta: number
@@ -651,6 +652,31 @@ function animateCharacterRig(
     rig.rightArmGroup.rotation.x = -1.78 * punchSwing;
     rig.floatingHandGroup.position.z = 0.34 + punchSwing * 0.56;
     rig.bodyGroup.rotation.y = -0.36 * punchSwing;
+  } else if (state.reachTimer && state.reachTimer > 0) {
+    rig.rightArmGroup.rotation.x = THREE.MathUtils.damp(
+      rig.rightArmGroup.rotation.x,
+      -1.36,
+      16,
+      delta
+    );
+    rig.floatingHandGroup.position.z = THREE.MathUtils.damp(
+      rig.floatingHandGroup.position.z,
+      0.66,
+      16,
+      delta
+    );
+    rig.bodyGroup.rotation.x = THREE.MathUtils.damp(
+      rig.bodyGroup.rotation.x,
+      0.16,
+      12,
+      delta
+    );
+    rig.bodyGroup.rotation.y = THREE.MathUtils.damp(
+      rig.bodyGroup.rotation.y,
+      -0.14,
+      12,
+      delta
+    );
   } else {
     rig.floatingHandGroup.position.z = THREE.MathUtils.damp(
       rig.floatingHandGroup.position.z,
@@ -1298,6 +1324,105 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     isLocal: boolean;
   } | null>(null);
 
+  // 6. Las Traes (Estira la mano -> Tocar -> Arcoíris + Acelerar 2s/15s + Tomate Frena 1s)
+  const [tagHud, setTagHud] = useState<{
+    active: boolean;
+    timeLeft: number;
+    p1IsIt: boolean;
+    itName: string;
+    p1DashCd: number;
+    p1DashActive: boolean;
+    p1TomatoCd: number;
+    p2DashCd: number;
+    p2DashActive: boolean;
+    p2TomatoCd: number;
+    p1Slowed: boolean;
+    p2Slowed: boolean;
+    opponentName: string;
+  }>({
+    active: false,
+    timeLeft: 60,
+    p1IsIt: true,
+    itName: '',
+    p1DashCd: 0,
+    p1DashActive: false,
+    p1TomatoCd: 0,
+    p2DashCd: 0,
+    p2DashActive: false,
+    p2TomatoCd: 0,
+    p1Slowed: false,
+    p2Slowed: false,
+    opponentName: '',
+  });
+  const [incomingTagInvite, setIncomingTagInvite] = useState<{
+    fromId: string;
+    fromName: string;
+  } | null>(null);
+  const [tagWinner, setTagWinner] = useState<{
+    winnerName: string;
+    iWon: boolean;
+    opponentId: string;
+    opponentName: string;
+    isLocal: boolean;
+  } | null>(null);
+  const tagRef = useRef<{
+    active: boolean;
+    timeLeft: number;
+    p1IsIt: boolean;
+    itPlayerId: string;
+    itName: string;
+    opponentId: string;
+    opponentName: string;
+    isLocal: boolean;
+    autoInvitedOnline: boolean;
+    swapGraceTimer: number;
+    p1ReachTimer: number;
+    p2ReachTimer: number;
+    p1DashTimer: number;
+    p1DashCd: number;
+    p2DashTimer: number;
+    p2DashCd: number;
+    p1TomatoCd: number;
+    p2TomatoCd: number;
+    p1SlowTimer: number;
+    p2SlowTimer: number;
+    p1RainbowTimer: number;
+    p2RainbowTimer: number;
+    remoteRainbowTimers: Record<string, number>;
+  }>({
+    active: false,
+    timeLeft: 60,
+    p1IsIt: true,
+    itPlayerId: '',
+    itName: '',
+    opponentId: '',
+    opponentName: '',
+    isLocal: false,
+    autoInvitedOnline: false,
+    swapGraceTimer: 0,
+    p1ReachTimer: 0,
+    p2ReachTimer: 0,
+    p1DashTimer: 0,
+    p1DashCd: 0,
+    p2DashTimer: 0,
+    p2DashCd: 0,
+    p1TomatoCd: 0,
+    p2TomatoCd: 0,
+    p1SlowTimer: 0,
+    p2SlowTimer: 0,
+    p1RainbowTimer: 0,
+    p2RainbowTimer: 0,
+    remoteRainbowTimers: {},
+  });
+  const tagStartQueueRef = useRef<{
+    opponentName: string;
+    opponentId?: string;
+    isLocal: boolean;
+    challengerIsIt?: boolean;
+  } | null>(null);
+  const tagDashQueueRef = useRef<Array<{ isP1: boolean }>>([]);
+  const tagTomatoQueueRef = useRef<Array<{ isP1: boolean }>>([]);
+
   const mapOpenRef = useRef(false);
   mapOpenRef.current = mapOpen;
 
@@ -1553,9 +1678,60 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         opponentName: sessionConfig.p2Name,
         isLocal: true,
       };
+    } else if (isLocalSplit && sessionConfig.gameMode === 'tag') {
+      tagStartQueueRef.current = {
+        opponentName: sessionConfig.p2Name,
+        isLocal: true,
+        challengerIsIt: true,
+      };
     }
 
+    tagRef.current = {
+      active: false,
+      timeLeft: 60,
+      p1IsIt: true,
+      itPlayerId: '',
+      itName: '',
+      opponentId: '',
+      opponentName: '',
+      isLocal: isLocalSplit,
+      autoInvitedOnline: false,
+      swapGraceTimer: 0,
+      p1ReachTimer: 0,
+      p2ReachTimer: 0,
+      p1DashTimer: 0,
+      p1DashCd: 0,
+      p2DashTimer: 0,
+      p2DashCd: 0,
+      p1TomatoCd: 0,
+      p2TomatoCd: 0,
+      p1SlowTimer: 0,
+      p2SlowTimer: 0,
+      p1RainbowTimer: 0,
+      p2RainbowTimer: 0,
+      remoteRainbowTimers: {},
+    };
+    setTagHud({
+      active: false,
+      timeLeft: 60,
+      p1IsIt: true,
+      itName: '',
+      p1DashCd: 0,
+      p1DashActive: false,
+      p1TomatoCd: 0,
+      p2DashCd: 0,
+      p2DashActive: false,
+      p2TomatoCd: 0,
+      p1Slowed: false,
+      p2Slowed: false,
+      opponentName: '',
+    });
+    setTagWinner(null);
+
     const isSoftwareGl = detectSoftwareWebGL();
+    const isMobile =
+      typeof navigator !== 'undefined' &&
+      (navigator.maxTouchPoints > 0 || window.innerWidth <= 900);
     const scene = new THREE.Scene();
     const daySkyColor = new THREE.Color(0xdff2ff);
     const forestSkyColor = new THREE.Color(0x090d1a);
@@ -1570,21 +1746,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       48,
       isLocalSplit ? w / 2 / h : w / h,
       0.15,
-      420
+      280
     );
     const camera2 = isLocalSplit
-      ? new THREE.PerspectiveCamera(48, w / 2 / h, 0.15, 420)
+      ? new THREE.PerspectiveCamera(48, w / 2 / h, 0.15, 280)
       : null;
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
+      antialias: !isSoftwareGl && !isMobile,
+      powerPreference: isMobile ? 'default' : 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.35)
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.1 : 1.35)
     );
     renderer.setSize(w, h);
     renderer.shadowMap.enabled = !isSoftwareGl;
@@ -1608,7 +1784,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const sun = new THREE.DirectionalLight(0xfff6e3, 1.35);
     sun.position.set(42, 76, 36);
     sun.castShadow = !isSoftwareGl;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(isMobile ? 512 : 1024, isMobile ? 512 : 1024);
     const d = 120;
     sun.shadow.camera.left = -d;
     sun.shadow.camera.right = d;
@@ -1620,7 +1796,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     sun.shadow.normalBias = 0.02;
     scene.add(sun);
 
-    const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    const maxAniso = Math.min(isMobile ? 2 : 4, renderer.capabilities.getMaxAnisotropy());
     const world: SchoolWorld = buildSchoolWorld(maxAniso);
     scene.add(world.group);
 
@@ -1975,6 +2151,77 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       slot.isRaceThrow = isRaceThrow;
       slot.trailAccum = 0;
       slot.hueIndex = 0;
+      slot.group.position.set(x, y, z);
+      slot.group.rotation.set(0, 0, 0);
+      slot.group.visible = true;
+    };
+
+    // Pre-allocated pool of 3D Red Tomatoes (exclusive to Las Traes chaser)
+    const tomatoBodyGeo = new THREE.SphereGeometry(0.28, 12, 10);
+    const tomatoBodyMat = new THREE.MeshStandardMaterial({
+      color: 0xeb1b2d,
+      roughness: 0.25,
+      metalness: 0.04,
+    });
+    interface TomatoProjectileRuntime {
+      group: THREE.Group;
+      active: boolean;
+      x: number;
+      y: number;
+      z: number;
+      vx: number;
+      vy: number;
+      vz: number;
+      life: number;
+      ownerIsP1: boolean;
+      isRemote: boolean;
+    }
+    const tomatoProjPool: TomatoProjectileRuntime[] = [];
+    for (let i = 0; i < 4; i++) {
+      const grp = new THREE.Group();
+      const tBody = new THREE.Mesh(tomatoBodyGeo, tomatoBodyMat);
+      tBody.scale.set(1.12, 0.88, 1.12);
+      const tCalyx = new THREE.Mesh(appleLeafGeo, appleLeafMat);
+      tCalyx.position.set(0, 0.24, 0);
+      tCalyx.scale.set(1.4, 1.1, 1.4);
+      grp.add(tBody, tCalyx);
+      grp.visible = false;
+      scene.add(grp);
+      tomatoProjPool.push({
+        group: grp,
+        active: false,
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        life: 0,
+        ownerIsP1: true,
+        isRemote: false,
+      });
+    }
+    const spawnTomatoProjectile = (
+      x: number,
+      y: number,
+      z: number,
+      vx: number,
+      vy: number,
+      vz: number,
+      ownerIsP1: boolean,
+      isRemote: boolean
+    ) => {
+      const slot = tomatoProjPool.find((p) => !p.active) ?? tomatoProjPool[0];
+      slot.active = true;
+      slot.x = x;
+      slot.y = y;
+      slot.z = z;
+      slot.vx = vx;
+      slot.vy = vy;
+      slot.vz = vz;
+      slot.life = 2.6;
+      slot.ownerIsP1 = ownerIsP1;
+      slot.isRemote = isRemote;
       slot.group.position.set(x, y, z);
       slot.group.rotation.set(0, 0, 0);
       slot.group.visible = true;
@@ -2383,6 +2630,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 miniScreamRef.current.autoInvitedOnline = true;
                 onlineClient?.sendMiniInvite(firstOpp.id);
                 showToast(`👻 Invitación de Míniminijuego enviada a ${firstOpp.name}`);
+              } else if (
+                sessionConfig.gameMode === 'tag' &&
+                !tagRef.current.active &&
+                !tagRef.current.autoInvitedOnline
+              ) {
+                tagRef.current.autoInvitedOnline = true;
+                onlineClient?.sendTagInvite(firstOpp.id);
+                showToast(`🌈 Invitación de Las Traes enviada a ${firstOpp.name}`);
               }
             }
           },
@@ -2437,6 +2692,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               miniScreamRef.current.autoInvitedOnline = true;
               onlineClient?.sendMiniInvite(rp.id);
               showToast(`👻 Invitación de Míniminijuego enviada a ${rp.name}`);
+            } else if (
+              sessionConfig.gameMode === 'tag' &&
+              !tagRef.current.active &&
+              !tagRef.current.autoInvitedOnline
+            ) {
+              tagRef.current.autoInvitedOnline = true;
+              onlineClient?.sendTagInvite(rp.id);
+              showToast(`🌈 Invitación de Las Traes enviada a ${rp.name}`);
             }
           },
           onPlayerState: (rp) => {
@@ -3376,6 +3639,172 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             setMiniScreamHud((prev) => ({ ...prev, active: false }));
             showToast(`Míniminijuego terminado por ${payload.byName}`);
           },
+          onTagInvite: (payload) => {
+            setIncomingTagInvite({ fromId: payload.fromId, fromName: payload.fromName });
+            retroAudio.playDuelStart(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
+          },
+          onTagDeclined: (payload) => {
+            showToast(`${payload.fromName} rechazó Las Traes`);
+          },
+          onTagStart: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const isChallenger = payload.challengerId === selfId;
+            const oppId = isChallenger ? payload.opponentId : payload.challengerId;
+            const oppName = isChallenger ? payload.opponentName : payload.challengerName;
+            setTagWinner(null);
+            setTalkModalTarget(null);
+            setIncomingTagInvite(null);
+            tagStartQueueRef.current = {
+              opponentName: oppName,
+              opponentId: oppId,
+              isLocal: false,
+              challengerIsIt: payload.itPlayerId === selfId,
+            };
+          },
+          onTagSwap: (payload) => {
+            const tr = tagRef.current;
+            if (!tr.active) return;
+            const selfId = onlineClient?.selfId || '';
+            tr.itPlayerId = payload.itPlayerId;
+            tr.itName = payload.itName;
+            tr.p1IsIt = payload.itPlayerId === selfId;
+            tr.swapGraceTimer = 1.65;
+            if (tr.p1IsIt) {
+              tr.p1RainbowTimer = 5.0;
+              for (let r = 0; r < 10; r++) {
+                spawnRainbowTrail(
+                  player.x + (Math.random() - 0.5) * 0.9,
+                  player.y + 0.7 + Math.random() * 0.9,
+                  player.z + (Math.random() - 0.5) * 0.9,
+                  r,
+                  (Math.random() - 0.5) * 3.5,
+                  2.4,
+                  (Math.random() - 0.5) * 3.5,
+                  0.65
+                );
+              }
+            } else {
+              tr.remoteRainbowTimers[payload.itPlayerId] = 5.0;
+              const opp = remotePlayers.get(payload.itPlayerId);
+              if (opp) {
+                for (let r = 0; r < 10; r++) {
+                  spawnRainbowTrail(
+                    opp.renderX + (Math.random() - 0.5) * 0.9,
+                    opp.renderY + 0.7 + Math.random() * 0.9,
+                    opp.renderZ + (Math.random() - 0.5) * 0.9,
+                    r,
+                    (Math.random() - 0.5) * 3.5,
+                    2.4,
+                    (Math.random() - 0.5) * 3.5,
+                    0.65
+                  );
+                }
+              }
+            }
+            retroAudio.playTagTouch(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 30);
+            showToast(
+              tr.p1IsIt
+                ? `🌈 ¡${payload.taggerName} te tocó! ¡Ahora TÚ las traes!`
+                : `🌈 ¡Tocaron a ${payload.itName}! ¡Corre!`
+            );
+          },
+          onTagDash: (payload) => {
+            const rp = remotePlayers.get(payload.fromId);
+            if (!rp) return;
+            for (let k = 0; k < 6; k++) {
+              spawnRainbowTrail(
+                rp.renderX + (Math.random() - 0.5) * 0.7,
+                rp.renderY + 0.4 + Math.random() * 0.7,
+                rp.renderZ + (Math.random() - 0.5) * 0.7,
+                k,
+                0,
+                1.6,
+                0,
+                0.45
+              );
+            }
+            retroAudio.playSpeedBoost(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+          },
+          onTagTomato: (payload) => {
+            spawnTomatoProjectile(
+              payload.x,
+              payload.y,
+              payload.z,
+              payload.vx,
+              payload.vy,
+              payload.vz,
+              false,
+              true
+            );
+            retroAudio.playRainbowThrow(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+          },
+          onTagTomatoHit: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            if (payload.victimId === selfId && tagRef.current.active) {
+              tagRef.current.p1SlowTimer = 1.0;
+              spawnTomatoSplatter(player.x, player.z);
+              retroAudio.playTomatoSplat(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 36);
+              setTomatoSplashFlash(true);
+              window.setTimeout(() => setTomatoSplashFlash(false), 680);
+              showToast(`🍅 ¡${payload.fromName} te frenó 1s con un tomate!`);
+            }
+          },
+          onTagWin: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const iWon = payload.winnerId === selfId;
+            const oppId = tagRef.current.opponentId;
+            const oppName = tagRef.current.opponentName;
+            tagRef.current.active = false;
+            nubelle.setRainbowHue?.(0, 0);
+            remotePlayers.forEach((rp) => rp.rig.setRainbowHue?.(0, 0));
+            setTagHud((prev) => ({ ...prev, active: false }));
+            setTagWinner({
+              winnerName: payload.winnerName,
+              iWon,
+              opponentId: oppId,
+              opponentName: oppName,
+              isLocal: false,
+            });
+            if (iWon) {
+              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              retroAudio.playSuccess(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast('🏆 ¡Ganaste Las Traes! +25 monedas');
+            } else {
+              retroAudio.playFail(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast(`🖐️ ¡Se acabó el tiempo! Ganó ${payload.winnerName}`);
+            }
+          },
+          onTagEnded: (payload) => {
+            tagRef.current.active = false;
+            nubelle.setRainbowHue?.(0, 0);
+            remotePlayers.forEach((rp) => rp.rig.setRainbowHue?.(0, 0));
+            setTagHud((prev) => ({ ...prev, active: false }));
+            showToast(`Las Traes terminado por ${payload.byName}`);
+          },
           onPlayerHit: (payload) => {
             const { sfxEnabled: sfx, hapticsEnabled: hap, volume: vol } =
               settingsRef.current;
@@ -3944,8 +4373,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           jumpQueuedRef.current = true;
         }
       }
-      if (e.code === 'ShiftLeft' && kartRaceRef.current.active) {
-        raceTurboQueueRef.current.push({ isP1: true });
+      if (e.code === 'ShiftLeft') {
+        if (kartRaceRef.current.active) {
+          raceTurboQueueRef.current.push({ isP1: true });
+        } else if (tagRef.current.active) {
+          if (tagRef.current.p1IsIt) {
+            tagTomatoQueueRef.current.push({ isP1: true });
+          } else {
+            tagDashQueueRef.current.push({ isP1: true });
+          }
+        }
       }
       if (e.code === 'KeyE') {
         if (findRabbitRef.current.active) {
@@ -3965,12 +4402,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           raceAppleQueueRef.current.push({ isP1: true });
         } else if (manzanotasRef.current.active) {
           slashQueueRef.current.push({ isP1: true });
+        } else if (tagRef.current.active && tagRef.current.p1IsIt) {
+          tagTomatoQueueRef.current.push({ isP1: true });
         } else {
           punchQueuedRef.current = true;
         }
       }
-      if (e.code === 'KeyQ' && manzanotasRef.current.active) {
-        dodgeQueueRef.current.push({ isP1: true });
+      if (e.code === 'KeyQ') {
+        if (manzanotasRef.current.active) {
+          dodgeQueueRef.current.push({ isP1: true });
+        } else if (tagRef.current.active) {
+          if (tagRef.current.p1IsIt) {
+            tagTomatoQueueRef.current.push({ isP1: true });
+          } else {
+            tagDashQueueRef.current.push({ isP1: true });
+          }
+        }
       }
       if (e.code === 'KeyR') {
         if (kartRaceRef.current.active) {
@@ -3992,12 +4439,26 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             raceAppleQueueRef.current.push({ isP1: false });
           } else if (manzanotasRef.current.active) {
             slashQueueRef.current.push({ isP1: false });
+          } else if (tagRef.current.active) {
+            if (!tagRef.current.p1IsIt) {
+              tagTomatoQueueRef.current.push({ isP1: false });
+            } else {
+              tagDashQueueRef.current.push({ isP1: false });
+            }
           } else {
             punch2QueuedRef.current = true;
           }
         }
-        if (e.code === 'KeyO' && manzanotasRef.current.active) {
-          dodgeQueueRef.current.push({ isP1: false });
+        if (e.code === 'KeyO') {
+          if (manzanotasRef.current.active) {
+            dodgeQueueRef.current.push({ isP1: false });
+          } else if (tagRef.current.active) {
+            if (!tagRef.current.p1IsIt) {
+              tagTomatoQueueRef.current.push({ isP1: false });
+            } else {
+              tagDashQueueRef.current.push({ isP1: false });
+            }
+          }
         }
         if (e.code === 'KeyU') {
           if (kartRaceRef.current.active) {
@@ -4562,6 +5023,19 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         } else if (isP1 && economyRef.current.equipped.speedBoost) {
           baseSpeed = 14.5;
         }
+        if (tagRef.current.active) {
+          const tr = tagRef.current;
+          const isThisIt = tr.isLocal ? (isP1 ? tr.p1IsIt : !tr.p1IsIt) : isP1 && tr.p1IsIt;
+          const slowT = isP1 ? tr.p1SlowTimer : tr.p2SlowTimer;
+          const dashT = isP1 ? tr.p1DashTimer : tr.p2DashTimer;
+          if (slowT > 0) {
+            baseSpeed *= 0.15;
+          } else if (!isThisIt && dashT > 0) {
+            baseSpeed *= 1.85;
+          } else if (isThisIt) {
+            baseSpeed *= 1.06;
+          }
+        }
         const speed = baseSpeed * Math.min(1, mag);
         const stepX = worldMoveX * speed * delta;
         const stepZ = worldMoveZ * speed * delta;
@@ -4800,6 +5274,23 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
+      const trNow = tagRef.current;
+      const reachTimer =
+        trNow.active && (isP1 ? trNow.p1ReachTimer : trNow.p2ReachTimer) > 0
+          ? isP1
+            ? trNow.p1ReachTimer
+            : trNow.p2ReachTimer
+          : 0;
+      if (trNow.active) {
+        const isThisIt = trNow.isLocal ? (isP1 ? trNow.p1IsIt : !trNow.p1IsIt) : isP1 && trNow.p1IsIt;
+        const rbT = isP1 ? trNow.p1RainbowTimer : trNow.p2RainbowTimer;
+        const hueIntensity =
+          rbT > 0 ? Math.min(1, rbT / 0.8) : isThisIt ? 0.78 : 0;
+        actorRig.setRainbowHue?.(hueIntensity, t * 1.15);
+      } else {
+        actorRig.setRainbowHue?.(0, 0);
+      }
+
       animateCharacterRig(
         actorRig,
         {
@@ -4812,6 +5303,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           isClimbing: isClimbingPose,
           seesawAngle: seesawAng,
           punchTimer: actor.punchTimer,
+          reachTimer,
         },
         t,
         delta
@@ -4822,6 +5314,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const clock = new THREE.Clock();
     let frameId = 0;
     let disposed = false;
+    let isPageHidden = typeof document !== 'undefined' && document.hidden;
+    let mobileSkipFrame = false;
+    const onVisibilityChange = () => {
+      isPageHidden = document.hidden;
+      if (!isPageHidden) {
+        clock.getDelta();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
     let uiSyncAccum = 0;
     let netSyncAccum = 0;
     let shadowFrameIdx = 0;
@@ -5032,7 +5533,19 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
     const tick = () => {
       if (disposed) return;
-      const delta = Math.min(clock.getDelta(), 0.05);
+      if (isPageHidden) {
+        if (!isSoftwareGl) frameId = requestAnimationFrame(tick);
+        else frameId = window.setTimeout(tick, 180);
+        return;
+      }
+      if (isMobile && !isSoftwareGl) {
+        mobileSkipFrame = !mobileSkipFrame;
+        if (mobileSkipFrame) {
+          frameId = requestAnimationFrame(tick);
+          return;
+        }
+      }
+      const delta = Math.min(clock.getDelta(), 0.068);
       const t = clock.getElapsedTime();
 
       // Stand up cleanly when classroom minigame passes
@@ -5843,6 +6356,349 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           settingsRef.current.volume
         );
         showToast(`👻 ¡Míniminijuego vs ${info.opponentName}! ¡Esquiva al Scream gigante!`);
+      }
+
+      // Start Las Traes Minigame
+      if (tagStartQueueRef.current) {
+        const info = tagStartQueueRef.current;
+        tagStartQueueRef.current = null;
+        manzanotasRef.current.active = false;
+        duelRef.current.active = false;
+        jumpRopeRef.current.active = false;
+        kartRaceRef.current.active = false;
+        findRabbitRef.current.active = false;
+        floorLavaRef.current.active = false;
+        miniScreamRef.current.active = false;
+        world.setSoccerArenaMode('grass');
+        clearTomatoPuddles();
+
+        player.sittingOn = null;
+        player.preSitPos = null;
+        player.slideAnim = null;
+        nubelle.bodyGroup.rotation.set(0, 0, 0);
+        player.x = -18;
+        player.z = 3;
+        player.y = 0;
+        player.vy = 0;
+        player.yaw = Math.PI / 2;
+        if (isLocalSplit && p2Rig) {
+          player2.sittingOn = null;
+          player2.preSitPos = null;
+          player2.slideAnim = null;
+          p2Rig.bodyGroup.rotation.set(0, 0, 0);
+          player2.x = -8;
+          player2.z = 3;
+          player2.y = 0;
+          player2.vy = 0;
+          player2.yaw = -Math.PI / 2;
+        }
+        const p1StartsIt = info.challengerIsIt ?? true;
+        const selfId = onlineClient?.selfId || 'local-p1';
+        const oppId = info.opponentId || 'local-p2';
+        const itId = info.isLocal
+          ? p1StartsIt
+            ? 'local-p1'
+            : 'local-p2'
+          : p1StartsIt
+            ? selfId
+            : oppId;
+        const itName = p1StartsIt ? sessionConfig.p1Name : info.opponentName;
+        const initRemoteRb: Record<string, number> = {};
+        if (!info.isLocal && !p1StartsIt && oppId) {
+          initRemoteRb[oppId] = 4.0;
+        }
+        tagRef.current = {
+          active: true,
+          timeLeft: 60,
+          p1IsIt: p1StartsIt,
+          itPlayerId: itId,
+          itName,
+          opponentId: oppId,
+          opponentName: info.opponentName,
+          isLocal: info.isLocal,
+          autoInvitedOnline: !info.isLocal,
+          swapGraceTimer: 1.0,
+          p1ReachTimer: 0,
+          p2ReachTimer: 0,
+          p1DashTimer: 0,
+          p1DashCd: 0,
+          p2DashTimer: 0,
+          p2DashCd: 0,
+          p1TomatoCd: 0,
+          p2TomatoCd: 0,
+          p1SlowTimer: 0,
+          p2SlowTimer: 0,
+          p1RainbowTimer: p1StartsIt ? 4.0 : 0,
+          p2RainbowTimer: info.isLocal && !p1StartsIt ? 4.0 : 0,
+          remoteRainbowTimers: initRemoteRb,
+        };
+        tagDashQueueRef.current = [];
+        tagTomatoQueueRef.current = [];
+        setTagWinner(null);
+        setTalkModalTarget(null);
+        setTagHud({
+          active: true,
+          timeLeft: 60,
+          p1IsIt: p1StartsIt,
+          itName,
+          p1DashCd: 0,
+          p1DashActive: false,
+          p1TomatoCd: 0,
+          p2DashCd: 0,
+          p2DashActive: false,
+          p2TomatoCd: 0,
+          p1Slowed: false,
+          p2Slowed: false,
+          opponentName: info.opponentName,
+        });
+        retroAudio.playDuelStart(
+          settingsRef.current.sfxEnabled,
+          settingsRef.current.volume
+        );
+        showToast(
+          p1StartsIt
+            ? '🖐️ ¡Las Traes (60s)! ¡Toca a tu rival o lánzale un tomate!'
+            : '🏃 ¡Las Traes (60s)! ¡Huye y usa ⚡ Acelerar para escapar!'
+        );
+      }
+
+      // Tick Las Traes Minigame
+      if (tagRef.current.active) {
+        const tr = tagRef.current;
+        tr.timeLeft = Math.max(0, tr.timeLeft - delta);
+        if (tr.swapGraceTimer > 0) tr.swapGraceTimer = Math.max(0, tr.swapGraceTimer - delta);
+        if (tr.p1ReachTimer > 0) tr.p1ReachTimer = Math.max(0, tr.p1ReachTimer - delta);
+        if (tr.p2ReachTimer > 0) tr.p2ReachTimer = Math.max(0, tr.p2ReachTimer - delta);
+        if (tr.p1DashTimer > 0) tr.p1DashTimer = Math.max(0, tr.p1DashTimer - delta);
+        if (tr.p1DashCd > 0) tr.p1DashCd = Math.max(0, tr.p1DashCd - delta);
+        if (tr.p2DashTimer > 0) tr.p2DashTimer = Math.max(0, tr.p2DashTimer - delta);
+        if (tr.p2DashCd > 0) tr.p2DashCd = Math.max(0, tr.p2DashCd - delta);
+        if (tr.p1TomatoCd > 0) tr.p1TomatoCd = Math.max(0, tr.p1TomatoCd - delta);
+        if (tr.p2TomatoCd > 0) tr.p2TomatoCd = Math.max(0, tr.p2TomatoCd - delta);
+        if (tr.p1SlowTimer > 0) tr.p1SlowTimer = Math.max(0, tr.p1SlowTimer - delta);
+        if (tr.p2SlowTimer > 0) tr.p2SlowTimer = Math.max(0, tr.p2SlowTimer - delta);
+        if (tr.p1RainbowTimer > 0) tr.p1RainbowTimer = Math.max(0, tr.p1RainbowTimer - delta);
+        if (tr.p2RainbowTimer > 0) tr.p2RainbowTimer = Math.max(0, tr.p2RainbowTimer - delta);
+        for (const rid of Object.keys(tr.remoteRainbowTimers)) {
+          if (tr.remoteRainbowTimers[rid] > 0) {
+            tr.remoteRainbowTimers[rid] = Math.max(0, tr.remoteRainbowTimers[rid] - delta);
+          }
+        }
+
+        // Dash rainbow sparks
+        if (tr.p1DashTimer > 0 && Math.random() < 0.45) {
+          spawnRainbowTrail(
+            player.x + (Math.random() - 0.5) * 0.5,
+            player.y + 0.5 + Math.random() * 0.5,
+            player.z + (Math.random() - 0.5) * 0.5,
+            Math.floor(Math.random() * 6),
+            0,
+            1.1,
+            0,
+            0.35
+          );
+        }
+        if (isLocalSplit && tr.p2DashTimer > 0 && Math.random() < 0.45) {
+          spawnRainbowTrail(
+            player2.x + (Math.random() - 0.5) * 0.5,
+            player2.y + 0.5 + Math.random() * 0.5,
+            player2.z + (Math.random() - 0.5) * 0.5,
+            Math.floor(Math.random() * 6),
+            0,
+            1.1,
+            0,
+            0.35
+          );
+        }
+
+        // Runner Speed Boost Power-Up (2s every 15s)
+        while (tagDashQueueRef.current.length > 0) {
+          const req = tagDashQueueRef.current.shift()!;
+          const isRequesterIt = tr.isLocal ? (req.isP1 ? tr.p1IsIt : !tr.p1IsIt) : tr.p1IsIt;
+          if (isRequesterIt) continue;
+          if (req.isP1) {
+            if (tr.p1DashCd > 0) continue;
+            tr.p1DashTimer = 2.0;
+            tr.p1DashCd = 15.0;
+            for (let s = 0; s < 6; s++) {
+              spawnRainbowTrail(
+                player.x + (Math.random() - 0.5) * 0.7,
+                player.y + 0.4 + Math.random() * 0.6,
+                player.z + (Math.random() - 0.5) * 0.7,
+                s,
+                0,
+                1.6,
+                0,
+                0.45
+              );
+            }
+            retroAudio.playSpeedBoost(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 18);
+            if (!tr.isLocal) onlineClient?.sendTagDash();
+            showToast('⚡ ¡Turbo 2s activado!');
+          } else if (isLocalSplit) {
+            if (tr.p2DashCd > 0) continue;
+            tr.p2DashTimer = 2.0;
+            tr.p2DashCd = 15.0;
+            for (let s = 0; s < 6; s++) {
+              spawnRainbowTrail(
+                player2.x + (Math.random() - 0.5) * 0.7,
+                player2.y + 0.4 + Math.random() * 0.6,
+                player2.z + (Math.random() - 0.5) * 0.7,
+                s,
+                0,
+                1.6,
+                0,
+                0.45
+              );
+            }
+            retroAudio.playSpeedBoost(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+          }
+        }
+
+        // Chaser Tomato Throw Power-Up (frena 1s al perseguido)
+        while (tagTomatoQueueRef.current.length > 0) {
+          const req = tagTomatoQueueRef.current.shift()!;
+          const isRequesterIt = tr.isLocal ? (req.isP1 ? tr.p1IsIt : !tr.p1IsIt) : tr.p1IsIt;
+          if (!isRequesterIt) continue;
+          const thrower = req.isP1 || !isLocalSplit ? player : player2;
+          const cd = req.isP1 ? tr.p1TomatoCd : tr.p2TomatoCd;
+          if (cd > 0) continue;
+          if (req.isP1) tr.p1TomatoCd = 4.0;
+          else tr.p2TomatoCd = 4.0;
+
+          let dirX = Math.sin(thrower.yaw);
+          let dirZ = Math.cos(thrower.yaw);
+          // Soft aim assist (~22 deg cone) toward runner
+          let targetPos: { x: number; z: number } | null = null;
+          if (tr.isLocal && isLocalSplit) {
+            const runner = req.isP1 ? player2 : player;
+            targetPos = { x: runner.x, z: runner.z };
+          } else if (!tr.isLocal) {
+            const opp = remotePlayers.get(tr.opponentId);
+            if (opp) targetPos = { x: opp.renderX, z: opp.renderZ };
+          }
+          if (targetPos) {
+            const dx = targetPos.x - thrower.x;
+            const dz = targetPos.z - thrower.z;
+            const d = Math.hypot(dx, dz);
+            if (d > 0.6 && d < 18) {
+              const nx = dx / d;
+              const nz = dz / d;
+              if (nx * dirX + nz * dirZ > 0.85) {
+                dirX = nx;
+                dirZ = nz;
+              }
+            }
+          }
+          const px = thrower.x + dirX * 0.75;
+          const py = thrower.y + 1.25;
+          const pz = thrower.z + dirZ * 0.75;
+          const vx = dirX * 22.0;
+          const vy = 4.0;
+          const vz = dirZ * 22.0;
+          spawnTomatoProjectile(px, py, pz, vx, vy, vz, req.isP1, false);
+          retroAudio.playRainbowThrow(
+            settingsRef.current.sfxEnabled,
+            settingsRef.current.volume
+          );
+          triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 16);
+          if (!tr.isLocal && req.isP1) {
+            onlineClient?.sendTagTomato(px, py, pz, vx, vy, vz);
+          }
+        }
+
+        // Reach arm forward & Touch-to-Swap Rainbow Coloring
+        if (tr.isLocal && isLocalSplit && p2Rig) {
+          const chaser = tr.p1IsIt ? player : player2;
+          const runner = tr.p1IsIt ? player2 : player;
+          const d = Math.hypot(runner.x - chaser.x, runner.z - chaser.z);
+          const dy = Math.abs(runner.y - chaser.y);
+          if (tr.swapGraceTimer <= 0) {
+            if (d <= 2.35 && dy <= 1.9) {
+              if (tr.p1IsIt) tr.p1ReachTimer = 0.25;
+              else tr.p2ReachTimer = 0.25;
+            }
+            if (d <= 1.45 && dy <= 1.65) {
+              tr.p1IsIt = !tr.p1IsIt;
+              tr.swapGraceTimer = 1.65;
+              tr.itPlayerId = tr.p1IsIt ? 'local-p1' : 'local-p2';
+              tr.itName = tr.p1IsIt ? sessionConfig.p1Name : sessionConfig.p2Name;
+              if (tr.p1IsIt) tr.p1RainbowTimer = 5.0;
+              else tr.p2RainbowTimer = 5.0;
+              for (let r = 0; r < 10; r++) {
+                spawnRainbowTrail(
+                  runner.x + (Math.random() - 0.5) * 0.9,
+                  runner.y + 0.7 + Math.random() * 0.9,
+                  runner.z + (Math.random() - 0.5) * 0.9,
+                  r,
+                  (Math.random() - 0.5) * 3.5,
+                  2.4,
+                  (Math.random() - 0.5) * 3.5,
+                  0.65
+                );
+              }
+              retroAudio.playTagTouch(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 30);
+              showToast(`🌈 ¡Tocaron a ${tr.itName}! ¡Ahora las trae en arcoíris!`);
+            }
+          }
+
+          if (tr.timeLeft <= 0) {
+            const p1Won = !tr.p1IsIt;
+            const wName = p1Won ? sessionConfig.p1Name : sessionConfig.p2Name;
+            tr.active = false;
+            nubelle.setRainbowHue?.(0, 0);
+            p2Rig.setRainbowHue?.(0, 0);
+            setTagHud((prev) => ({ ...prev, active: false }));
+            setTagWinner({
+              winnerName: wName,
+              iWon: p1Won,
+              opponentId: 'local-p2',
+              opponentName: tr.opponentName,
+              isLocal: true,
+            });
+            if (p1Won) {
+              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              retroAudio.playSuccess(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+            } else {
+              retroAudio.playFail(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+            }
+            showToast(`🏆 ¡Tiempo! ¡${wName} ganó Las Traes!`);
+          }
+        } else if (!tr.isLocal && isOnline) {
+          const opp = remotePlayers.get(tr.opponentId);
+          if (opp && tr.p1IsIt && tr.swapGraceTimer <= 0) {
+            const d = Math.hypot(opp.renderX - player.x, opp.renderZ - player.z);
+            const dy = Math.abs(opp.renderY - player.y);
+            if (d <= 2.35 && dy <= 1.9) {
+              tr.p1ReachTimer = 0.25;
+            }
+            if (d <= 1.45 && dy <= 1.65) {
+              tr.swapGraceTimer = 1.65;
+              onlineClient?.sendTagHit(tr.opponentId);
+              retroAudio.playTagTouch(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+            }
+          }
+        }
       }
 
       // Dark-Forest Atmosphere Transition when inside Jump Rope Clearing or Match
@@ -6881,6 +7737,27 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         if (rp.sleepZzz.sprite.visible) {
           rp.sleepZzz.sprite.position.y = 1.45 + Math.sin(t * 2.5) * 0.16;
         }
+        const trNow = tagRef.current;
+        let remoteReachTimer = 0;
+        if (
+          trNow.active &&
+          !trNow.p1IsIt &&
+          rp.state.id === trNow.itPlayerId &&
+          trNow.swapGraceTimer <= 0
+        ) {
+          const dToP1 = Math.hypot(rp.renderX - player.x, rp.renderZ - player.z);
+          if (dToP1 <= 2.35 && Math.abs(rp.renderY - player.y) <= 1.9) {
+            remoteReachTimer = 0.25;
+          }
+        }
+        if (trNow.active) {
+          const isRemoteIt = rp.state.id === trNow.itPlayerId;
+          const remRb = trNow.remoteRainbowTimers[rp.state.id] || 0;
+          const hueInt = remRb > 0 ? Math.min(1, remRb / 0.8) : isRemoteIt ? 0.78 : 0;
+          rp.rig.setRainbowHue?.(hueInt, t * 1.15);
+        } else {
+          rp.rig.setRainbowHue?.(0, 0);
+        }
         animateCharacterRig(
           rp.rig,
           {
@@ -6890,6 +7767,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             isLying: Boolean(rp.state.isLying),
             isSleeping: Boolean(rp.state.isSleeping),
             punchTimer: rp.state.punchTimer,
+            reachTimer: remoteReachTimer,
           },
           t,
           delta
@@ -7397,6 +8275,84 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         ap.group.position.set(ap.x, ap.y, ap.z);
       }
 
+      // Step Red Tomatoes (Las Traes chaser projectile: slows runner 1s on hit)
+      for (let i = 0; i < tomatoProjPool.length; i++) {
+        const tp = tomatoProjPool[i];
+        if (!tp.active) continue;
+        tp.life -= delta;
+        if (tp.life <= 0) {
+          tp.active = false;
+          tp.group.visible = false;
+          continue;
+        }
+        tp.vy -= 17.5 * delta;
+        tp.x += tp.vx * delta;
+        tp.y += tp.vy * delta;
+        tp.z += tp.vz * delta;
+        tp.group.position.set(tp.x, tp.y, tp.z);
+        tp.group.rotation.x += delta * 9;
+        tp.group.rotation.z += delta * 6;
+
+        let hitTarget = false;
+        if (!tp.isRemote && tagRef.current.active) {
+          const tr = tagRef.current;
+          if (tr.isLocal && isLocalSplit) {
+            const target = tp.ownerIsP1 ? player2 : player;
+            if (
+              Math.hypot(target.x - tp.x, target.z - tp.z) < 1.25 &&
+              Math.abs(target.y + 0.9 - tp.y) < 1.5
+            ) {
+              hitTarget = true;
+              if (tp.ownerIsP1) tr.p2SlowTimer = 1.0;
+              else {
+                tr.p1SlowTimer = 1.0;
+                setTomatoSplashFlash(true);
+                window.setTimeout(() => setTomatoSplashFlash(false), 680);
+              }
+              spawnTomatoSplatter(target.x, target.z);
+              retroAudio.playTomatoSplat(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 34);
+              showToast('🍅 ¡Tomatazo! ¡El perseguido quedó frenado 1s!');
+            }
+          } else if (isOnline) {
+            const opp = remotePlayers.get(tr.opponentId);
+            if (
+              opp &&
+              Math.hypot(opp.renderX - tp.x, opp.renderZ - tp.z) < 1.35 &&
+              Math.abs(opp.renderY + 0.9 - tp.y) < 1.5
+            ) {
+              hitTarget = true;
+              spawnTomatoSplatter(opp.renderX, opp.renderZ);
+              retroAudio.playTomatoSplat(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 32);
+              onlineClient?.sendTagTomatoHit(opp.state.id);
+              showToast(`🍅 ¡Tomatazo a ${opp.state.name}! ¡Frenado 1s!`);
+            }
+          }
+        }
+        if (hitTarget) {
+          tp.active = false;
+          tp.group.visible = false;
+          continue;
+        }
+        const floorH = groundHeightAt(tp.x, tp.z);
+        if (collidesAt(tp.x, tp.z, 0.25) || tp.y <= floorH + 0.24) {
+          spawnShards(tp.x, Math.max(0.32, tp.y), tp.z, 'appleRed', 5);
+          retroAudio.playTomatoSplat(
+            settingsRef.current.sfxEnabled,
+            settingsRef.current.volume
+          );
+          tp.active = false;
+          tp.group.visible = false;
+        }
+      }
+
       // Auto-collect Rainbow Heart Coins (P1 or P2 in local mode!)
       for (let i = 0; i < world.coins.length; i++) {
         const coin = world.coins[i];
@@ -7772,6 +8728,25 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }));
         }
 
+        if (tagRef.current.active) {
+          const trNow = tagRef.current;
+          setTagHud({
+            active: true,
+            timeLeft: Math.ceil(trNow.timeLeft),
+            p1IsIt: trNow.p1IsIt,
+            itName: trNow.itName,
+            p1DashCd: Number(trNow.p1DashCd.toFixed(1)),
+            p1DashActive: trNow.p1DashTimer > 0,
+            p1TomatoCd: Number(trNow.p1TomatoCd.toFixed(1)),
+            p2DashCd: Number(trNow.p2DashCd.toFixed(1)),
+            p2DashActive: trNow.p2DashTimer > 0,
+            p2TomatoCd: Number(trNow.p2TomatoCd.toFixed(1)),
+            p1Slowed: trNow.p1SlowTimer > 0,
+            p2Slowed: trNow.p2SlowTimer > 0,
+            opponentName: trNow.opponentName,
+          });
+        }
+
         // Detect nearby multiplayer player to talk & challenge to any minigame
         const anyMatchActive =
           duelRef.current.active ||
@@ -7780,7 +8755,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           kartRaceRef.current.active ||
           findRabbitRef.current.active ||
           floorLavaRef.current.active ||
-          miniScreamRef.current.active;
+          miniScreamRef.current.active ||
+          tagRef.current.active;
         if (!anyMatchActive) {
           if (isLocalSplit) {
             const d2 = Math.hypot(player2.x - player.x, player2.z - player.z);
@@ -7837,8 +8813,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
-      // Render Single or Split-Screen Dual Viewports (throttle shadows to every 2nd frame)
-      shadowFrameIdx = (shadowFrameIdx + 1) & 1;
+      // Render Single or Split-Screen Dual Viewports (throttle shadows to every 6th frame to save battery)
+      shadowFrameIdx = (shadowFrameIdx + 1) % 6;
       if (shadowFrameIdx === 0) {
         renderer.shadowMap.needsUpdate = true;
       }
@@ -7888,6 +8864,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('resize', onResize);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       onlineClient?.close();
       onlineClientRef.current = null;
       nubelleRigRef.current = null;
@@ -7914,6 +8891,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       appleBodyMat.dispose();
       appleStemMat.dispose();
       appleLeafMat.dispose();
+      tomatoBodyGeo.dispose();
+      tomatoBodyMat.dispose();
       rainbowTrailGeo.dispose();
       rainbowTrailMats.forEach((m) => m.dispose());
       slashArcGeo.dispose();
@@ -8294,6 +9273,34 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       onlineClientRef.current?.sendMiniStop();
     }
     showToast('Saliste de Míniminijuego');
+  };
+
+  const handleChallengeTag = () => {
+    if (!talkModalTarget) return;
+    retroAudio.playClick(sfxEnabled, volume);
+    if (talkModalTarget.isLocal) {
+      tagStartQueueRef.current = {
+        opponentName: talkModalTarget.name,
+        isLocal: true,
+        challengerIsIt: true,
+      };
+      setTalkModalTarget(null);
+    } else {
+      onlineClientRef.current?.sendTagInvite(talkModalTarget.id);
+      setTalkModalTarget(null);
+      showToast(`🌈 Invitación de Las Traes enviada a ${talkModalTarget.name}...`);
+    }
+  };
+
+  const handleStopTag = () => {
+    retroAudio.playBack(sfxEnabled, volume);
+    tagRef.current.active = false;
+    nubelleRigRef.current?.setRainbowHue?.(0, 0);
+    setTagHud((prev) => ({ ...prev, active: false }));
+    if (sessionConfig.mode === 'online') {
+      onlineClientRef.current?.sendTagStop();
+    }
+    showToast('Saliste de Las Traes');
   };
 
   const isLocalSplit = sessionConfig.mode === 'local';
@@ -8736,6 +9743,26 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
+      {/* Active Las Traes Scoreboard */}
+      {tagHud.active && (
+        <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#fff9fc]/95 border-2 border-[#d94884] shadow-[3px_3px_0_rgba(217,108,152,0.45)] flex items-center gap-2 max-w-[95%]">
+          <p className="font-pixel text-[10px] text-[#8f2656] whitespace-nowrap">
+            🌈 {tagHud.timeLeft}s ·{' '}
+            {tagHud.p1IsIt
+              ? `🖐️ ¡TÚ LAS TRAES! Toca a ${tagHud.opponentName}`
+              : `🏃 ¡Huye! Las trae ${tagHud.itName}`}
+          </p>
+          <button
+            type="button"
+            onClick={handleStopTag}
+            aria-label="Terminar Las Traes"
+            className="w-5 h-5 bg-[#ffe4f0] hover:bg-[#ffcce3] border border-[#d94884] text-[#8f2656] flex items-center justify-center"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
+
       {/* Burn Pain Flash Overlay (El Piso es Lava) */}
       {lavaPainFlash && (
         <div className="pointer-events-none fixed inset-0 z-30 bg-[#ff3b1f]/45 border-[6px] border-[#ffe142] flex items-center justify-center">
@@ -8747,12 +9774,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
-      {/* Tomato Juice Splatter Flash Overlay (Míniminijuego) */}
+      {/* Tomato Juice Splatter Flash Overlay (Míniminijuego / Las Traes) */}
       {tomatoSplashFlash && (
         <div className="pointer-events-none fixed inset-0 z-30 bg-[#d91224]/45 border-[6px] border-[#ff707e] flex items-center justify-center">
           <div className="px-4 py-2 bg-[#52050d]/95 border-2 border-[#ff9aa4] shadow-lg">
             <p className="font-pixel text-sm text-[#ffe3e6]">
-              🍅 ¡APLASTADO! ¡JUGO DE TOMATE!
+              {tagHud.active
+                ? '🍅 ¡TOMATAZO! ¡FRENADO 1s!'
+                : '🍅 ¡APLASTADO! ¡JUGO DE TOMATE!'}
             </p>
           </div>
         </div>
@@ -9038,6 +10067,46 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
+      {/* Incoming Online Las Traes Invite */}
+      {incomingTagInvite && !tagHud.active && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-[340px] bg-[#fff9fc] border-2 border-[#d94884] shadow-[4px_4px_0_rgba(217,108,152,0.45)] p-3 space-y-2">
+          <p className="font-pixel text-xs text-[#a83b6d] text-center">
+            🌈 ¡{incomingTagInvite.fromName} te reta a Las Traes (60s)!
+          </p>
+          <p className="font-body text-[11px] text-[#6d456b] text-center">
+            Toca al rival para pintarlo arcoíris, acelera 2s al huir o lanza tomate que frena 1s si las traes.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendTagResponse(
+                  incomingTagInvite.fromId,
+                  true
+                );
+                setIncomingTagInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+            >
+              Aceptar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendTagResponse(
+                  incomingTagInvite.fromId,
+                  false
+                );
+                setIncomingTagInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#ffe8f2] hover:bg-[#ffd6e8] border-2 border-[#e68cb0] font-pixel text-xs text-[#b84479]"
+            >
+              Rechazar
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Interaction Feedback Toast */}
       {toastMsg && (
         <div className="pointer-events-none absolute top-24 left-1/2 -translate-x-1/2 z-20 px-4 py-2 bg-[#fff9fc]/95 border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] max-w-[88%]">
@@ -9095,7 +10164,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               !kartRaceHud.active &&
               !findRabbitHud.active &&
               !floorLavaHud.active &&
-              !miniScreamHud.active && (
+              !miniScreamHud.active &&
+              !tagHud.active && (
               <button
                 type="button"
                 onClick={() => {
@@ -9278,6 +10348,57 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   </button>
                 </div>
               </div>
+            ) : tagHud.active ? (
+              <div className="flex items-center gap-2">
+                {tagHud.p1IsIt ? (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      tagTomatoQueueRef.current.push({ isP1: true });
+                    }}
+                    disabled={tagHud.p1TomatoCd > 0}
+                    className={`min-h-[52px] px-3.5 border-2 border-white shadow-[3px_3px_0_rgba(180,25,38,0.45)] font-pixel text-xs active:scale-95 transition-transform ${
+                      tagHud.p1TomatoCd > 0
+                        ? 'bg-[#f5d5d8] text-[#9c5a60]'
+                        : 'bg-[#ef3040] hover:bg-[#d91e2e] text-white'
+                    }`}
+                    title="Lanzar Tomate que frena 1s (Tecla Q / Shift)"
+                  >
+                    🍅 {tagHud.p1TomatoCd > 0 ? `${tagHud.p1TomatoCd}s` : 'Tomate'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      tagDashQueueRef.current.push({ isP1: true });
+                    }}
+                    disabled={tagHud.p1DashCd > 0}
+                    className={`min-h-[52px] px-3.5 border-2 border-white shadow-[3px_3px_0_rgba(25,105,175,0.45)] font-pixel text-xs active:scale-95 transition-transform ${
+                      tagHud.p1DashActive
+                        ? 'bg-[#ffe666] text-[#593d00]'
+                        : tagHud.p1DashCd > 0
+                          ? 'bg-[#cfe3f2] text-[#638099]'
+                          : 'bg-[#38c6ff] hover:bg-[#1ab8fa] text-[#05334d]'
+                    }`}
+                    title="Acelerar 2s cada 15s (Tecla Q / Shift)"
+                  >
+                    ⚡ {tagHud.p1DashActive ? '¡Turbo!' : tagHud.p1DashCd > 0 ? `${tagHud.p1DashCd}s` : 'Acelerar'}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    jumpQueuedRef.current = true;
+                  }}
+                  className="min-h-[52px] min-w-[78px] px-4 bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-white shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm text-white active:scale-95 transition-transform"
+                >
+                  Saltar
+                </button>
+              </div>
             ) : (
               <div className="flex items-center gap-2">
                 <button
@@ -9352,7 +10473,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 !manzanotasHud.active &&
                 !jumpRopeHud.active &&
                 !kartRaceHud.active &&
-                !findRabbitHud.active && (
+                !findRabbitHud.active &&
+                !floorLavaHud.active &&
+                !miniScreamHud.active &&
+                !tagHud.active && (
                 <button
                   type="button"
                   onClick={() => {
@@ -9500,6 +10624,54 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                       {ridingSeesaw ? 'Impulso' : 'Saltar'}
                     </button>
                   </div>
+                </div>
+              ) : tagHud.active ? (
+                <div className="flex gap-1">
+                  {tagHud.p1IsIt ? (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        tagTomatoQueueRef.current.push({ isP1: true });
+                      }}
+                      disabled={tagHud.p1TomatoCd > 0}
+                      className={`min-h-[38px] px-2 border-2 border-white font-pixel text-[10px] ${
+                        tagHud.p1TomatoCd > 0
+                          ? 'bg-[#f5d5d8] text-[#9c5a60]'
+                          : 'bg-[#ef3040] text-white'
+                      }`}
+                    >
+                      🍅 {tagHud.p1TomatoCd > 0 ? `${tagHud.p1TomatoCd}s` : 'Tomate'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        tagDashQueueRef.current.push({ isP1: true });
+                      }}
+                      disabled={tagHud.p1DashCd > 0}
+                      className={`min-h-[38px] px-2 border-2 border-white font-pixel text-[10px] ${
+                        tagHud.p1DashActive
+                          ? 'bg-[#ffe666] text-[#593d00]'
+                          : tagHud.p1DashCd > 0
+                            ? 'bg-[#cfe3f2] text-[#638099]'
+                            : 'bg-[#38c6ff] text-[#05334d]'
+                      }`}
+                    >
+                      ⚡ {tagHud.p1DashActive ? 'Turbo' : tagHud.p1DashCd > 0 ? `${tagHud.p1DashCd}s` : 'Acelerar'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      jumpQueuedRef.current = true;
+                    }}
+                    className="min-h-[38px] px-2.5 bg-[#f6b3ce] border-2 border-white font-pixel text-[10px] text-white"
+                  >
+                    Saltar
+                  </button>
                 </div>
               ) : (
                 <div className="flex gap-1">
@@ -9689,6 +10861,54 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                       {ridingSeesawP2 ? 'Impulso' : 'Saltar'}
                     </button>
                   </div>
+                </div>
+              ) : tagHud.active ? (
+                <div className="flex gap-1">
+                  {!tagHud.p1IsIt ? (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        tagTomatoQueueRef.current.push({ isP1: false });
+                      }}
+                      disabled={tagHud.p2TomatoCd > 0}
+                      className={`min-h-[38px] px-2 border-2 border-white font-pixel text-[10px] ${
+                        tagHud.p2TomatoCd > 0
+                          ? 'bg-[#f5d5d8] text-[#9c5a60]'
+                          : 'bg-[#ef3040] text-white'
+                      }`}
+                    >
+                      🍅 {tagHud.p2TomatoCd > 0 ? `${tagHud.p2TomatoCd}s` : 'Tomate'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        tagDashQueueRef.current.push({ isP1: false });
+                      }}
+                      disabled={tagHud.p2DashCd > 0}
+                      className={`min-h-[38px] px-2 border-2 border-white font-pixel text-[10px] ${
+                        tagHud.p2DashActive
+                          ? 'bg-[#ffe666] text-[#593d00]'
+                          : tagHud.p2DashCd > 0
+                            ? 'bg-[#cfe3f2] text-[#638099]'
+                            : 'bg-[#38c6ff] text-[#05334d]'
+                      }`}
+                    >
+                      ⚡ {tagHud.p2DashActive ? 'Turbo' : tagHud.p2DashCd > 0 ? `${tagHud.p2DashCd}s` : 'Acelerar'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      jump2QueuedRef.current = true;
+                    }}
+                    className="min-h-[38px] px-2.5 bg-[#66c78d] border-2 border-white font-pixel text-[10px] text-white"
+                  >
+                    Saltar
+                  </button>
                 </div>
               ) : (
                 <div className="flex gap-1">
@@ -10202,6 +11422,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   ¡Enanismo vs pies gigantes que crecen cada 10s! 3 pisadas y pierdes.
                 </span>
               </button>
+              <button
+                type="button"
+                onClick={handleChallengeTag}
+                className="w-full min-h-[48px] px-3 py-2 bg-[#ffeaf4] hover:bg-[#ffd6ea] border-2 border-[#d94884] font-pixel text-xs text-[#9c2a5d] leading-snug"
+              >
+                🌈 Las Traes (60s)
+                <span className="block font-body text-[10px] font-semibold text-[#7a2f56] mt-0.5">
+                  Toca al rival para pintarlo arcoíris, acelera 2s o frena 1s con tomate.
+                </span>
+              </button>
             </div>
           </div>
         </div>
@@ -10514,6 +11744,59 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 type="button"
                 onClick={() => setMiniScreamWinner(null)}
                 className="flex-1 min-h-[40px] bg-[#40121a] hover:bg-[#691c2a] border-2 border-[#e0243c] font-pixel text-xs text-[#ffd6dc]"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Las Traes Winner Modal */}
+      {tagWinner && (
+        <div
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Resultado de Las Traes"
+        >
+          <div className="w-full max-w-[330px] bg-[#fff9fc] border-[3px] border-[#d94884] shadow-[6px_6px_0_rgba(217,108,152,0.45)] p-4 space-y-3 text-center">
+            <h3 className="font-pixel text-sm text-[#a83b6d]">
+              🌈 ¡{tagWinner.winnerName} ganó Las Traes!
+            </h3>
+            <p className="font-body text-xs text-[#5e3858]">
+              Terminó la ronda de 60 segundos sin traerla al final.
+            </p>
+            {tagWinner.iWon && (
+              <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
+                +25 monedas corazón de premio
+              </p>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playClick(sfxEnabled, volume);
+                  if (tagWinner.isLocal) {
+                    tagStartQueueRef.current = {
+                      opponentName: tagWinner.opponentName,
+                      isLocal: true,
+                      challengerIsIt: true,
+                    };
+                  } else if (tagWinner.opponentId) {
+                    onlineClientRef.current?.sendTagInvite(tagWinner.opponentId);
+                    showToast(`🌈 Revancha enviada a ${tagWinner.opponentName}`);
+                  }
+                  setTagWinner(null);
+                }}
+                className="flex-1 min-h-[40px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+              >
+                Revancha
+              </button>
+              <button
+                type="button"
+                onClick={() => setTagWinner(null)}
+                className="flex-1 min-h-[40px] bg-[#ffe8f2] hover:bg-[#ffd6e8] border-2 border-[#e68cb0] font-pixel text-xs text-[#b84479]"
               >
                 Cerrar
               </button>

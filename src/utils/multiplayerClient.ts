@@ -10,7 +10,8 @@ export type MultiplayerGameId =
   | 'jump_rope'
   | 'kart_race'
   | 'find_rabbit'
-  | 'mini_scream';
+  | 'mini_scream'
+  | 'tag';
 
 export interface GameSessionConfig {
   mode: MultiplayerMode;
@@ -303,6 +304,41 @@ export interface OnlineClientCallbacks {
     stomps: Record<string, number>;
   }) => void;
   onMiniEnded?: (payload: { byName: string }) => void;
+  onTagInvite?: (payload: { fromId: string; fromName: string }) => void;
+  onTagDeclined?: (payload: { fromId: string; fromName: string }) => void;
+  onTagStart?: (payload: {
+    challengerId: string;
+    challengerName: string;
+    opponentId: string;
+    opponentName: string;
+    itPlayerId: string;
+    durationSec: number;
+  }) => void;
+  onTagSwap?: (payload: {
+    itPlayerId: string;
+    itName: string;
+    taggerId: string;
+    taggerName: string;
+  }) => void;
+  onTagDash?: (payload: { fromId: string }) => void;
+  onTagTomato?: (payload: {
+    fromId: string;
+    fromName: string;
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+  }) => void;
+  onTagTomatoHit?: (payload: { victimId: string; fromName: string }) => void;
+  onTagWin?: (payload: {
+    winnerId: string;
+    winnerName: string;
+    loserId: string;
+    loserName: string;
+  }) => void;
+  onTagEnded?: (payload: { byName: string }) => void;
 }
 
 const RTC_CONFIG: RTCConfiguration = {
@@ -500,6 +536,14 @@ export class OnlineRoomClient {
     timer: ReturnType<typeof setTimeout> | null;
   } | null = null;
   private lastMqttMiniSentMs = 0;
+
+  private tagMatch: {
+    active: boolean;
+    participants: string[];
+    names: Record<string, string>;
+    itPlayerId: string;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null = null;
 
   constructor(
     _wsUrl: string,
@@ -1012,6 +1056,14 @@ export class OnlineRoomClient {
       this.miniMatch.timer = null;
     }
     this.miniMatch = null;
+  }
+
+  private stopTagTimers() {
+    if (this.tagMatch?.timer) {
+      clearTimeout(this.tagMatch.timer);
+      this.tagMatch.timer = null;
+    }
+    this.tagMatch = null;
   }
 
   private hostStartNextLavaRound() {
@@ -1759,6 +1811,81 @@ export class OnlineRoomClient {
         this.emitEvent('mini:ended', { byName: senderName });
         return;
       }
+
+      if (kind === 'tag:response') {
+        const challengerId = String(msg.targetId || '');
+        if (msg.accepted && challengerId) {
+          this.stopTagTimers();
+          const cName =
+            challengerId === this.selfId
+              ? this.lastSelfState.name
+              : this.knownPlayers.get(challengerId)?.name || 'Jugador';
+          const participants = [challengerId, senderUid];
+          const names: Record<string, string> = {
+            [challengerId]: cName,
+            [senderUid]: senderName,
+          };
+          const itPlayerId = challengerId;
+          this.tagMatch = {
+            active: true,
+            participants,
+            names,
+            itPlayerId,
+            timer: setTimeout(() => {
+              const tm = this.tagMatch;
+              if (!tm || !tm.active) return;
+              const loserId = tm.itPlayerId;
+              const winnerId =
+                tm.participants.find((pid) => pid !== loserId) || tm.participants[0];
+              const winnerName = tm.names[winnerId] || 'Ganador';
+              const loserName = tm.names[loserId] || 'Jugador';
+              this.stopTagTimers();
+              this.emitEvent('tag:win', {
+                winnerId,
+                winnerName,
+                loserId,
+                loserName,
+              });
+            }, 60000),
+          };
+          this.emitEvent('tag:start', {
+            challengerId,
+            challengerName: cName,
+            opponentId: senderUid,
+            opponentName: senderName,
+            itPlayerId,
+            durationSec: 60,
+          });
+        } else if (challengerId) {
+          this.emitEvent(
+            'tag:declined',
+            { fromId: senderUid, fromName: senderName },
+            challengerId
+          );
+        }
+        return;
+      }
+
+      if (kind === 'tag:hit') {
+        const tm = this.tagMatch;
+        const taggedId = String(msg.taggedId || '');
+        if (!tm || !tm.active || !taggedId) return;
+        if (tm.itPlayerId === taggedId) return;
+        tm.itPlayerId = taggedId;
+        this.emitEvent('tag:swap', {
+          itPlayerId: taggedId,
+          itName: tm.names[taggedId] || 'Jugador',
+          taggerId: senderUid,
+          taggerName: tm.names[senderUid] || senderName,
+        });
+        return;
+      }
+
+      if (kind === 'tag:stop' && this.tagMatch?.active) {
+        this.stopTagTimers();
+        this.emitEvent('tag:ended', { byName: senderName });
+        return;
+      }
     }
 
     // 5. Client Callback Dispatch
@@ -2097,6 +2224,58 @@ export class OnlineRoomClient {
       });
     } else if (kind === 'mini:ended') {
       this.callbacks.onMiniEnded?.({
+        byName: String(msg.byName || senderName),
+      });
+    } else if (kind === 'tag:invite' && fromOther) {
+      this.callbacks.onTagInvite?.({ fromId: senderUid, fromName: senderName });
+    } else if (kind === 'tag:start') {
+      this.callbacks.onTagStart?.({
+        challengerId: String(msg.challengerId || ''),
+        challengerName: String(msg.challengerName || 'Jugador'),
+        opponentId: String(msg.opponentId || ''),
+        opponentName: String(msg.opponentName || 'Jugador'),
+        itPlayerId: String(msg.itPlayerId || ''),
+        durationSec: Number(msg.durationSec || 60),
+      });
+    } else if (kind === 'tag:declined' && fromOther) {
+      this.callbacks.onTagDeclined?.({
+        fromId: String(msg.fromId || senderUid),
+        fromName: String(msg.fromName || senderName),
+      });
+    } else if (kind === 'tag:swap') {
+      this.callbacks.onTagSwap?.({
+        itPlayerId: String(msg.itPlayerId || ''),
+        itName: String(msg.itName || 'Jugador'),
+        taggerId: String(msg.taggerId || ''),
+        taggerName: String(msg.taggerName || 'Jugador'),
+      });
+    } else if (kind === 'tag:dash' && fromOther) {
+      this.callbacks.onTagDash?.({ fromId: senderUid });
+    } else if (kind === 'tag:tomato' && fromOther) {
+      this.callbacks.onTagTomato?.({
+        fromId: senderUid,
+        fromName: senderName,
+        x: Number(msg.x || 0),
+        y: Number(msg.y || 1),
+        z: Number(msg.z || 0),
+        vx: Number(msg.vx || 0),
+        vy: Number(msg.vy || 3),
+        vz: Number(msg.vz || 0),
+      });
+    } else if (kind === 'tag:tomato_hit') {
+      this.callbacks.onTagTomatoHit?.({
+        victimId: String(msg.victimId || ''),
+        fromName: senderName,
+      });
+    } else if (kind === 'tag:win') {
+      this.callbacks.onTagWin?.({
+        winnerId: String(msg.winnerId || ''),
+        winnerName: String(msg.winnerName || 'Jugador'),
+        loserId: String(msg.loserId || ''),
+        loserName: String(msg.loserName || 'Jugador'),
+      });
+    } else if (kind === 'tag:ended') {
+      this.callbacks.onTagEnded?.({
         byName: String(msg.byName || senderName),
       });
     }
@@ -2466,6 +2645,53 @@ export class OnlineRoomClient {
     this.emitEvent('mini:stop', {});
   }
 
+  public sendTagInvite(targetId: string) {
+    this.emitEvent('tag:invite', {}, targetId);
+  }
+
+  public sendTagResponse(targetId: string, accepted: boolean) {
+    this.emitEvent('tag:response', { targetId, accepted });
+  }
+
+  public sendTagHit(taggedId: string) {
+    this.emitEvent('tag:hit', { taggedId });
+  }
+
+  public sendTagDash() {
+    if (!this.broadcastP2P('tag:dash', {}, true)) {
+      this.emitEvent('tag:dash', {});
+    }
+  }
+
+  public sendTagTomato(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number
+  ) {
+    const clean = {
+      x: clampNum(x, -950, 950),
+      y: clampNum(y, -90, 450),
+      z: clampNum(z, -950, 950),
+      vx: clampNum(vx, -120, 120),
+      vy: clampNum(vy, -120, 120),
+      vz: clampNum(vz, -120, 120),
+    };
+    if (!this.broadcastP2P('tag:tomato', clean, true)) {
+      this.emitEvent('tag:tomato', clean);
+    }
+  }
+
+  public sendTagTomatoHit(victimId: string) {
+    this.emitEvent('tag:tomato_hit', { victimId });
+  }
+
+  public sendTagStop() {
+    this.emitEvent('tag:stop', {});
+  }
+
   public close() {
     if (this.closedByUser) return;
     this.closedByUser = true;
@@ -2473,6 +2699,7 @@ export class OnlineRoomClient {
     this.stopRopeTimers();
     this.stopRaceTimers();
     this.stopMiniTimers();
+    this.stopTagTimers();
 
     window.clearInterval(this.lobbyHeartbeatTimer);
     window.clearInterval(this.helloRetryTimer);

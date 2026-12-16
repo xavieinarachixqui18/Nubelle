@@ -29,6 +29,7 @@ export interface NubelleRig {
   cloudMat: THREE.MeshStandardMaterial;
   accessories: Record<NubelleAccessoryId, THREE.Group>;
   setAccessories: (equipped: Partial<Record<NubelleAccessoryId, boolean>>) => void;
+  setRainbowHue?: (intensity: number, phase: number) => void;
   dispose: () => void;
 }
 
@@ -1391,6 +1392,64 @@ export function buildNubelleModel(maxAnisotropy = 4): NubelleRig {
     });
   };
 
+  const rainbowTargetMats: Array<THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial> = [
+    skinMat,
+    faceMat,
+    dressMat,
+    lavenderShortMat,
+    whiteTrimMat,
+    bowPinkMat,
+    blueSockMat,
+    pinkSockMat,
+    sleevePinkMat,
+    wingBlueMat,
+    floatingHandMat,
+    starEmissiveMat,
+    cloudMat,
+    ribbonPinkMat,
+    ribbonYellowMat,
+    ribbonBlueMat,
+    tailMat,
+    miniRainbowMat,
+    earBlueMat,
+    innerEarPinkMat,
+  ];
+  const rainbowEntries = rainbowTargetMats.map((mat, idx) => ({
+    mat,
+    baseColor: mat.color.clone(),
+    baseEmissive: mat.emissive.clone(),
+    baseEmissiveIntensity: mat.emissiveIntensity,
+    offset: idx * 0.11,
+  }));
+  const tmpRainbowColor = new THREE.Color();
+  const tmpRainbowEmissive = new THREE.Color();
+  let rainbowActive = false;
+
+  const setRainbowHue = (intensity: number, phase: number) => {
+    if (intensity <= 0.001) {
+      if (!rainbowActive) return;
+      rainbowActive = false;
+      for (let i = 0; i < rainbowEntries.length; i++) {
+        const entry = rainbowEntries[i];
+        entry.mat.color.copy(entry.baseColor);
+        entry.mat.emissive.copy(entry.baseEmissive);
+        entry.mat.emissiveIntensity = entry.baseEmissiveIntensity;
+      }
+      return;
+    }
+    rainbowActive = true;
+    const strength = Math.min(1, intensity);
+    for (let i = 0; i < rainbowEntries.length; i++) {
+      const entry = rainbowEntries[i];
+      const hue = ((phase + entry.offset) % 1 + 1) % 1;
+      tmpRainbowColor.setHSL(hue, 0.94, 0.62);
+      tmpRainbowEmissive.setHSL((hue + 0.09) % 1, 0.96, 0.52);
+      entry.mat.color.copy(entry.baseColor).lerp(tmpRainbowColor, strength * 0.88);
+      entry.mat.emissive.copy(entry.baseEmissive).lerp(tmpRainbowEmissive, strength * 0.72);
+      entry.mat.emissiveIntensity = Math.max(entry.baseEmissiveIntensity, 0.45 * strength);
+    }
+  };
+
   return {
     root,
     bodyGroup,
@@ -1407,6 +1466,7 @@ export function buildNubelleModel(maxAnisotropy = 4): NubelleRig {
     cloudMat,
     accessories,
     setAccessories,
+    setRainbowHue,
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
