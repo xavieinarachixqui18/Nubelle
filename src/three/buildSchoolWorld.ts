@@ -2401,11 +2401,12 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       parkSystem.update(dt, elapsed, activeSeesawId, seesawBoostPhase);
       collectiblesAndShop.update(dt, elapsed);
       soccerField.update(elapsed);
-      kartTrack.update(elapsed);
+      kartTrack.update(elapsed, dt);
       findRabbit.update(elapsed);
       parkour.update(elapsed);
     },
     dispose: () => {
+      kartTrack.dispose();
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
       textures.forEach((t) => t.dispose());

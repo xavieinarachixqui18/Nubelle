@@ -1,4 +1,5 @@
 import type { CharacterId } from '../three/buildBlackDogModel';
+import type { KartTrackTheme } from '../three/buildKartTrack';
 import { LOBBY_TOPIC_PREFIX, MqttWsClient } from './mqttWsClient';
 
 export type MultiplayerMode = 'solo' | 'local' | 'online';
@@ -18,6 +19,7 @@ export type MultiplayerGameId =
 export interface GameSessionConfig {
   mode: MultiplayerMode;
   gameMode?: MultiplayerGameId;
+  kartTrackTheme?: KartTrackTheme;
   p1Name: string;
   p1Character: CharacterId;
   p2Name: string;
@@ -241,7 +243,11 @@ export interface OnlineClientCallbacks {
     survivedSec: number;
   }) => void;
   onRopeEnded?: (payload: { byName: string }) => void;
-  onRaceInvite?: (payload: { fromId: string; fromName: string }) => void;
+  onRaceInvite?: (payload: {
+    fromId: string;
+    fromName: string;
+    trackTheme?: KartTrackTheme;
+  }) => void;
   onRaceStart?: (payload: {
     challengerId: string;
     challengerName: string;
@@ -249,6 +255,7 @@ export interface OnlineClientCallbacks {
     opponentName: string;
     countdownSec: number;
     targetLaps: number;
+    trackTheme?: KartTrackTheme;
   }) => void;
   onRaceDeclined?: (payload: { fromId: string; fromName: string }) => void;
   onRaceGo?: () => void;
@@ -362,17 +369,23 @@ export interface OnlineClientCallbacks {
     taggerName: string;
   }) => void;
   onTagDash?: (payload: { fromId: string }) => void;
-  onTagTomato?: (payload: {
+  onTagHandPull?: (payload: {
     fromId: string;
     fromName: string;
     x: number;
     y: number;
     z: number;
-    vx: number;
-    vy: number;
-    vz: number;
+    yaw: number;
+    tx: number;
+    tz: number;
   }) => void;
-  onTagTomatoHit?: (payload: { victimId: string; fromName: string }) => void;
+  onTagHandHit?: (payload: {
+    victimId: string;
+    fromId: string;
+    fromName: string;
+    pullX: number;
+    pullZ: number;
+  }) => void;
   onTagWin?: (payload: {
     winnerId: string;
     winnerName: string;
@@ -513,6 +526,9 @@ interface PeerConnectionEntry {
   audioSenders: RTCRtpSender[];
   remoteStream: MediaStream | null;
   remoteAudio: HTMLAudioElement | null;
+  fallbackAudioSource: MediaStreamAudioSourceNode | null;
+  fallbackAudioGain: GainNode | null;
+  needsAudioUnlock: boolean;
   audioConnected: boolean;
 }
 
@@ -589,6 +605,10 @@ export class OnlineRoomClient {
   >();
   private voiceMeterTimer = 0;
   private speakingPeersSet = new Set<string>();
+  private gestureListenersAttached = false;
+  private handleGestureUnlock = () => {
+    this.unlockAllAudio();
+  };
 
   // Host-authoritative minigame states
   private manzanotasMatch: {
@@ -625,6 +645,7 @@ export class OnlineRoomClient {
     active: boolean;
     phase: 'countdown' | 'racing';
     targetLaps: number;
+    trackTheme: KartTrackTheme;
     participants: string[];
     names: Record<string, string>;
     laps: Record<string, number>;
@@ -713,7 +734,30 @@ export class OnlineRoomClient {
       equipped: sanitizeEquipped(joinPayload.equipped),
     };
 
+    this.attachAudioUnlockListeners();
     this.connect();
+  }
+
+  private attachAudioUnlockListeners() {
+    if (this.gestureListenersAttached || typeof window === 'undefined') return;
+    this.gestureListenersAttached = true;
+    window.addEventListener('pointerdown', this.handleGestureUnlock, {
+      passive: true,
+    });
+    window.addEventListener('touchstart', this.handleGestureUnlock, {
+      passive: true,
+    });
+    window.addEventListener('keydown', this.handleGestureUnlock, {
+      passive: true,
+    });
+  }
+
+  private detachAudioUnlockListeners() {
+    if (!this.gestureListenersAttached || typeof window === 'undefined') return;
+    this.gestureListenersAttached = false;
+    window.removeEventListener('pointerdown', this.handleGestureUnlock);
+    window.removeEventListener('touchstart', this.handleGestureUnlock);
+    window.removeEventListener('keydown', this.handleGestureUnlock);
   }
 
   private connect() {
@@ -1043,6 +1087,78 @@ export class OnlineRoomClient {
     }
   }
 
+  private teardownPeerPlaybackFallback(entry: PeerConnectionEntry) {
+    try {
+      entry.fallbackAudioSource?.disconnect();
+      entry.fallbackAudioGain?.disconnect();
+    } catch {
+      // Ignore audio fallback cleanup error
+    }
+    entry.fallbackAudioSource = null;
+    entry.fallbackAudioGain = null;
+  }
+
+  private attachPeerPlaybackFallback(entry: PeerConnectionEntry) {
+    if (!entry.remoteStream || entry.fallbackAudioGain) return;
+    const ctx = this.ensureAudioContext();
+    if (!ctx) return;
+    try {
+      const source = ctx.createMediaStreamSource(entry.remoteStream);
+      const gain = ctx.createGain();
+      gain.gain.value = this.voiceDeafened ? 0 : 1;
+      source.connect(gain);
+      gain.connect(ctx.destination);
+      entry.fallbackAudioSource = source;
+      entry.fallbackAudioGain = gain;
+    } catch {
+      // Ignore fallback audio graph failure
+    }
+  }
+
+  private tryPlayRemoteAudio(entry: PeerConnectionEntry) {
+    if (!entry.remoteAudio) return;
+    entry.remoteAudio.volume = 1;
+    entry.remoteAudio.muted = this.voiceDeafened;
+    if (this.voiceDeafened) {
+      if (entry.fallbackAudioGain) entry.fallbackAudioGain.gain.value = 0;
+      return;
+    }
+    try {
+      const p = entry.remoteAudio.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          entry.needsAudioUnlock = false;
+          // <audio> playback succeeded; disconnect Web Audio destination fallback to avoid double audio
+          this.teardownPeerPlaybackFallback(entry);
+        }).catch(() => {
+          entry.needsAudioUnlock = true;
+          this.attachPeerPlaybackFallback(entry);
+        });
+      }
+    } catch {
+      entry.needsAudioUnlock = true;
+      this.attachPeerPlaybackFallback(entry);
+    }
+  }
+
+  private unlockAllAudio() {
+    if (this.closedByUser) return;
+    if (this.audioCtx && this.audioCtx.state === 'suspended') {
+      void this.audioCtx.resume().catch(() => {});
+    }
+    this.peers.forEach((entry) => {
+      if (entry.fallbackAudioGain) {
+        entry.fallbackAudioGain.gain.value = this.voiceDeafened ? 0 : 1;
+      }
+      if (
+        entry.remoteAudio &&
+        (entry.needsAudioUnlock || entry.remoteAudio.paused)
+      ) {
+        this.tryPlayRemoteAudio(entry);
+      }
+    });
+  }
+
   private setupSelfAnalyser() {
     this.teardownSelfAnalyser();
     if (!this.localAudioStream) return;
@@ -1171,11 +1287,33 @@ export class OnlineRoomClient {
 
   private attachLocalAudioToPeer(entry: PeerConnectionEntry) {
     if (!this.voiceEnabled || !this.localAudioStream) return;
-    if (entry.audioSenders.length > 0) return;
     const tracks = this.localAudioStream.getAudioTracks();
+    const transceivers = entry.pc.getTransceivers();
     for (const track of tracks) {
       try {
         track.enabled = !this.voiceMuted;
+        // Reuse existing audio sender/transceiver if already present on the PC
+        const existingSender = entry.audioSenders[0];
+        if (existingSender) {
+          void existingSender.replaceTrack(track).catch(() => {});
+          const matchT = transceivers.find((t) => t.sender === existingSender);
+          if (matchT && matchT.direction !== 'sendrecv') {
+            matchT.direction = 'sendrecv';
+          }
+          continue;
+        }
+        const recvTransceiver = transceivers.find(
+          (t) =>
+            (t.receiver.track?.kind === 'audio' ||
+              t.sender.track?.kind === 'audio') &&
+            !entry.audioSenders.includes(t.sender)
+        );
+        if (recvTransceiver) {
+          recvTransceiver.direction = 'sendrecv';
+          void recvTransceiver.sender.replaceTrack(track).catch(() => {});
+          entry.audioSenders.push(recvTransceiver.sender);
+          continue;
+        }
         const sender = entry.pc.addTrack(track, this.localAudioStream);
         entry.audioSenders.push(sender);
       } catch {
@@ -1218,6 +1356,14 @@ export class OnlineRoomClient {
       // Ignore transient renegotiation failure
     } finally {
       entry.makingOffer = false;
+      if (
+        entry.pendingRenegotiate &&
+        !this.closedByUser &&
+        entry.pc.signalingState === 'stable'
+      ) {
+        entry.pendingRenegotiate = false;
+        void this.renegotiatePeer(peerUid);
+      }
     }
   }
 
@@ -1234,6 +1380,9 @@ export class OnlineRoomClient {
       audioSenders: [],
       remoteStream: null,
       remoteAudio: null,
+      fallbackAudioSource: null,
+      fallbackAudioGain: null,
+      needsAudioUnlock: false,
       audioConnected: false,
     };
     this.peers.set(peerUid, entry);
@@ -1265,26 +1414,53 @@ export class OnlineRoomClient {
           audio.autoplay = true;
           (audio as HTMLAudioElement & { playsInline: boolean }).playsInline =
             true;
-          audio.style.display = 'none';
+          audio.style.position = 'fixed';
+          audio.style.left = '-9999px';
+          audio.style.top = '0';
+          audio.style.width = '1px';
+          audio.style.height = '1px';
+          audio.style.opacity = '0.01';
+          audio.style.pointerEvents = 'none';
           document.body.appendChild(audio);
           entry.remoteAudio = audio;
         }
-        entry.remoteAudio.muted = this.voiceDeafened;
         entry.remoteAudio.srcObject = stream;
-        void entry.remoteAudio.play().catch(() => {});
+        this.tryPlayRemoteAudio(entry);
       }
 
-      if (this.voiceEnabled) {
-        this.setupPeerAnalyser(peerUid, stream);
-      }
+      this.setupPeerAnalyser(peerUid, stream);
       this.emitVoiceState();
+
+      event.track.onunmute = () => {
+        if (this.closedByUser) return;
+        this.tryPlayRemoteAudio(entry);
+        this.emitVoiceState();
+      };
 
       event.track.onended = () => {
         if (this.closedByUser) return;
         entry.audioConnected = false;
+        this.teardownPeerPlaybackFallback(entry);
         this.teardownPeerAnalyser(peerUid);
         this.emitVoiceState();
       };
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      if (
+        pc.iceConnectionState === 'connected' ||
+        pc.iceConnectionState === 'completed'
+      ) {
+        this.emitVoiceState();
+      } else if (
+        pc.iceConnectionState === 'failed' ||
+        pc.iceConnectionState === 'closed'
+      ) {
+        entry.audioConnected = false;
+        this.teardownPeerPlaybackFallback(entry);
+        this.teardownPeerAnalyser(peerUid);
+        this.emitVoiceState();
+      }
     };
 
     pc.onconnectionstatechange = () => {
@@ -1297,6 +1473,7 @@ export class OnlineRoomClient {
       ) {
         if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
           entry.audioConnected = false;
+          this.teardownPeerPlaybackFallback(entry);
           this.teardownPeerAnalyser(peerUid);
         }
         this.callbacks.onP2PChange?.(this.getOpenP2PCount());
@@ -1335,6 +1512,14 @@ export class OnlineRoomClient {
       // MQTT relay remains active
     } finally {
       entry.makingOffer = false;
+      if (
+        entry.pendingRenegotiate &&
+        !this.closedByUser &&
+        entry.pc.signalingState === 'stable'
+      ) {
+        entry.pendingRenegotiate = false;
+        void this.renegotiatePeer(peerUid);
+      }
     }
   }
 
@@ -1433,6 +1618,7 @@ export class OnlineRoomClient {
   private closePeer(peerUid: string) {
     const entry = this.peers.get(peerUid);
     if (!entry) return;
+    this.teardownPeerPlaybackFallback(entry);
     this.teardownPeerAnalyser(peerUid);
     try {
       if (entry.remoteAudio) {
@@ -2036,12 +2222,20 @@ export class OnlineRoomClient {
       if (kind === 'race:response') {
         const challengerId = String(msg.targetId || '');
         const accepted = Boolean(msg.accepted);
+        const trackTheme = (
+          ['crimson', 'snow', 'dark_forest', 'rocks', 'underwater', 'skate'].includes(
+            String(msg.trackTheme || '')
+          )
+            ? String(msg.trackTheme)
+            : 'crimson'
+        ) as KartTrackTheme;
         if (accepted && challengerId) {
           this.stopRaceTimers();
           this.raceMatch = {
             active: true,
             phase: 'countdown',
             targetLaps: 3,
+            trackTheme,
             participants: [challengerId, senderUid],
             names: {
               [challengerId]: this.getPlayerName(challengerId),
@@ -2060,6 +2254,7 @@ export class OnlineRoomClient {
             opponentName: senderName,
             countdownSec: 3,
             targetLaps: 3,
+            trackTheme,
           });
           this.raceMatch.timer = setTimeout(() => {
             if (!this.raceMatch || !this.raceMatch.active || this.closedByUser) return;
@@ -2637,8 +2832,22 @@ export class OnlineRoomClient {
         byName: String(msg.byName || senderName),
       });
     } else if (kind === 'race:invite' && fromOther) {
-      this.callbacks.onRaceInvite?.({ fromId: senderUid, fromName: senderName });
+      const trackTheme = ['crimson', 'snow', 'dark_forest', 'rocks', 'underwater', 'skate'].includes(
+        String(msg.trackTheme || '')
+      )
+        ? (String(msg.trackTheme) as KartTrackTheme)
+        : undefined;
+      this.callbacks.onRaceInvite?.({
+        fromId: senderUid,
+        fromName: senderName,
+        trackTheme,
+      });
     } else if (kind === 'race:start') {
+      const trackTheme = ['crimson', 'snow', 'dark_forest', 'rocks', 'underwater', 'skate'].includes(
+        String(msg.trackTheme || '')
+      )
+        ? (String(msg.trackTheme) as KartTrackTheme)
+        : undefined;
       this.callbacks.onRaceStart?.({
         challengerId: String(msg.challengerId || ''),
         challengerName: String(msg.challengerName || 'Jugador'),
@@ -2646,6 +2855,7 @@ export class OnlineRoomClient {
         opponentName: String(msg.opponentName || 'Jugador'),
         countdownSec: Number(msg.countdownSec || 3),
         targetLaps: Number(msg.targetLaps || 3),
+        trackTheme,
       });
     } else if (kind === 'race:declined' && fromOther) {
       this.callbacks.onRaceDeclined?.({
@@ -2664,7 +2874,7 @@ export class OnlineRoomClient {
         turboTimer: Number(msg.turboTimer || 0),
         spinTimer: Number(msg.spinTimer || 0),
         lap: Number(msg.lap || 1),
-        applesLeft: Number(msg.applesLeft ?? 3),
+        applesLeft: Number(msg.applesLeft ?? 0),
       });
     } else if (kind === 'race:apple' && fromOther) {
       this.callbacks.onRaceApple?.({
@@ -2803,21 +3013,24 @@ export class OnlineRoomClient {
       });
     } else if (kind === 'tag:dash' && fromOther) {
       this.callbacks.onTagDash?.({ fromId: senderUid });
-    } else if (kind === 'tag:tomato' && fromOther) {
-      this.callbacks.onTagTomato?.({
+    } else if (kind === 'tag:hand' && fromOther) {
+      this.callbacks.onTagHandPull?.({
         fromId: senderUid,
         fromName: senderName,
         x: Number(msg.x || 0),
         y: Number(msg.y || 1),
         z: Number(msg.z || 0),
-        vx: Number(msg.vx || 0),
-        vy: Number(msg.vy || 3),
-        vz: Number(msg.vz || 0),
+        yaw: Number(msg.yaw || 0),
+        tx: Number(msg.tx || 0),
+        tz: Number(msg.tz || 0),
       });
-    } else if (kind === 'tag:tomato_hit') {
-      this.callbacks.onTagTomatoHit?.({
+    } else if (kind === 'tag:hand_hit') {
+      this.callbacks.onTagHandHit?.({
         victimId: String(msg.victimId || ''),
+        fromId: senderUid,
         fromName: senderName,
+        pullX: Number(msg.pullX || 0),
+        pullZ: Number(msg.pullZ || 0),
       });
     } else if (kind === 'tag:win') {
       this.callbacks.onTagWin?.({
@@ -2904,13 +3117,13 @@ export class OnlineRoomClient {
 
   public async enableVoiceChat(): Promise<boolean> {
     if (this.closedByUser) return false;
+    // Unlock AudioContext and any queued remote <audio> elements synchronously inside user gesture
+    this.ensureAudioContext();
+    this.unlockAllAudio();
+
     if (this.voiceEnabled && this.localAudioStream) {
       this.setVoiceMuted(false);
-      this.peers.forEach((entry) => {
-        if (entry.remoteAudio && !this.voiceDeafened) {
-          void entry.remoteAudio.play().catch(() => {});
-        }
-      });
+      this.unlockAllAudio();
       return true;
     }
     if (
@@ -2957,8 +3170,7 @@ export class OnlineRoomClient {
       // Resume remote audio elements & hook analysers if peers already sent audio
       this.peers.forEach((entry, pid) => {
         if (entry.remoteAudio) {
-          entry.remoteAudio.muted = this.voiceDeafened;
-          void entry.remoteAudio.play().catch(() => {});
+          this.tryPlayRemoteAudio(entry);
         }
         if (entry.remoteStream && !this.peerAnalysers.has(pid)) {
           this.setupPeerAnalyser(pid, entry.remoteStream);
@@ -3006,14 +3218,18 @@ export class OnlineRoomClient {
 
     this.peers.forEach((entry, pid) => {
       if (entry.audioSenders.length > 0) {
+        const transceivers = entry.pc.getTransceivers();
         for (const sender of entry.audioSenders) {
           try {
-            entry.pc.removeTrack(sender);
+            void sender.replaceTrack(null).catch(() => {});
+            const tr = transceivers.find((t) => t.sender === sender);
+            if (tr && tr.direction === 'sendrecv') {
+              tr.direction = 'recvonly';
+            }
           } catch {
-            // Ignore removeTrack error
+            // Ignore replaceTrack error
           }
         }
-        entry.audioSenders = [];
         void this.renegotiatePeer(pid);
       }
     });
@@ -3026,6 +3242,10 @@ export class OnlineRoomClient {
 
   public setVoiceMuted(muted: boolean) {
     this.voiceMuted = Boolean(muted);
+    if (!this.voiceMuted) {
+      this.ensureAudioContext();
+      this.unlockAllAudio();
+    }
     if (this.localAudioStream) {
       this.localAudioStream.getAudioTracks().forEach((t) => {
         t.enabled = !this.voiceMuted;
@@ -3039,11 +3259,17 @@ export class OnlineRoomClient {
 
   public setVoiceDeafened(deafened: boolean) {
     this.voiceDeafened = Boolean(deafened);
+    if (!this.voiceDeafened) {
+      this.ensureAudioContext();
+    }
     this.peers.forEach((entry, pid) => {
+      if (entry.fallbackAudioGain) {
+        entry.fallbackAudioGain.gain.value = this.voiceDeafened ? 0 : 1;
+      }
       if (entry.remoteAudio) {
         entry.remoteAudio.muted = this.voiceDeafened;
         if (!this.voiceDeafened) {
-          void entry.remoteAudio.play().catch(() => {});
+          this.tryPlayRemoteAudio(entry);
         }
       }
       if (this.voiceDeafened) {
@@ -3288,12 +3514,20 @@ export class OnlineRoomClient {
     this.emitEvent('rope:stop', {});
   }
 
-  public sendRaceInvite(targetId: string) {
-    this.emitEvent('race:invite', {}, targetId);
+  public sendRaceInvite(targetId: string, trackTheme?: KartTrackTheme) {
+    this.emitEvent('race:invite', { trackTheme: trackTheme || 'crimson' }, targetId);
   }
 
-  public sendRaceResponse(targetId: string, accepted: boolean) {
-    this.emitEvent('race:response', { targetId, accepted });
+  public sendRaceResponse(
+    targetId: string,
+    accepted: boolean,
+    trackTheme?: KartTrackTheme
+  ) {
+    this.emitEvent('race:response', {
+      targetId,
+      accepted,
+      trackTheme: trackTheme || 'crimson',
+    });
   }
 
   public sendRaceKart(payload: {
@@ -3314,7 +3548,7 @@ export class OnlineRoomClient {
       turboTimer: clampNum(payload.turboTimer, 0, 20),
       spinTimer: clampNum(payload.spinTimer, 0, 20),
       lap: Math.max(1, Math.min(10, Math.round(payload.lap || 1))),
-      applesLeft: Math.max(0, Math.min(10, Math.round(payload.applesLeft ?? 3))),
+      applesLeft: Math.max(0, Math.min(3, Math.round(payload.applesLeft ?? 0))),
     };
     const p2pOk = this.broadcastP2P('race:kart', clean, false);
     if (!p2pOk) {
@@ -3441,29 +3675,33 @@ export class OnlineRoomClient {
     }
   }
 
-  public sendTagTomato(
+  public sendTagHandPull(
     x: number,
     y: number,
     z: number,
-    vx: number,
-    vy: number,
-    vz: number
+    yaw: number,
+    tx: number,
+    tz: number
   ) {
     const clean = {
       x: clampNum(x, -950, 950),
       y: clampNum(y, -90, 450),
       z: clampNum(z, -950, 950),
-      vx: clampNum(vx, -120, 120),
-      vy: clampNum(vy, -120, 120),
-      vz: clampNum(vz, -120, 120),
+      yaw: normalizeYaw(yaw),
+      tx: clampNum(tx, -950, 950),
+      tz: clampNum(tz, -950, 950),
     };
-    if (!this.broadcastP2P('tag:tomato', clean, true)) {
-      this.emitEvent('tag:tomato', clean);
+    if (!this.broadcastP2P('tag:hand', clean, true)) {
+      this.emitEvent('tag:hand', clean);
     }
   }
 
-  public sendTagTomatoHit(victimId: string) {
-    this.emitEvent('tag:tomato_hit', { victimId });
+  public sendTagHandHit(victimId: string, pullX: number, pullZ: number) {
+    this.emitEvent('tag:hand_hit', {
+      victimId,
+      pullX: clampNum(pullX, -950, 950),
+      pullZ: clampNum(pullZ, -950, 950),
+    });
   }
 
   public sendTagStop() {
@@ -3549,6 +3787,7 @@ export class OnlineRoomClient {
   public close() {
     if (this.closedByUser) return;
     this.closedByUser = true;
+    this.detachAudioUnlockListeners();
     this.stopLavaTimers();
     this.stopRopeTimers();
     this.stopRaceTimers();

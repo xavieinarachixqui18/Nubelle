@@ -296,11 +296,12 @@ export const JUMP_ROPE_ARENA = {
 
 export const KART_TRACK_ARENA = {
   id: 'pista-bocas',
-  name: 'Pista Roja de Bocas',
+  name: 'Pista de Bocas',
   cx: 0,
   cz: -235,
   targetLaps: 3,
-  initialApples: 3,
+  initialApples: 0,
+  maxApples: 3,
 };
 
 export const RABBIT_ROOM_ARENA = {

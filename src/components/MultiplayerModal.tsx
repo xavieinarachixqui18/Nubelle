@@ -9,6 +9,10 @@ import {
   PERRITO_FACE_IMAGE_URL,
 } from '../three/buildBlackDogModel';
 import {
+  KART_TRACK_THEMES,
+  KartTrackTheme,
+} from '../three/buildKartTrack';
+import {
   GameSessionConfig,
   MultiplayerGameId,
   MultiplayerMode,
@@ -115,6 +119,9 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   const [gameMode, setGameMode] = useState<MultiplayerGameId>(
     initialConfig.gameMode || 'free'
   );
+  const [trackTheme, setTrackTheme] = useState<KartTrackTheme>(
+    initialConfig.kartTrackTheme || 'crimson'
+  );
   const [p1Name, setP1Name] = useState(initialConfig.p1Name || 'Nubelle');
   const [p1Character, setP1Character] = useState<CharacterId>(
     initialConfig.p1Character || 'nubelle'
@@ -132,6 +139,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
     if (!isOpen) return;
     setMode(initialConfig.mode);
     setGameMode(initialConfig.gameMode || 'free');
+    setTrackTheme(initialConfig.kartTrackTheme || 'crimson');
     setP1Name(initialConfig.p1Name || 'Nubelle');
     setP1Character(initialConfig.p1Character || 'nubelle');
     setP2Name(initialConfig.p2Name || 'Perrito');
@@ -171,6 +179,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
     onConfirm({
       mode,
       gameMode: mode === 'solo' ? 'free' : gameMode,
+      kartTrackTheme: trackTheme,
       p1Name: p1Name.trim() || (p1Character === 'perrito' ? 'Perrito' : 'Nubelle'),
       p1Character,
       p2Name: p2Name.trim() || (p2Character === 'perrito' ? 'Perrito' : 'Nubelle'),
@@ -366,8 +375,8 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                   },
                   {
                     id: 'kart_race' as MultiplayerGameId,
-                    title: '🏎️ Carrera Bocas (3 Vueltas)',
-                    desc: 'Pista roja con curvas, maestros regañando niños, karts de boca con Turbo y 3 manzanas para hacer girar al rival.',
+                    title: '🏎️ Carrera Bocas (3 Vueltas · 6 Pistas)',
+                    desc: 'Pistas 2x más largas con turbos repartidos. Empieza sin tomates y recoge hasta 3 en el camino (incluye Nevado, Bosque Oscuro, Rocas, Submarina y Skate).',
                   },
                   {
                     id: 'find_rabbit' as MultiplayerGameId,
@@ -382,7 +391,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                   {
                     id: 'tag' as MultiplayerGameId,
                     title: '🌈 Las Traes (60s)',
-                    desc: 'Estira la mano para tocar al rival y volverlo arcoíris. El perseguido acelera 2s cada 15s y el que las trae lanza tomates que frenan 1s.',
+                    desc: 'Estira la mano para tocar al rival y volverlo arcoíris. El perseguido acelera 2s y quien las trae lanza una manota que da un jaloncito y frena 1s.',
                   },
                   {
                     id: 'parkour' as MultiplayerGameId,
@@ -392,29 +401,58 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                   {
                     id: 'tomato_soccer' as MultiplayerGameId,
                     title: '🍅 Fútbol Tomate 2v2 (10 Goles)',
-                    desc: 'Cancha verde al atardecer con balón de tomate e IA de pases. ¡A los 6 goles activas Ultimate arcoíris con doble fuerza!',
+                    desc: 'Cancha verde al atardecer con balón de tomate y bots porteros si faltan jugadores. ¡A los 6 goles activas Ultimate arcoíris con doble fuerza!',
                   },
                 ].map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() => {
-                      tapFeedback();
-                      setGameMode(g.id);
-                    }}
-                    className={`w-full p-2 border-2 text-left transition-all ${
-                      gameMode === g.id
-                        ? 'bg-[#ffe678] border-[#c48312] shadow-[2px_2px_0_#c48312]'
-                        : 'bg-white border-[#ebd899] hover:bg-[#fff9db]'
-                    }`}
-                  >
-                    <p className="font-pixel text-[11px] text-[#5e3a04]">
-                      {g.title}
-                    </p>
-                    <p className="font-body text-[10px] text-[#755823] leading-snug mt-0.5">
-                      {g.desc}
-                    </p>
-                  </button>
+                  <div key={g.id} className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        tapFeedback();
+                        setGameMode(g.id);
+                      }}
+                      className={`w-full p-2 border-2 text-left transition-all ${
+                        gameMode === g.id
+                          ? 'bg-[#ffe678] border-[#c48312] shadow-[2px_2px_0_#c48312]'
+                          : 'bg-white border-[#ebd899] hover:bg-[#fff9db]'
+                      }`}
+                    >
+                      <p className="font-pixel text-[11px] text-[#5e3a04]">
+                        {g.title}
+                      </p>
+                      <p className="font-body text-[10px] text-[#755823] leading-snug mt-0.5">
+                        {g.desc}
+                      </p>
+                    </button>
+                    {g.id === 'kart_race' && gameMode === 'kart_race' && (
+                      <div className="p-2 bg-[#fff6db] border-2 border-[#e0a82e] space-y-1.5">
+                        <span className="block font-pixel text-[10px] text-[#704603]">
+                          🗺️ Elige la Pista de Carrera:
+                        </span>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {KART_TRACK_THEMES.map((tr) => (
+                            <button
+                              key={tr.id}
+                              type="button"
+                              onClick={() => {
+                                tapFeedback();
+                                setTrackTheme(tr.id);
+                              }}
+                              className={`px-2 py-1.5 border-2 text-left transition-colors ${
+                                trackTheme === tr.id
+                                  ? 'bg-[#ffd859] border-[#a86900] text-[#452800]'
+                                  : 'bg-white border-[#ebd396] text-[#664b1e] hover:bg-[#fffbef]'
+                              }`}
+                            >
+                              <p className="font-pixel text-[10px] truncate">
+                                {tr.emoji} {tr.label}
+                              </p>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 ))}
               </div>
             </div>
