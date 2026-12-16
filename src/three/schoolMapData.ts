@@ -314,4 +314,16 @@ export const RABBIT_ROOM_ARENA = {
   targetScore: 3,
 };
 
-
+export const RAINBOW_PARKOUR_ARENA = {
+  id: 'parkour-arcoiris',
+  name: 'Parkour Arcoíris',
+  startX: 0,
+  startZ: 190,
+  checkpointX: 0,
+  checkpointZ: 229,
+  checkpointY: 4.1,
+  endX: 0,
+  endZ: 272,
+  endY: 7.2,
+  cloudDurationSec: 90,
+};

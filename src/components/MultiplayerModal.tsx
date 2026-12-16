@@ -384,6 +384,16 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                     title: '🌈 Las Traes (60s)',
                     desc: 'Estira la mano para tocar al rival y volverlo arcoíris. El perseguido acelera 2s cada 15s y el que las trae lanza tomates que frenan 1s.',
                   },
+                  {
+                    id: 'parkour' as MultiplayerGameId,
+                    title: '☁️ Parkour Arcoíris (Estilo Roblox)',
+                    desc: 'Plataformas móviles de colores vivos que suben y bajan. ¡Toca la nube al final para flotar 1 min 30 s por toda la sala!',
+                  },
+                  {
+                    id: 'tomato_soccer' as MultiplayerGameId,
+                    title: '🍅 Fútbol Tomate 2v2 (10 Goles)',
+                    desc: 'Cancha verde al atardecer con balón de tomate e IA de pases. ¡A los 6 goles activas Ultimate arcoíris con doble fuerza!',
+                  },
                 ].map((g) => (
                   <button
                     key={g.id}

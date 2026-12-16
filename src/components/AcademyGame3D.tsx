@@ -53,6 +53,7 @@ import {
   LAVA_COLORS,
   PARK_ZONE,
   RABBIT_ROOM_ARENA,
+  RAINBOW_PARKOUR_ARENA,
   SCHOOL_BUILDINGS,
   SOCCER_FIELD,
 } from '../three/schoolMapData';
@@ -1003,12 +1004,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     highJump: number;
     superSpeed: number;
     tinyMode: number;
-  }>({ highJump: 0, superSpeed: 0, tinyMode: 0 });
+    cloudFloat: number;
+  }>({ highJump: 0, superSpeed: 0, tinyMode: 0, cloudFloat: 0 });
   const powerUpsRef = useRef<{
     highJump: number;
     superSpeed: number;
     tinyMode: number;
-  }>({ highJump: 0, superSpeed: 0, tinyMode: 0 });
+    cloudFloat: number;
+  }>({ highJump: 0, superSpeed: 0, tinyMode: 0, cloudFloat: 0 });
+  const cloudHoldRef = useRef(false);
+  const cloudHoldP2Ref = useRef(false);
+  const parkourCheckpointRef = useRef<{ maxIdx: number; cooldown: number }>({
+    maxIdx: -1,
+    cooldown: 0,
+  });
 
   // Classroom Minigame Lock State
   const [lockedClassRoom, setLockedClassRoom] = useState<{
@@ -1686,6 +1695,123 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const tagDashQueueRef = useRef<Array<{ isP1: boolean }>>([]);
   const tagTomatoQueueRef = useRef<Array<{ isP1: boolean }>>([]);
 
+  // 7. Fútbol Tomate 2v2 (Cancha verde al atardecer, meta 10 goles, IA de pases, Ultimate a los 6 goles)
+  const [tomatoSoccerHud, setTomatoSoccerHud] = useState<{
+    active: boolean;
+    scoreA: number;
+    scoreB: number;
+    targetGoals: number;
+    p1Team: 'A' | 'B';
+    ultimateA: boolean;
+    ultimateB: boolean;
+    p1SprintCd: number;
+    p1SprintActive: boolean;
+    p2SprintCd: number;
+    p2SprintActive: boolean;
+    teamANames: string;
+    teamBNames: string;
+  }>({
+    active: false,
+    scoreA: 0,
+    scoreB: 0,
+    targetGoals: 10,
+    p1Team: 'A',
+    ultimateA: false,
+    ultimateB: false,
+    p1SprintCd: 0,
+    p1SprintActive: false,
+    p2SprintCd: 0,
+    p2SprintActive: false,
+    teamANames: '',
+    teamBNames: '',
+  });
+  const [incomingSoccerInvite, setIncomingSoccerInvite] = useState<{
+    fromId: string;
+    fromName: string;
+  } | null>(null);
+  const [tomatoSoccerWinner, setTomatoSoccerWinner] = useState<{
+    winnerTeam: 'A' | 'B';
+    scoreA: number;
+    scoreB: number;
+    iWon: boolean;
+    opponentId: string;
+    opponentName: string;
+    isLocal: boolean;
+  } | null>(null);
+  const tomatoSoccerRef = useRef<{
+    active: boolean;
+    isLocal: boolean;
+    isSolo: boolean;
+    autoInvitedOnline: boolean;
+    teamAIds: string[];
+    teamBIds: string[];
+    names: Record<string, string>;
+    p1Team: 'A' | 'B';
+    scoreA: number;
+    scoreB: number;
+    targetGoals: number;
+    goalResetTimer: number;
+    ballX: number;
+    ballY: number;
+    ballZ: number;
+    ballVx: number;
+    ballVy: number;
+    ballVz: number;
+    ballOwnerId: string;
+    ballLastHumanName: string;
+    ballLastTouchedByBot: boolean;
+    ballUltimateShot: boolean;
+    p1SprintTimer: number;
+    p1SprintCd: number;
+    p2SprintTimer: number;
+    p2SprintCd: number;
+    aiDecisionTimer: number;
+    opponentId: string;
+    opponentName: string;
+  }>({
+    active: false,
+    isLocal: false,
+    isSolo: false,
+    autoInvitedOnline: false,
+    teamAIds: [],
+    teamBIds: [],
+    names: {},
+    p1Team: 'A',
+    scoreA: 0,
+    scoreB: 0,
+    targetGoals: 10,
+    goalResetTimer: 0,
+    ballX: SOCCER_FIELD.cx,
+    ballY: 0.45,
+    ballZ: SOCCER_FIELD.cz,
+    ballVx: 0,
+    ballVy: 0,
+    ballVz: 0,
+    ballOwnerId: '',
+    ballLastHumanName: '',
+    ballLastTouchedByBot: false,
+    ballUltimateShot: false,
+    p1SprintTimer: 0,
+    p1SprintCd: 0,
+    p2SprintTimer: 0,
+    p2SprintCd: 0,
+    aiDecisionTimer: 0,
+    opponentId: '',
+    opponentName: '',
+  });
+  const soccerStartQueueRef = useRef<{
+    isLocal: boolean;
+    isSolo: boolean;
+    teamAIds?: string[];
+    teamBIds?: string[];
+    names?: Record<string, string>;
+    opponentId?: string;
+    opponentName?: string;
+  } | null>(null);
+  const soccerSprintQueueRef = useRef<Array<{ isP1: boolean }>>([]);
+  const soccerPassQueueRef = useRef<Array<{ isP1: boolean }>>([]);
+  const soccerShootQueueRef = useRef<Array<{ isP1: boolean }>>([]);
+
   const mapOpenRef = useRef(false);
   mapOpenRef.current = mapOpen;
 
@@ -1960,6 +2086,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         isLocal: true,
         challengerIsIt: true,
       };
+    } else if (sessionConfig.gameMode === 'parkour') {
+      teleportQueueRef.current = {
+        x: RAINBOW_PARKOUR_ARENA.startX,
+        z: RAINBOW_PARKOUR_ARENA.startZ,
+      };
+    } else if (sessionConfig.gameMode === 'tomato_soccer' && !isOnline) {
+      soccerStartQueueRef.current = {
+        isLocal: isLocalSplit,
+        isSolo: !isLocalSplit,
+        opponentName: isLocalSplit ? sessionConfig.p2Name : 'Equipo IA',
+      };
     }
 
     tagRef.current = {
@@ -2011,6 +2148,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const scene = new THREE.Scene();
     const daySkyColor = new THREE.Color(0xdff2ff);
     const forestSkyColor = new THREE.Color(0x090d1a);
+    const sunsetSkyColor = new THREE.Color(0xff9a62);
+    const dayHemiSkyColor = new THREE.Color(0xeef8ff);
+    const dayHemiGroundColor = new THREE.Color(0xffdced);
+    const sunsetHemiSkyColor = new THREE.Color(0xffcfa6);
+    const sunsetHemiGroundColor = new THREE.Color(0x6e3a5c);
+    const daySunColor = new THREE.Color(0xfff6e3);
+    const sunsetSunColor = new THREE.Color(0xff7e33);
     const currentSkyColor = daySkyColor.clone();
     scene.background = currentSkyColor;
     scene.fog = new THREE.FogExp2(0xdff2ff, 0.0022);
@@ -2228,6 +2372,78 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       pm.visible = true;
       spawnShards(sx, 0.35, sz, 'tomatoRed', 14);
       spawnShards(sx, 0.45, sz, 'tomatoDark', 8);
+    };
+
+    // 3D Tomato Soccer Ball + 3 Pooled Medium-AI Bots for Fútbol Tomate 2v2
+    const soccerBallGroup = new THREE.Group();
+    const soccerTomatoGeo = new THREE.SphereGeometry(0.52, 18, 14);
+    const soccerTomatoMat = new THREE.MeshStandardMaterial({
+      color: 0xed1c2e,
+      roughness: 0.22,
+      metalness: 0.05,
+    });
+    const soccerTomatoMesh = new THREE.Mesh(soccerTomatoGeo, soccerTomatoMat);
+    soccerTomatoMesh.scale.set(1.08, 0.86, 1.08);
+    soccerTomatoMesh.castShadow = true;
+    const soccerCalyxGeo = new THREE.BoxGeometry(0.38, 0.07, 0.14);
+    const soccerCalyxMat = new THREE.MeshStandardMaterial({
+      color: 0x2ca842,
+      roughness: 0.45,
+    });
+    const soccerCalyx1 = new THREE.Mesh(soccerCalyxGeo, soccerCalyxMat);
+    soccerCalyx1.position.y = 0.43;
+    const soccerCalyx2 = new THREE.Mesh(soccerCalyxGeo, soccerCalyxMat);
+    soccerCalyx2.position.y = 0.43;
+    soccerCalyx2.rotation.y = Math.PI / 2;
+    const soccerStemGeo = new THREE.CylinderGeometry(0.04, 0.06, 0.22, 6);
+    const soccerStemMesh = new THREE.Mesh(soccerStemGeo, soccerCalyxMat);
+    soccerStemMesh.position.y = 0.52;
+    const soccerAuraGeo = new THREE.TorusGeometry(0.68, 0.06, 8, 24);
+    const soccerAuraMat = new THREE.MeshBasicMaterial({
+      color: 0xffe142,
+      transparent: true,
+      opacity: 0.85,
+    });
+    const soccerAuraRing = new THREE.Mesh(soccerAuraGeo, soccerAuraMat);
+    soccerAuraRing.rotation.x = Math.PI / 2;
+    soccerAuraRing.visible = false;
+    soccerBallGroup.add(
+      soccerTomatoMesh,
+      soccerCalyx1,
+      soccerCalyx2,
+      soccerStemMesh,
+      soccerAuraRing
+    );
+    soccerBallGroup.position.set(SOCCER_FIELD.cx, 0.45, SOCCER_FIELD.cz);
+    soccerBallGroup.visible = false;
+    scene.add(soccerBallGroup);
+
+    // 3D Cloud Mount Helper (shown under player while Parkour Cloud Float 1:30 is active)
+    const cloudMountPuffGeo = new THREE.SphereGeometry(0.36, 10, 8);
+    const cloudMountMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.3,
+      emissive: 0xcbeeff,
+      emissiveIntensity: 0.35,
+    });
+    const createCloudMountMesh = () => {
+      const g = new THREE.Group();
+      const offsets: Array<[number, number, number, number]> = [
+        [0, 0, 0, 1.2],
+        [-0.45, -0.05, 0.08, 0.88],
+        [0.45, -0.05, -0.08, 0.88],
+        [0, -0.06, 0.4, 0.78],
+        [0, -0.06, -0.4, 0.78],
+      ];
+      for (const [ox, oy, oz, sc] of offsets) {
+        const m = new THREE.Mesh(cloudMountPuffGeo, cloudMountMat);
+        m.position.set(ox, oy, oz);
+        m.scale.set(sc * 1.1, sc * 0.65, sc * 1.1);
+        g.add(m);
+      }
+      g.position.set(0, -0.14, 0);
+      g.visible = false;
+      return g;
     };
 
     interface GiantAppleRuntime {
@@ -2541,6 +2757,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const p1EmoteBubble = createEmoteBubbleSprite();
     nubelle.root.add(p1SleepZzz.sprite, p1EmoteBubble.sprite);
 
+    const p1CloudMount = createCloudMountMesh();
+    nubelle.root.add(p1CloudMount);
+
     // Single shared real-time Reflector (shown only when a player looks into a house mirror on GPU)
     const mirrorReflectorGeo = new THREE.PlaneGeometry(3.2, 2.1);
     const mirrorReflector = !isSoftwareGl
@@ -2563,6 +2782,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     let p2Tag: NameTagRuntime | null = null;
     let p2SleepZzz: NameTagRuntime | null = null;
     let p2EmoteBubble: EmoteBubbleRuntime | null = null;
+    let p2CloudMount: THREE.Group | null = null;
     if (p2Rig) {
       p2Rig.root.scale.setScalar(0.84);
       p2Rig.root.position.set(-15.8, 0, 4.2);
@@ -2571,9 +2791,58 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       p2Rig.root.add(p2Tag.sprite);
       p2SleepZzz = createSleepZzzSprite();
       p2EmoteBubble = createEmoteBubbleSprite();
-      p2Rig.root.add(p2SleepZzz.sprite, p2EmoteBubble.sprite);
+      p2CloudMount = createCloudMountMesh();
+      p2Rig.root.add(p2SleepZzz.sprite, p2EmoteBubble.sprite, p2CloudMount);
       scene.add(p2Rig.root);
     }
+
+    // Pooled Medium-Difficulty Soccer AI Bots (only visible during Fútbol Tomate 2v2 when < 4 humans)
+    interface SoccerBotRuntime {
+      id: string;
+      team: 'A' | 'B';
+      rig: NubelleRig;
+      tag: NameTagRuntime;
+      x: number;
+      z: number;
+      yaw: number;
+      active: boolean;
+      moving: boolean;
+      sprint: boolean;
+      passCooldown: number;
+    }
+    const soccerBotSpecs: Array<{
+      id: string;
+      team: 'A' | 'B';
+      char: CharacterId;
+      label: string;
+      bg: string;
+      fg: string;
+    }> = [
+      { id: 'bot-a', team: 'A', char: 'perrito', label: 'IA A · Pases', bg: '#e6f6ff', fg: '#176db8' },
+      { id: 'bot-b1', team: 'B', char: 'nubelle', label: 'IA B · Rival', bg: '#fff3e0', fg: '#cc6012' },
+      { id: 'bot-b2', team: 'B', char: 'perrito', label: 'IA B2 · Pases', bg: '#fff3e0', fg: '#cc6012' },
+    ];
+    const soccerBots: SoccerBotRuntime[] = soccerBotSpecs.map((spec) => {
+      const rig = createCharacterRig(spec.char, maxAniso);
+      rig.root.scale.setScalar(0.84);
+      rig.root.visible = false;
+      const tag = createNameTagSprite(spec.label, spec.bg, spec.fg);
+      rig.root.add(tag.sprite);
+      scene.add(rig.root);
+      return {
+        id: spec.id,
+        team: spec.team,
+        rig,
+        tag,
+        x: SOCCER_FIELD.cx,
+        z: SOCCER_FIELD.cz,
+        yaw: spec.team === 'A' ? Math.PI / 2 : -Math.PI / 2,
+        active: false,
+        moving: false,
+        sprint: false,
+        passCooldown: 0,
+      };
+    });
 
     // Remote Players Map (for Online WebSocket Multiplayer)
     interface RemotePlayerRuntime {
@@ -2959,6 +3228,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 tagRef.current.autoInvitedOnline = true;
                 onlineClient?.sendTagInvite(firstOpp.id);
                 showToast(`🌈 Invitación de Las Traes enviada a ${firstOpp.name}`);
+              } else if (
+                sessionConfig.gameMode === 'tomato_soccer' &&
+                !tomatoSoccerRef.current.active &&
+                !tomatoSoccerRef.current.autoInvitedOnline
+              ) {
+                tomatoSoccerRef.current.autoInvitedOnline = true;
+                onlineClient?.sendSoccerInvite(firstOpp.id);
+                showToast(`🍅 Invitación de Fútbol Tomate 2v2 enviada a ${firstOpp.name}`);
               }
             }
           },
@@ -3021,6 +3298,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               tagRef.current.autoInvitedOnline = true;
               onlineClient?.sendTagInvite(rp.id);
               showToast(`🌈 Invitación de Las Traes enviada a ${rp.name}`);
+            } else if (
+              sessionConfig.gameMode === 'tomato_soccer' &&
+              !tomatoSoccerRef.current.active &&
+              !tomatoSoccerRef.current.autoInvitedOnline
+            ) {
+              tomatoSoccerRef.current.autoInvitedOnline = true;
+              onlineClient?.sendSoccerInvite(rp.id);
+              showToast(`🍅 Invitación de Fútbol Tomate 2v2 enviada a ${rp.name}`);
             }
           },
           onPlayerState: (rp) => {
@@ -4126,6 +4411,132 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             setTagHud((prev) => ({ ...prev, active: false }));
             showToast(`Las Traes terminado por ${payload.byName}`);
           },
+          onSoccerInvite: (payload) => {
+            setIncomingSoccerInvite({ fromId: payload.fromId, fromName: payload.fromName });
+            retroAudio.playDuelStart(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
+          },
+          onSoccerDeclined: (payload) => {
+            showToast(`${payload.fromName} rechazó Fútbol Tomate 2v2`);
+          },
+          onSoccerStart: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const oppId =
+              payload.teamBIds.find((id) => id !== selfId) ||
+              payload.teamAIds.find((id) => id !== selfId) ||
+              '';
+            const oppName = (oppId && payload.names[oppId]) || 'Rival';
+            setTomatoSoccerWinner(null);
+            setTalkModalTarget(null);
+            setIncomingSoccerInvite(null);
+            soccerStartQueueRef.current = {
+              isLocal: false,
+              isSolo: false,
+              teamAIds: payload.teamAIds,
+              teamBIds: payload.teamBIds,
+              names: payload.names,
+              opponentId: oppId,
+              opponentName: oppName,
+            };
+          },
+          onSoccerBall: (payload) => {
+            const sr = tomatoSoccerRef.current;
+            if (!sr.active) return;
+            sr.ballX = payload.x;
+            sr.ballY = payload.y;
+            sr.ballZ = payload.z;
+            sr.ballVx = payload.vx;
+            sr.ballVy = payload.vy;
+            sr.ballVz = payload.vz;
+            sr.ballOwnerId = payload.ownerId;
+            sr.ballUltimateShot = payload.ultimateShot;
+          },
+          onSoccerBotState: (payload) => {
+            if (!tomatoSoccerRef.current.active || onlineClient?.getIsHost()) return;
+            for (const bState of payload.bots) {
+              const bot = soccerBots.find((sb) => sb.id === bState.id);
+              if (!bot) continue;
+              bot.active = true;
+              bot.team = bState.team;
+              bot.x = bState.x;
+              bot.z = bState.z;
+              bot.yaw = bState.yaw;
+              bot.moving = bState.moving;
+              bot.sprint = bState.sprint;
+            }
+          },
+          onSoccerGoal: (payload) => {
+            const sr = tomatoSoccerRef.current;
+            if (!sr.active) return;
+            sr.scoreA = payload.scoreA;
+            sr.scoreB = payload.scoreB;
+            sr.goalResetTimer = 1.4;
+            sr.ballX = SOCCER_FIELD.cx;
+            sr.ballY = 0.65;
+            sr.ballZ = SOCCER_FIELD.cz;
+            sr.ballVx = 0;
+            sr.ballVy = 0;
+            sr.ballVz = 0;
+            sr.ballUltimateShot = false;
+            retroAudio.playSuccess(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 32);
+            const justUnlockedUlt =
+              (payload.team === 'A' && payload.scoreA === 6) ||
+              (payload.team === 'B' && payload.scoreB === 6);
+            showToast(
+              justUnlockedUlt
+                ? `🌈 ¡GOL DE ${payload.scorerName}! ¡ULTIMATE ARCOÍRIS x2 ACTIVADO!`
+                : `🍅 ¡GOL de ${payload.scorerName}! Equipo ${payload.team} (${payload.scoreA}-${payload.scoreB})`
+            );
+          },
+          onSoccerWin: (payload) => {
+            const sr = tomatoSoccerRef.current;
+            const iWon = sr.p1Team === payload.winnerTeam;
+            const oppId = sr.opponentId;
+            const oppName = sr.opponentName;
+            sr.active = false;
+            world.setSoccerArenaMode('grass');
+            nubelle.setRainbowHue?.(0, 0);
+            remotePlayers.forEach((rp) => rp.rig.setRainbowHue?.(0, 0));
+            setTomatoSoccerHud((prev) => ({ ...prev, active: false }));
+            setTomatoSoccerWinner({
+              winnerTeam: payload.winnerTeam,
+              scoreA: payload.scoreA,
+              scoreB: payload.scoreB,
+              iWon,
+              opponentId: oppId,
+              opponentName: oppName,
+              isLocal: false,
+            });
+            if (iWon) {
+              setEconomy((prev) => ({ ...prev, coins: prev.coins + 35 }));
+              retroAudio.playSuccess(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast('🏆 ¡Ganaste Fútbol Tomate 2v2! +35 monedas');
+            } else {
+              retroAudio.playFail(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast(`🍅 Ganó el Equipo ${payload.winnerTeam} (${payload.scoreA}-${payload.scoreB})`);
+            }
+          },
+          onSoccerEnded: (payload) => {
+            tomatoSoccerRef.current.active = false;
+            world.setSoccerArenaMode('grass');
+            nubelle.setRainbowHue?.(0, 0);
+            remotePlayers.forEach((rp) => rp.rig.setRainbowHue?.(0, 0));
+            setTomatoSoccerHud((prev) => ({ ...prev, active: false }));
+            showToast(`Fútbol Tomate terminado por ${payload.byName}`);
+          },
           onPlayerHit: (payload) => {
             const { sfxEnabled: sfx, hapticsEnabled: hap, volume: vol } =
               settingsRef.current;
@@ -4698,6 +5109,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       if (e.code === 'ShiftLeft') {
         if (kartRaceRef.current.active) {
           raceTurboQueueRef.current.push({ isP1: true });
+        } else if (tomatoSoccerRef.current.active) {
+          soccerSprintQueueRef.current.push({ isP1: true });
         } else if (tagRef.current.active) {
           if (tagRef.current.p1IsIt) {
             tagTomatoQueueRef.current.push({ isP1: true });
@@ -4722,6 +5135,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       if (e.code === 'KeyF') {
         if (kartRaceRef.current.active) {
           raceAppleQueueRef.current.push({ isP1: true });
+        } else if (tomatoSoccerRef.current.active) {
+          soccerShootQueueRef.current.push({ isP1: true });
         } else if (manzanotasRef.current.active) {
           slashQueueRef.current.push({ isP1: true });
         } else if (tagRef.current.active && tagRef.current.p1IsIt) {
@@ -4731,7 +5146,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
       if (e.code === 'KeyQ') {
-        if (manzanotasRef.current.active) {
+        if (tomatoSoccerRef.current.active) {
+          soccerPassQueueRef.current.push({ isP1: true });
+        } else if (manzanotasRef.current.active) {
           dodgeQueueRef.current.push({ isP1: true });
         } else if (tagRef.current.active) {
           if (tagRef.current.p1IsIt) {
@@ -4752,6 +5169,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         if (e.code === 'ShiftRight' || e.code === 'Enter' || e.code === 'Numpad0') {
           if (kartRaceRef.current.active) {
             raceTurboQueueRef.current.push({ isP1: false });
+          } else if (e.code === 'ShiftRight' && tomatoSoccerRef.current.active) {
+            soccerSprintQueueRef.current.push({ isP1: false });
           } else {
             jump2QueuedRef.current = true;
           }
@@ -4759,6 +5178,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         if (e.code === 'KeyK') {
           if (kartRaceRef.current.active) {
             raceAppleQueueRef.current.push({ isP1: false });
+          } else if (tomatoSoccerRef.current.active) {
+            soccerShootQueueRef.current.push({ isP1: false });
           } else if (manzanotasRef.current.active) {
             slashQueueRef.current.push({ isP1: false });
           } else if (tagRef.current.active) {
@@ -4772,7 +5193,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }
         }
         if (e.code === 'KeyO') {
-          if (manzanotasRef.current.active) {
+          if (tomatoSoccerRef.current.active) {
+            soccerPassQueueRef.current.push({ isP1: false });
+          } else if (manzanotasRef.current.active) {
             dodgeQueueRef.current.push({ isP1: false });
           } else if (tagRef.current.active) {
             if (!tagRef.current.p1IsIt) {
@@ -4889,8 +5312,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       triggerAndroidHaptic(hap, 45);
       showToast(
         reason === 'window'
-          ? '¡Un Prefecto te vio romper una ventana! A Detención (perderás tus monedas al salir)'
-          : '¡Un Prefecto te vio golpear! A Detención (perderás tus monedas al salir)'
+          ? '¡Un Prefecto te vio romper una ventana! A Detención (-30 monedas al salir)'
+          : '¡Un Prefecto te vio golpear! A Detención (-30 monedas al salir)'
       );
     };
 
@@ -5347,6 +5770,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         } else if (isP1 && economyRef.current.equipped.speedBoost) {
           baseSpeed = 14.5;
         }
+        if (powerUpsRef.current.cloudFloat > 0) {
+          baseSpeed *= 1.32;
+        }
+        if (tomatoSoccerRef.current.active) {
+          const sr = tomatoSoccerRef.current;
+          const sprintT = isP1 ? sr.p1SprintTimer : sr.p2SprintTimer;
+          if (sprintT > 0) {
+            baseSpeed *= 1.58;
+          }
+        }
         if (tagRef.current.active) {
           const tr = tagRef.current;
           const isThisIt = tr.isLocal ? (isP1 ? tr.p1IsIt : !tr.p1IsIt) : isP1 && tr.p1IsIt;
@@ -5512,8 +5945,25 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             actor.y = 0.85 + Math.cos(ang) * 0.14;
           }
         } else if (!actor.sittingOn && !actor.lyingOn) {
-          if (!actor.grounded || actor.y > floorY + 0.02) {
-            actor.vy -= 19.5 * delta;
+          const hasCloud = powerUpsRef.current.cloudFloat > 0;
+          const holdingFloat =
+            hasCloud &&
+            (isP1
+              ? Boolean(keysRef.current['Space'] || cloudHoldRef.current)
+              : Boolean(keysRef.current['Enter'] || keysRef.current['Numpad0'] || cloudHoldP2Ref.current));
+
+          if (holdingFloat) {
+            actor.vy = actor.y >= 22 ? Math.min(actor.vy, 0) : Math.min(7.2, Math.max(actor.vy + 20 * delta, 4.8));
+            actor.grounded = false;
+          }
+
+          if (!actor.grounded || actor.y > floorY + (actor.grounded ? 0.28 : 0.02)) {
+            if (hasCloud && !holdingFloat) {
+              actor.vy -= 4.5 * delta;
+              actor.vy = Math.max(actor.vy, -2.4);
+            } else if (!holdingFloat) {
+              actor.vy -= 19.5 * delta;
+            }
             actor.y += actor.vy * delta;
             if (actor.y <= floorY) {
               actor.y = floorY;
@@ -5613,7 +6063,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
+      if (isP1) {
+        p1CloudMount.visible = powerUpsRef.current.cloudFloat > 0;
+        if (p1CloudMount.visible) {
+          p1CloudMount.position.y = -0.14 + Math.sin(t * 4.2) * 0.05;
+        }
+      } else if (p2CloudMount) {
+        p2CloudMount.visible = powerUpsRef.current.cloudFloat > 0;
+        if (p2CloudMount.visible) {
+          p2CloudMount.position.y = -0.14 + Math.sin(t * 4.2 + 1) * 0.05;
+        }
+      }
+
       const trNow = tagRef.current;
+      const srNow = tomatoSoccerRef.current;
       const reachTimer =
         trNow.active && (isP1 ? trNow.p1ReachTimer : trNow.p2ReachTimer) > 0
           ? isP1
@@ -5626,6 +6089,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const hueIntensity =
           rbT > 0 ? Math.min(1, rbT / 0.8) : isThisIt ? 0.78 : 0;
         actorRig.setRainbowHue?.(hueIntensity, t * 1.15);
+      } else if (srNow.active) {
+        const actorTeam: 'A' | 'B' = srNow.isLocal
+          ? isP1
+            ? 'A'
+            : 'B'
+          : srNow.p1Team;
+        const hasUlt = actorTeam === 'A' ? srNow.scoreA >= 6 : srNow.scoreB >= 6;
+        actorRig.setRainbowHue?.(hasUlt ? 1 : 0, t * 1.55);
       } else {
         actorRig.setRainbowHue?.(0, 0);
       }
@@ -5675,6 +6146,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     let lastPuHj = -1;
     let lastPuSs = -1;
     let lastPuTm = -1;
+    let lastPuCf = -1;
     let lastQActive = false;
     let lastQCol = -1;
     let lastQDist = -1;
@@ -6192,9 +6664,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       // Tick Timed Power-Ups
       const pu = powerUpsRef.current;
       const wasTiny = pu.tinyMode > 0;
+      const wasCloud = pu.cloudFloat > 0;
       if (pu.highJump > 0) pu.highJump = Math.max(0, pu.highJump - delta);
       if (pu.superSpeed > 0) pu.superSpeed = Math.max(0, pu.superSpeed - delta);
       if (pu.tinyMode > 0) pu.tinyMode = Math.max(0, pu.tinyMode - delta);
+      if (pu.cloudFloat > 0) pu.cloudFloat = Math.max(0, pu.cloudFloat - delta);
 
       const curQuestInfo = world.getPowerUpQuestInfo();
       if (curQuestInfo.active && curQuestInfo.kind && pu[curQuestInfo.kind] <= 0) {
@@ -6211,6 +6685,91 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           player.z = safe.z;
         }
         showToast('Tu tamaño volvió a la normalidad');
+      }
+      if (wasCloud && pu.cloudFloat <= 0) {
+        showToast('☁️ Se acabó el tiempo de la Nube Voladora');
+      }
+
+      // Rainbow Parkour Checkpoint, Finish Cloud Reward (1m30s) & Fall Respawn
+      if (
+        !tomatoSoccerRef.current.active &&
+        !kartRaceRef.current.active &&
+        !miniScreamRef.current.active
+      ) {
+        const progIdx = world.parkour.getPlatformProgress(player.x, player.y, player.z);
+        if (progIdx >= 5 && parkourCheckpointRef.current.maxIdx < 5) {
+          parkourCheckpointRef.current.maxIdx = 5;
+          retroAudio.playCoin(
+            settingsRef.current.sfxEnabled,
+            settingsRef.current.volume
+          );
+          triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 16);
+          showToast('🚩 ¡Checkpoint del Parkour Arcoíris alcanzado!');
+        }
+        const finishCloudPos = world.parkour.getFinishCloudPos();
+        const distToFinishCloud = Math.hypot(
+          player.x - finishCloudPos.x,
+          player.z - finishCloudPos.z
+        );
+        const dyFinishCloud = Math.abs(player.y + 0.85 - finishCloudPos.y);
+        if (distToFinishCloud <= 2.45 && dyFinishCloud <= 2.3 && pu.cloudFloat < 87) {
+          pu.cloudFloat = RAINBOW_PARKOUR_ARENA.cloudDurationSec;
+          world.parkour.setCloudCollectedCooldown(3);
+          setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+          for (let ci = 0; ci < 12; ci++) {
+            const ang = (ci / 12) * Math.PI * 2;
+            spawnRainbowTrail(
+              finishCloudPos.x + Math.cos(ang) * 0.8,
+              finishCloudPos.y,
+              finishCloudPos.z + Math.sin(ang) * 0.8,
+              ci,
+              Math.cos(ang) * 3.2,
+              2.2,
+              Math.sin(ang) * 3.2,
+              0.65
+            );
+          }
+          retroAudio.playPowerup(
+            settingsRef.current.sfxEnabled,
+            settingsRef.current.volume
+          );
+          triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 28);
+          showToast('☁️ ¡Nube Voladora activada por 1 min 30 s! (+25 monedas)');
+        }
+        if (
+          pu.cloudFloat <= 0 &&
+          world.parkour.isInCourseBounds(player.x, player.z) &&
+          player.z > RAINBOW_PARKOUR_ARENA.startZ + 3.5 &&
+          player.y <= 0.24 &&
+          player.grounded
+        ) {
+          const respawn =
+            parkourCheckpointRef.current.maxIdx >= 5
+              ? world.parkour.getCheckpointPos()
+              : world.parkour.getStartPos();
+          player.x = respawn.x;
+          player.y = respawn.y;
+          player.z = respawn.z;
+          player.vy = 0;
+          showToast('🌈 ¡Caíste! Volviendo al Parkour');
+        }
+        if (
+          isLocalSplit &&
+          pu.cloudFloat <= 0 &&
+          world.parkour.isInCourseBounds(player2.x, player2.z) &&
+          player2.z > RAINBOW_PARKOUR_ARENA.startZ + 3.5 &&
+          player2.y <= 0.24 &&
+          player2.grounded
+        ) {
+          const respawn =
+            parkourCheckpointRef.current.maxIdx >= 5
+              ? world.parkour.getCheckpointPos()
+              : world.parkour.getStartPos();
+          player2.x = respawn.x + 1.2;
+          player2.y = respawn.y;
+          player2.z = respawn.z;
+          player2.vy = 0;
+        }
       }
 
       // Tick Detention Countdown & Exit Fine
@@ -6236,7 +6795,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }
           if (detentionRef.current.lockedTimer === 0) {
             setDetentionHud({ active: true, secondsLeft: 0, canExit: true });
-            showToast('¡Tiempo cumplido! Al salir de detención perderás tus monedas');
+            showToast('¡Tiempo cumplido! Al salir de detención perderás 30 monedas');
           }
         } else if (detBld) {
           const insideDet =
@@ -6248,13 +6807,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             detentionRef.current.pendingFine = false;
             detentionRef.current.active = false;
             setDetentionHud({ active: false, secondsLeft: 0, canExit: false });
-            setEconomy((prev) => ({ ...prev, coins: 0 }));
+            setEconomy((prev) => ({ ...prev, coins: Math.max(0, prev.coins - 30) }));
             retroAudio.playFail(
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
             triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 32);
-            showToast('¡Saliste de Detención y perdiste todas tus monedas!');
+            showToast('¡Saliste de Detención (-30 monedas)!');
           }
         }
       }
@@ -6301,7 +6860,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         setRidingSeesaw(false);
         player.x = teleportQueueRef.current.x;
         player.z = teleportQueueRef.current.z;
-        player.y = 0;
+        player.y = groundHeightAt(
+          teleportQueueRef.current.x,
+          teleportQueueRef.current.z
+        );
         player.vy = 0;
         if (isLocalSplit) {
           player2.sittingOn = null;
@@ -6312,7 +6874,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           setRidingSeesawP2(false);
           player2.x = teleportQueueRef.current.x + 2.4;
           player2.z = teleportQueueRef.current.z;
-          player2.y = 0;
+          player2.y = groundHeightAt(
+            teleportQueueRef.current.x + 2.4,
+            teleportQueueRef.current.z
+          );
           player2.vy = 0;
         }
         teleportQueueRef.current = null;
@@ -7041,33 +7606,750 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
-      // Dark-Forest Atmosphere Transition when inside Jump Rope Clearing or Match
+      // Start Fútbol Tomate 2v2 Minigame
+      if (soccerStartQueueRef.current) {
+        const info = soccerStartQueueRef.current;
+        soccerStartQueueRef.current = null;
+        duelRef.current.active = false;
+        manzanotasRef.current.active = false;
+        jumpRopeRef.current.active = false;
+        kartRaceRef.current.active = false;
+        findRabbitRef.current.active = false;
+        floorLavaRef.current.active = false;
+        miniScreamRef.current.active = false;
+        tagRef.current.active = false;
+        world.setSoccerArenaMode('grass');
+        clearTomatoPuddles();
+
+        const selfId = onlineClient?.selfId || 'local-p1';
+        let teamAIds: string[] = [];
+        let teamBIds: string[] = [];
+        let namesMap: Record<string, string> = {};
+        if (info.isSolo) {
+          teamAIds = ['local-p1'];
+          teamBIds = [];
+          namesMap = { 'local-p1': sessionConfig.p1Name };
+        } else if (info.isLocal) {
+          teamAIds = ['local-p1'];
+          teamBIds = ['local-p2'];
+          namesMap = {
+            'local-p1': sessionConfig.p1Name,
+            'local-p2': sessionConfig.p2Name,
+          };
+        } else {
+          teamAIds = info.teamAIds?.slice() || [selfId];
+          teamBIds = info.teamBIds?.slice() || [];
+          namesMap = { ...(info.names || {}) };
+        }
+        const p1Team: 'A' | 'B' =
+          !info.isLocal && !info.isSolo && teamBIds.includes(selfId) ? 'B' : 'A';
+
+        player.sittingOn = null;
+        player.preSitPos = null;
+        player.slideAnim = null;
+        nubelle.bodyGroup.rotation.set(0, 0, 0);
+        const aIdx = Math.max(0, teamAIds.indexOf(selfId));
+        const bIdx = Math.max(0, teamBIds.indexOf(selfId));
+        if (p1Team === 'A') {
+          player.x = SOCCER_FIELD.cx - 8.0;
+          player.z = SOCCER_FIELD.cz + (aIdx === 0 ? -3.0 : 3.0);
+          player.yaw = Math.PI / 2;
+        } else {
+          player.x = SOCCER_FIELD.cx + 8.0;
+          player.z = SOCCER_FIELD.cz + (bIdx === 0 ? -3.0 : 3.0);
+          player.yaw = -Math.PI / 2;
+        }
+        player.y = 0;
+        player.vy = 0;
+
+        if (isLocalSplit && p2Rig) {
+          player2.sittingOn = null;
+          player2.preSitPos = null;
+          player2.slideAnim = null;
+          p2Rig.bodyGroup.rotation.set(0, 0, 0);
+          player2.x = SOCCER_FIELD.cx + 8.0;
+          player2.z = SOCCER_FIELD.cz - 3.0;
+          player2.y = 0;
+          player2.vy = 0;
+          player2.yaw = -Math.PI / 2;
+        }
+
+        // Activate medium-difficulty passing-only AI bots for any empty 2v2 slots
+        const needBotA = teamAIds.length < 2;
+        const needBotB1 = teamBIds.length < 2;
+        const needBotB2 = teamBIds.length < 1;
+        soccerBots.forEach((sb) => {
+          sb.passCooldown = 0.6;
+          sb.moving = false;
+          sb.sprint = false;
+          if (sb.id === 'bot-a') {
+            sb.active = needBotA;
+            sb.x = SOCCER_FIELD.cx - 9.5;
+            sb.z = SOCCER_FIELD.cz + 4.5;
+            sb.yaw = Math.PI / 2;
+          } else if (sb.id === 'bot-b1') {
+            sb.active = needBotB1;
+            sb.x = SOCCER_FIELD.cx + 9.5;
+            sb.z = SOCCER_FIELD.cz + 4.5;
+            sb.yaw = -Math.PI / 2;
+          } else {
+            sb.active = needBotB2;
+            sb.x = SOCCER_FIELD.cx + 7.5;
+            sb.z = SOCCER_FIELD.cz - 4.5;
+            sb.yaw = -Math.PI / 2;
+          }
+          sb.rig.root.visible = sb.active;
+          sb.rig.root.position.set(sb.x, 0, sb.z);
+          sb.rig.root.rotation.y = sb.yaw;
+        });
+
+        tomatoSoccerRef.current = {
+          active: true,
+          isLocal: info.isLocal,
+          isSolo: info.isSolo,
+          autoInvitedOnline: !info.isLocal && !info.isSolo,
+          teamAIds,
+          teamBIds,
+          names: namesMap,
+          p1Team,
+          scoreA: 0,
+          scoreB: 0,
+          targetGoals: 10,
+          goalResetTimer: 0.7,
+          ballX: SOCCER_FIELD.cx,
+          ballY: 0.52,
+          ballZ: SOCCER_FIELD.cz,
+          ballVx: 0,
+          ballVy: 0,
+          ballVz: 0,
+          ballOwnerId: '',
+          ballLastHumanName: sessionConfig.p1Name,
+          ballLastTouchedByBot: false,
+          ballUltimateShot: false,
+          p1SprintTimer: 0,
+          p1SprintCd: 0,
+          p2SprintTimer: 0,
+          p2SprintCd: 0,
+          aiDecisionTimer: 0,
+          opponentId: info.opponentId || '',
+          opponentName: info.opponentName || 'Equipo B',
+        };
+        soccerSprintQueueRef.current = [];
+        soccerPassQueueRef.current = [];
+        soccerShootQueueRef.current = [];
+        setTomatoSoccerWinner(null);
+        setTalkModalTarget(null);
+        const tANames = [
+          ...teamAIds.map((id) => namesMap[id] || 'Jugador'),
+          ...(needBotA ? ['IA A'] : []),
+        ].join(' + ');
+        const tBNames = [
+          ...teamBIds.map((id) => namesMap[id] || 'Rival'),
+          ...(needBotB1 ? ['IA B1'] : []),
+          ...(needBotB2 ? ['IA B2'] : []),
+        ].join(' + ');
+        setTomatoSoccerHud({
+          active: true,
+          scoreA: 0,
+          scoreB: 0,
+          targetGoals: 10,
+          p1Team,
+          ultimateA: false,
+          ultimateB: false,
+          p1SprintCd: 0,
+          p1SprintActive: false,
+          p2SprintCd: 0,
+          p2SprintActive: false,
+          teamANames: tANames,
+          teamBNames: tBNames,
+        });
+        retroAudio.playDuelStart(
+          settingsRef.current.sfxEnabled,
+          settingsRef.current.volume
+        );
+        showToast(
+          '⚽🍅 ¡Fútbol Tomate 2v2 al atardecer! Meta: 10 goles (Ultimate arcoíris x2 a los 6)'
+        );
+      }
+
+      // Tick Fútbol Tomate 2v2 Minigame
+      const sr = tomatoSoccerRef.current;
+      if (sr.active) {
+        soccerBallGroup.visible = true;
+        if (sr.goalResetTimer > 0) sr.goalResetTimer = Math.max(0, sr.goalResetTimer - delta);
+        if (sr.p1SprintTimer > 0) sr.p1SprintTimer = Math.max(0, sr.p1SprintTimer - delta);
+        if (sr.p1SprintCd > 0) sr.p1SprintCd = Math.max(0, sr.p1SprintCd - delta);
+        if (sr.p2SprintTimer > 0) sr.p2SprintTimer = Math.max(0, sr.p2SprintTimer - delta);
+        if (sr.p2SprintCd > 0) sr.p2SprintCd = Math.max(0, sr.p2SprintCd - delta);
+
+        // Sprint queue
+        while (soccerSprintQueueRef.current.length > 0) {
+          const ev = soccerSprintQueueRef.current.shift()!;
+          if (ev.isP1) {
+            if (sr.p1SprintCd <= 0) {
+              sr.p1SprintTimer = 2.6;
+              sr.p1SprintCd = 6.0;
+              retroAudio.playSpeedBoost(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 18);
+            }
+          } else if (isLocalSplit && sr.p2SprintCd <= 0) {
+            sr.p2SprintTimer = 2.6;
+            sr.p2SprintCd = 6.0;
+            retroAudio.playSpeedBoost(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+          }
+        }
+
+        const kickBallImmediate = (
+          vx: number,
+          vy: number,
+          vz: number,
+          ownerId: string,
+          ultimateShot: boolean
+        ) => {
+          sr.ballVx = vx;
+          sr.ballVy = vy;
+          sr.ballVz = vz;
+          sr.ballOwnerId = ownerId;
+          sr.ballUltimateShot = ultimateShot;
+          if (!sr.isLocal && !sr.isSolo && isOnline) {
+            onlineClient?.sendSoccerBall({
+              x: sr.ballX,
+              y: sr.ballY,
+              z: sr.ballZ,
+              vx,
+              vy,
+              vz,
+              ownerId,
+              ultimateShot,
+            });
+          }
+        };
+
+        // Cross Pass queue (Pase Cruzado toward teammate)
+        while (soccerPassQueueRef.current.length > 0) {
+          const ev = soccerPassQueueRef.current.shift()!;
+          const actor = ev.isP1 || !isLocalSplit ? player : player2;
+          const actorTeam: 'A' | 'B' =
+            sr.isLocal && !ev.isP1 ? 'B' : sr.p1Team;
+          const actorName =
+            ev.isP1 || !isLocalSplit ? sessionConfig.p1Name : sessionConfig.p2Name;
+          const dBall = Math.hypot(sr.ballX - actor.x, sr.ballZ - actor.z);
+          if (dBall <= 3.6 && sr.goalResetTimer <= 0) {
+            // Pick teammate (human or same-team AI bot)
+            let tx = actor.x + (actorTeam === 'A' ? 7 : -7);
+            let tz =
+              actor.z < SOCCER_FIELD.cz
+                ? SOCCER_FIELD.cz + 4.5
+                : SOCCER_FIELD.cz - 4.5;
+            let foundMate = false;
+            if (!sr.isLocal && !sr.isSolo && isOnline) {
+              const mateIds = actorTeam === 'A' ? sr.teamAIds : sr.teamBIds;
+              for (const mid of mateIds) {
+                if (mid === (onlineClient?.selfId || '')) continue;
+                const mrp = remotePlayers.get(mid);
+                if (mrp) {
+                  tx = mrp.renderX + (actorTeam === 'A' ? 2.5 : -2.5);
+                  tz = mrp.renderZ;
+                  foundMate = true;
+                  break;
+                }
+              }
+            }
+            if (!foundMate) {
+              const mateBot = soccerBots.find(
+                (sb) => sb.active && sb.team === actorTeam
+              );
+              if (mateBot) {
+                tx = mateBot.x + (actorTeam === 'A' ? 2.2 : -2.2);
+                tz = mateBot.z;
+              }
+            }
+            const dx = tx - sr.ballX;
+            const dz = tz - sr.ballZ;
+            const dist = Math.max(0.5, Math.hypot(dx, dz));
+            const passSpeed = Math.min(18.5, Math.max(11.5, dist * 1.1));
+            sr.ballLastHumanName = actorName;
+            sr.ballLastTouchedByBot = false;
+            kickBallImmediate(
+              (dx / dist) * passSpeed,
+              4.3,
+              (dz / dist) * passSpeed,
+              ev.isP1 ? onlineClient?.selfId || 'local-p1' : 'local-p2',
+              false
+            );
+            retroAudio.playRainbowThrow(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 16);
+          }
+        }
+
+        // Direct Shot queue (Tiro Directo - 2x force + rainbow glow when score >= 6)
+        while (soccerShootQueueRef.current.length > 0) {
+          const ev = soccerShootQueueRef.current.shift()!;
+          const actor = ev.isP1 || !isLocalSplit ? player : player2;
+          const actorTeam: 'A' | 'B' =
+            sr.isLocal && !ev.isP1 ? 'B' : sr.p1Team;
+          const actorName =
+            ev.isP1 || !isLocalSplit ? sessionConfig.p1Name : sessionConfig.p2Name;
+          const dBall = Math.hypot(sr.ballX - actor.x, sr.ballZ - actor.z);
+          if (dBall <= 3.6 && sr.goalResetTimer <= 0) {
+            const teamScore = actorTeam === 'A' ? sr.scoreA : sr.scoreB;
+            const hasUlt = teamScore >= 6;
+            const targetGoalX =
+              actorTeam === 'A' ? SOCCER_FIELD.cx + 16.5 : SOCCER_FIELD.cx - 16.5;
+            const aimZ = THREE.MathUtils.clamp(
+              SOCCER_FIELD.cz + Math.cos(actor.yaw) * 1.6,
+              SOCCER_FIELD.cz - 2.2,
+              SOCCER_FIELD.cz + 2.2
+            );
+            const dx = targetGoalX - sr.ballX;
+            const dz = aimZ - sr.ballZ;
+            const dist = Math.max(0.5, Math.hypot(dx, dz));
+            // 19 m/s normal shot, exact 2x (38 m/s) during 6-goal Ultimate!
+            const shotSpeed = hasUlt ? 38.0 : 19.0;
+            sr.ballLastHumanName = actorName;
+            sr.ballLastTouchedByBot = false;
+            kickBallImmediate(
+              (dx / dist) * shotSpeed,
+              hasUlt ? 2.6 : 4.1,
+              (dz / dist) * shotSpeed,
+              ev.isP1 ? onlineClient?.selfId || 'local-p1' : 'local-p2',
+              hasUlt
+            );
+            if (hasUlt) {
+              for (let ri = 0; ri < 10; ri++) {
+                spawnRainbowTrail(
+                  sr.ballX,
+                  sr.ballY,
+                  sr.ballZ,
+                  ri,
+                  (Math.random() - 0.5) * 3,
+                  1.8 + Math.random() * 2,
+                  (Math.random() - 0.5) * 3,
+                  0.55
+                );
+              }
+              retroAudio.playPowerup(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast('🌈 ¡TIRO ULTIMATE ARCOÍRIS x2!');
+            } else {
+              retroAudio.playRainbowThrow(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+            }
+            triggerAndroidHaptic(
+              settingsRef.current.hapticsEnabled,
+              hasUlt ? 34 : 20
+            );
+          }
+        }
+
+        const isBallHost =
+          sr.isLocal || sr.isSolo || !isOnline || Boolean(onlineClient?.getIsHost());
+
+        if (isBallHost) {
+          // Gentle human dribble contact when walking into the tomato ball
+          const applyDribble = (actor: PlayerRuntime, name: string, id: string) => {
+            if (sr.goalResetTimer > 0) return;
+            const dx = sr.ballX - actor.x;
+            const dz = sr.ballZ - actor.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist < 1.1 && Math.abs(sr.ballY - actor.y) < 1.6) {
+              const nx = dist > 0.05 ? dx / dist : Math.sin(actor.yaw);
+              const nz = dist > 0.05 ? dz / dist : Math.cos(actor.yaw);
+              const pushSpd = actor.isMoving ? 9.5 : 5.0;
+              sr.ballVx = nx * pushSpd;
+              sr.ballVz = nz * pushSpd;
+              sr.ballVy = Math.max(sr.ballVy, 1.4);
+              sr.ballX = actor.x + nx * 1.15;
+              sr.ballZ = actor.z + nz * 1.15;
+              sr.ballOwnerId = id;
+              sr.ballLastHumanName = name;
+              sr.ballLastTouchedByBot = false;
+              sr.ballUltimateShot = false;
+            }
+          };
+          applyDribble(
+            player,
+            sessionConfig.p1Name,
+            onlineClient?.selfId || 'local-p1'
+          );
+          if (isLocalSplit) {
+            applyDribble(player2, sessionConfig.p2Name, 'local-p2');
+          }
+
+          // Medium-Difficulty AI Bots: ONLY pass to teammates and advance, NEVER score goals!
+          for (let i = 0; i < soccerBots.length; i++) {
+            const bot = soccerBots[i];
+            if (!bot.active) continue;
+            if (bot.passCooldown > 0) {
+              bot.passCooldown = Math.max(0, bot.passCooldown - delta);
+            }
+            const attackDir = bot.team === 'A' ? 1 : -1;
+            const safeMaxX = SOCCER_FIELD.cx + 10.6;
+            const safeMinX = SOCCER_FIELD.cx - 10.6;
+            const dBall = Math.hypot(sr.ballX - bot.x, sr.ballZ - bot.z);
+
+            // Medium AI pursues ball when near/on its half, otherwise supports on wing
+            let targetX = sr.ballX - attackDir * 0.55;
+            let targetZ = sr.ballZ;
+            const humanMate =
+              bot.team === sr.p1Team
+                ? player
+                : isLocalSplit
+                  ? player2
+                  : null;
+            if (humanMate && Math.hypot(sr.ballX - humanMate.x, sr.ballZ - humanMate.z) < dBall - 1.5) {
+              // Run into open passing lane ahead of teammate without ever entering enemy goal box
+              targetX = THREE.MathUtils.clamp(
+                humanMate.x + attackDir * 5.2,
+                safeMinX,
+                safeMaxX
+              );
+              targetZ =
+                humanMate.z < SOCCER_FIELD.cz
+                  ? SOCCER_FIELD.cz + 5.2
+                  : SOCCER_FIELD.cz - 5.2;
+            } else {
+              targetX = THREE.MathUtils.clamp(targetX, safeMinX, safeMaxX);
+              targetZ = THREE.MathUtils.clamp(
+                targetZ,
+                SOCCER_FIELD.cz - 9.8,
+                SOCCER_FIELD.cz + 9.8
+              );
+            }
+
+            const mdx = targetX - bot.x;
+            const mdz = targetZ - bot.z;
+            const mdist = Math.hypot(mdx, mdz);
+            if (mdist > 0.35 && sr.goalResetTimer <= 0) {
+              const botSpd = 5.1; // Medium difficulty pace
+              bot.x = THREE.MathUtils.clamp(
+                bot.x + (mdx / mdist) * botSpd * delta,
+                safeMinX,
+                safeMaxX
+              );
+              bot.z = THREE.MathUtils.clamp(
+                bot.z + (mdz / mdist) * botSpd * delta,
+                SOCCER_FIELD.cz - 10.2,
+                SOCCER_FIELD.cz + 10.2
+              );
+              bot.yaw = Math.atan2(mdx, mdz);
+              bot.moving = true;
+            } else {
+              bot.moving = false;
+            }
+
+            // When bot reaches ball: ONLY pass to teammate or lateral midfield (NEVER toward goal!)
+            if (sr.goalResetTimer <= 0 && dBall <= 1.55 && bot.passCooldown <= 0) {
+              bot.passCooldown = 1.25;
+              let passX = SOCCER_FIELD.cx + attackDir * 4.5;
+              let passZ =
+                bot.z < SOCCER_FIELD.cz
+                  ? SOCCER_FIELD.cz + 5.0
+                  : SOCCER_FIELD.cz - 5.0;
+
+              // Prefer human teammate on same team
+              let foundHumanMate = false;
+              if (bot.team === sr.p1Team) {
+                passX = player.x + attackDir * 1.4;
+                passZ = player.z;
+                foundHumanMate = true;
+              } else if (sr.isLocal) {
+                passX = player2.x + attackDir * 1.4;
+                passZ = player2.z;
+                foundHumanMate = true;
+              } else if (isOnline) {
+                const mateIds = bot.team === 'A' ? sr.teamAIds : sr.teamBIds;
+                for (const mid of mateIds) {
+                  const mrp = remotePlayers.get(mid);
+                  if (mrp) {
+                    passX = mrp.renderX + attackDir * 1.4;
+                    passZ = mrp.renderZ;
+                    foundHumanMate = true;
+                    break;
+                  }
+                }
+              }
+              if (!foundHumanMate) {
+                const otherBot = soccerBots.find(
+                  (ob) => ob.active && ob.team === bot.team && ob.id !== bot.id
+                );
+                if (otherBot) {
+                  passX = otherBot.x;
+                  passZ = otherBot.z;
+                }
+              }
+              // Strictly clamp pass target inside midfield box so bots NEVER accidentally shoot into goal!
+              passX = THREE.MathUtils.clamp(passX, safeMinX, safeMaxX);
+              passZ = THREE.MathUtils.clamp(
+                passZ,
+                SOCCER_FIELD.cz - 9.0,
+                SOCCER_FIELD.cz + 9.0
+              );
+
+              const pdx = passX - sr.ballX;
+              const pdz = passZ - sr.ballZ;
+              const pdist = Math.max(0.5, Math.hypot(pdx, pdz));
+              const passSpd = Math.min(13.0, Math.max(8.5, pdist * 0.95));
+              sr.ballVx = (pdx / pdist) * passSpd;
+              sr.ballVy = 2.4;
+              sr.ballVz = (pdz / pdist) * passSpd;
+              sr.ballOwnerId = bot.id;
+              sr.ballLastTouchedByBot = true;
+              sr.ballUltimateShot = false;
+            }
+          }
+
+          // Tomato ball physics
+          if (sr.goalResetTimer <= 0) {
+            sr.ballVy -= 18.5 * delta;
+            sr.ballX += sr.ballVx * delta;
+            sr.ballY += sr.ballVy * delta;
+            sr.ballZ += sr.ballVz * delta;
+            if (sr.ballY <= 0.52) {
+              sr.ballY = 0.52;
+              if (Math.abs(sr.ballVy) > 1.8) {
+                sr.ballVy = -sr.ballVy * 0.56;
+              } else {
+                sr.ballVy = 0;
+              }
+              const damp = Math.exp(-2.1 * delta);
+              sr.ballVx *= damp;
+              sr.ballVz *= damp;
+              if (Math.hypot(sr.ballVx, sr.ballVz) < 0.25) {
+                sr.ballUltimateShot = false;
+              }
+            }
+
+            // Sideline walls
+            const minZ = SOCCER_FIELD.cz - 11.2;
+            const maxZ = SOCCER_FIELD.cz + 11.2;
+            if (sr.ballZ < minZ) {
+              sr.ballZ = minZ;
+              sr.ballVz = Math.abs(sr.ballVz) * 0.72;
+            } else if (sr.ballZ > maxZ) {
+              sr.ballZ = maxZ;
+              sr.ballVz = -Math.abs(sr.ballVz) * 0.72;
+            }
+
+            // Endlines (bounce off unless inside Goal Mouth |z - cz| <= 3.05 && y <= 2.85)
+            const inGoalMouth =
+              Math.abs(sr.ballZ - SOCCER_FIELD.cz) <= 3.05 && sr.ballY <= 2.85;
+            if (!inGoalMouth) {
+              if (sr.ballX < SOCCER_FIELD.cx - 15.6) {
+                sr.ballX = SOCCER_FIELD.cx - 15.6;
+                sr.ballVx = Math.abs(sr.ballVx) * 0.72;
+              } else if (sr.ballX > SOCCER_FIELD.cx + 15.6) {
+                sr.ballX = SOCCER_FIELD.cx + 15.6;
+                sr.ballVx = -Math.abs(sr.ballVx) * 0.72;
+              }
+            } else if (
+              sr.ballX > SOCCER_FIELD.cx + 15.85 ||
+              sr.ballX < SOCCER_FIELD.cx - 15.85
+            ) {
+              const scoringTeam: 'A' | 'B' =
+                sr.ballX > SOCCER_FIELD.cx ? 'A' : 'B';
+              const scorerName =
+                sr.ballLastHumanName ||
+                (scoringTeam === 'A' ? sessionConfig.p1Name : sr.opponentName);
+              if (!sr.isLocal && !sr.isSolo && isOnline) {
+                sr.goalResetTimer = 1.6;
+                onlineClient?.sendSoccerGoalClaim(scoringTeam, scorerName);
+              } else {
+                if (scoringTeam === 'A') sr.scoreA += 1;
+                else sr.scoreB += 1;
+                sr.goalResetTimer = 1.4;
+                sr.ballX = SOCCER_FIELD.cx;
+                sr.ballY = 0.65;
+                sr.ballZ = SOCCER_FIELD.cz;
+                sr.ballVx = 0;
+                sr.ballVy = 0;
+                sr.ballVz = 0;
+                sr.ballUltimateShot = false;
+                if (sr.scoreA >= sr.targetGoals || sr.scoreB >= sr.targetGoals) {
+                  const winTeam: 'A' | 'B' =
+                    sr.scoreA >= sr.targetGoals ? 'A' : 'B';
+                  const iWon = sr.p1Team === winTeam;
+                  sr.active = false;
+                  world.setSoccerArenaMode('grass');
+                  nubelle.setRainbowHue?.(0, 0);
+                  p2Rig?.setRainbowHue?.(0, 0);
+                  setTomatoSoccerHud((prev) => ({ ...prev, active: false }));
+                  setTomatoSoccerWinner({
+                    winnerTeam: winTeam,
+                    scoreA: sr.scoreA,
+                    scoreB: sr.scoreB,
+                    iWon,
+                    opponentId: sr.opponentId,
+                    opponentName: sr.opponentName,
+                    isLocal: sr.isLocal,
+                  });
+                  if (iWon) {
+                    setEconomy((prev) => ({ ...prev, coins: prev.coins + 35 }));
+                    retroAudio.playSuccess(
+                      settingsRef.current.sfxEnabled,
+                      settingsRef.current.volume
+                    );
+                    showToast('🏆 ¡Ganaste Fútbol Tomate 2v2! +35 monedas');
+                  } else {
+                    retroAudio.playFail(
+                      settingsRef.current.sfxEnabled,
+                      settingsRef.current.volume
+                    );
+                    showToast(
+                      `🍅 Ganó el Equipo ${winTeam} (${sr.scoreA}-${sr.scoreB})`
+                    );
+                  }
+                } else {
+                  const justUnlockedUlt =
+                    (scoringTeam === 'A' && sr.scoreA === 6) ||
+                    (scoringTeam === 'B' && sr.scoreB === 6);
+                  retroAudio.playSuccess(
+                    settingsRef.current.sfxEnabled,
+                    settingsRef.current.volume
+                  );
+                  triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 32);
+                  showToast(
+                    justUnlockedUlt
+                      ? `🌈 ¡GOL DE ${scorerName}! ¡ULTIMATE ARCOÍRIS x2 ACTIVADO!`
+                      : `🍅 ¡GOL de ${scorerName}! (${sr.scoreA}-${sr.scoreB})`
+                  );
+                }
+              }
+            }
+          }
+        }
+
+        // Visual sync for 3D Tomato Ball & Soccer AI Bots (every client)
+        soccerBallGroup.position.set(sr.ballX, sr.ballY, sr.ballZ);
+        const bSpd = Math.hypot(sr.ballVx, sr.ballVz);
+        if (bSpd > 0.1) {
+          soccerBallGroup.rotation.z -= sr.ballVx * delta * 1.4;
+          soccerBallGroup.rotation.x += sr.ballVz * delta * 1.4;
+        }
+        soccerAuraRing.visible = sr.ballUltimateShot;
+        if (sr.ballUltimateShot) {
+          soccerAuraRing.rotation.z = t * 5.0;
+          if (Math.random() < 0.65) {
+            spawnRainbowTrail(
+              sr.ballX,
+              sr.ballY,
+              sr.ballZ,
+              Math.floor(t * 14),
+              (Math.random() - 0.5) * 1.2,
+              0.8,
+              (Math.random() - 0.5) * 1.2,
+              0.38
+            );
+          }
+        }
+        for (let i = 0; i < soccerBots.length; i++) {
+          const bot = soccerBots[i];
+          bot.rig.root.visible = bot.active;
+          if (!bot.active) continue;
+          bot.rig.root.position.set(bot.x, 0, bot.z);
+          bot.rig.root.rotation.y = bot.yaw;
+          const botUlt =
+            bot.team === 'A' ? sr.scoreA >= 6 : sr.scoreB >= 6;
+          bot.rig.setRainbowHue?.(botUlt ? 1 : 0, t * 1.55);
+          animateCharacterRig(
+            bot.rig,
+            {
+              isMoving: bot.moving,
+              isSitting: false,
+              isSliding: false,
+              isLying: false,
+              isSleeping: false,
+              punchTimer: 0,
+            },
+            t,
+            delta
+          );
+        }
+      } else {
+        soccerBallGroup.visible = false;
+        for (let i = 0; i < soccerBots.length; i++) {
+          if (soccerBots[i].active) {
+            soccerBots[i].active = false;
+          }
+          if (soccerBots[i].rig.root.visible) {
+            soccerBots[i].rig.root.visible = false;
+          }
+        }
+      }
+
+      // Dark-Forest & Sunset Soccer Atmosphere Transitions
       const inDarkForest =
         jumpRopeRef.current.active ||
         Math.hypot(player.x - JUMP_ROPE_ARENA.cx, player.z - JUMP_ROPE_ARENA.cz) <=
           JUMP_ROPE_ARENA.radius + 4;
-      currentSkyColor.lerp(
-        inDarkForest ? forestSkyColor : daySkyColor,
-        Math.min(1, delta * 3.5)
-      );
+      const inSunsetSoccer = tomatoSoccerRef.current.active;
+      const targetSkyCol = inDarkForest
+        ? forestSkyColor
+        : inSunsetSoccer
+          ? sunsetSkyColor
+          : daySkyColor;
+      currentSkyColor.lerp(targetSkyCol, Math.min(1, delta * 3.5));
       if (scene.fog instanceof THREE.FogExp2) {
         scene.fog.color.copy(currentSkyColor);
         scene.fog.density = THREE.MathUtils.damp(
           scene.fog.density,
-          inDarkForest ? 0.011 : 0.0022,
+          inDarkForest ? 0.011 : inSunsetSoccer ? 0.0032 : 0.0022,
           3.5,
           delta
         );
       }
+      hemi.color.lerp(
+        inSunsetSoccer ? sunsetHemiSkyColor : dayHemiSkyColor,
+        Math.min(1, delta * 3.5)
+      );
+      hemi.groundColor.lerp(
+        inSunsetSoccer ? sunsetHemiGroundColor : dayHemiGroundColor,
+        Math.min(1, delta * 3.5)
+      );
+      sun.color.lerp(
+        inSunsetSoccer ? sunsetSunColor : daySunColor,
+        Math.min(1, delta * 3.5)
+      );
+      sun.position.x = THREE.MathUtils.damp(
+        sun.position.x,
+        inSunsetSoccer ? 175 : 42,
+        2.5,
+        delta
+      );
+      sun.position.y = THREE.MathUtils.damp(
+        sun.position.y,
+        inSunsetSoccer ? 22 : 76,
+        2.5,
+        delta
+      );
+      sun.position.z = THREE.MathUtils.damp(
+        sun.position.z,
+        inSunsetSoccer ? -75 : 36,
+        2.5,
+        delta
+      );
       hemi.intensity = THREE.MathUtils.damp(
         hemi.intensity,
-        inDarkForest ? 0.28 : 0.95,
+        inDarkForest ? 0.28 : inSunsetSoccer ? 0.78 : 0.95,
         3.5,
         delta
       );
       sun.intensity = THREE.MathUtils.damp(
         sun.intensity,
-        inDarkForest ? 0.22 : 1.35,
+        inDarkForest ? 0.22 : inSunsetSoccer ? 1.55 : 1.35,
         3.5,
         delta
       );
@@ -8120,6 +9402,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const remRb = trNow.remoteRainbowTimers[rp.state.id] || 0;
           const hueInt = remRb > 0 ? Math.min(1, remRb / 0.8) : isRemoteIt ? 0.78 : 0;
           rp.rig.setRainbowHue?.(hueInt, t * 1.15);
+        } else if (tomatoSoccerRef.current.active) {
+          const srSoc = tomatoSoccerRef.current;
+          const isTeamB = srSoc.teamBIds.includes(rp.state.id);
+          const hasUlt = isTeamB ? srSoc.scoreB >= 6 : srSoc.scoreA >= 6;
+          rp.rig.setRainbowHue?.(hasUlt ? 1 : 0, t * 1.55);
         } else {
           rp.rig.setRainbowHue?.(0, 0);
         }
@@ -8791,6 +10078,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 highJump: Math.ceil(powerUpsRef.current.highJump),
                 superSpeed: Math.ceil(powerUpsRef.current.superSpeed),
                 tinyMode: Math.ceil(powerUpsRef.current.tinyMode),
+                cloudFloat: Math.ceil(powerUpsRef.current.cloudFloat),
               });
             }
             retroAudio.playSuccess(
@@ -8830,6 +10118,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         Math.abs(player.z - RABBIT_ROOM_ARENA.cz) <= RABBIT_ROOM_ARENA.depth / 2
       ) {
         activeZone = RABBIT_ROOM_ARENA.name;
+      } else if (world.parkour.isInCourseBounds(player.x, player.z)) {
+        activeZone = RAINBOW_PARKOUR_ARENA.name;
+      } else if (
+        Math.abs(player.x - SOCCER_FIELD.cx) <= SOCCER_FIELD.width / 2 + 2 &&
+        Math.abs(player.z - SOCCER_FIELD.cz) <= SOCCER_FIELD.depth / 2 + 2
+      ) {
+        activeZone = SOCCER_FIELD.name;
       }
 
       updateCameraFollow(camera, player, camState, true, delta);
@@ -8929,6 +10224,32 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 moving: miniScreamRef.current.giantMoving,
               });
             }
+            if (tomatoSoccerRef.current.active && onlineClient.getIsHost()) {
+              const srSync = tomatoSoccerRef.current;
+              onlineClient.sendSoccerBall({
+                x: srSync.ballX,
+                y: srSync.ballY,
+                z: srSync.ballZ,
+                vx: srSync.ballVx,
+                vy: srSync.ballVy,
+                vz: srSync.ballVz,
+                ownerId: srSync.ballOwnerId,
+                ultimateShot: srSync.ballUltimateShot,
+              });
+              onlineClient.sendSoccerBotState(
+                soccerBots
+                  .filter((sb) => sb.active)
+                  .map((sb) => ({
+                    id: sb.id,
+                    team: sb.team,
+                    x: sb.x,
+                    z: sb.z,
+                    yaw: sb.yaw,
+                    moving: sb.moving,
+                    sprint: sb.sprint,
+                  }))
+              );
+            }
           }
         }
       }
@@ -8973,14 +10294,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const puHj = Math.ceil(powerUpsRef.current.highJump);
         const puSs = Math.ceil(powerUpsRef.current.superSpeed);
         const puTm = Math.ceil(powerUpsRef.current.tinyMode);
-        if (puHj !== lastPuHj || puSs !== lastPuSs || puTm !== lastPuTm) {
+        const puCf = Math.ceil(powerUpsRef.current.cloudFloat);
+        if (
+          puHj !== lastPuHj ||
+          puSs !== lastPuSs ||
+          puTm !== lastPuTm ||
+          puCf !== lastPuCf
+        ) {
           lastPuHj = puHj;
           lastPuSs = puSs;
           lastPuTm = puTm;
+          lastPuCf = puCf;
           setPowerUpHud({
             highJump: puHj,
             superSpeed: puSs,
             tinyMode: puTm,
+            cloudFloat: puCf,
           });
         }
         const qStatus = world.getPowerUpQuestInfo();
@@ -9115,6 +10444,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           });
         }
 
+        if (tomatoSoccerRef.current.active) {
+          const srNow = tomatoSoccerRef.current;
+          setTomatoSoccerHud((prev) => ({
+            ...prev,
+            active: true,
+            scoreA: srNow.scoreA,
+            scoreB: srNow.scoreB,
+            ultimateA: srNow.scoreA >= 6,
+            ultimateB: srNow.scoreB >= 6,
+            p1SprintCd: Number(srNow.p1SprintCd.toFixed(1)),
+            p1SprintActive: srNow.p1SprintTimer > 0,
+            p2SprintCd: Number(srNow.p2SprintCd.toFixed(1)),
+            p2SprintActive: srNow.p2SprintTimer > 0,
+          }));
+        }
+
         // Detect nearby multiplayer player to talk & challenge to any minigame
         const anyMatchActive =
           duelRef.current.active ||
@@ -9124,7 +10469,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           findRabbitRef.current.active ||
           floorLavaRef.current.active ||
           miniScreamRef.current.active ||
-          tagRef.current.active;
+          tagRef.current.active ||
+          tomatoSoccerRef.current.active;
         if (!anyMatchActive) {
           if (isLocalSplit) {
             const d2 = Math.hypot(player2.x - player.x, player2.z - player.z);
@@ -9275,6 +10621,19 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       screamGiant.dispose();
       tomatoPuddleGeo.dispose();
       tomatoPuddleMat.dispose();
+      soccerTomatoGeo.dispose();
+      soccerTomatoMat.dispose();
+      soccerCalyxGeo.dispose();
+      soccerCalyxMat.dispose();
+      soccerStemGeo.dispose();
+      soccerAuraGeo.dispose();
+      soccerAuraMat.dispose();
+      cloudMountPuffGeo.dispose();
+      cloudMountMat.dispose();
+      soccerBots.forEach((sb) => {
+        sb.tag.dispose();
+        sb.rig.dispose();
+      });
       world.dispose();
       nubelle.dispose();
       envTarget.dispose();
@@ -9387,6 +10746,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         highJump: Math.ceil(powerUpsRef.current.highJump),
         superSpeed: Math.ceil(powerUpsRef.current.superSpeed),
         tinyMode: Math.ceil(powerUpsRef.current.tinyMode),
+        cloudFloat: Math.ceil(powerUpsRef.current.cloudFloat),
       });
       setShopOpen(false);
       showToast(
@@ -9672,6 +11032,34 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       onlineClientRef.current?.sendTagStop();
     }
     showToast('Saliste de Las Traes');
+  };
+
+  const handleChallengeTomatoSoccer = () => {
+    if (!talkModalTarget) return;
+    retroAudio.playClick(sfxEnabled, volume);
+    if (talkModalTarget.isLocal) {
+      soccerStartQueueRef.current = {
+        isLocal: true,
+        isSolo: false,
+        opponentName: talkModalTarget.name,
+      };
+      setTalkModalTarget(null);
+    } else {
+      onlineClientRef.current?.sendSoccerInvite(talkModalTarget.id);
+      setTalkModalTarget(null);
+      showToast(`🍅 Invitación de Fútbol Tomate 2v2 enviada a ${talkModalTarget.name}...`);
+    }
+  };
+
+  const handleStopTomatoSoccer = () => {
+    retroAudio.playBack(sfxEnabled, volume);
+    tomatoSoccerRef.current.active = false;
+    nubelleRigRef.current?.setRainbowHue?.(0, 0);
+    setTomatoSoccerHud((prev) => ({ ...prev, active: false }));
+    if (sessionConfig.mode === 'online') {
+      onlineClientRef.current?.sendSoccerStop();
+    }
+    showToast('Saliste de Fútbol Tomate 2v2');
   };
 
   const isLocalSplit = sessionConfig.mode === 'local';
@@ -10103,6 +11491,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       {(powerUpHud.highJump > 0 ||
         powerUpHud.superSpeed > 0 ||
         powerUpHud.tinyMode > 0 ||
+        powerUpHud.cloudFloat > 0 ||
         questHud.active ||
         detentionHud.active ||
         (lockedClassRoom && !classModalOpen)) && (
@@ -10131,11 +11520,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               🔍 Enano 10x: {powerUpHud.tinyMode}s
             </div>
           )}
+          {powerUpHud.cloudFloat > 0 && (
+            <div className="px-2.5 py-1 bg-[#edf8ff]/95 border-2 border-[#38b6ff] font-pixel text-[11px] text-[#0c4a73] shadow-sm">
+              ☁️ Nube: {Math.floor(powerUpHud.cloudFloat / 60)}:
+              {String(powerUpHud.cloudFloat % 60).padStart(2, '0')}
+            </div>
+          )}
           {detentionHud.active && (
             <div className="px-2.5 py-1 bg-[#ffe8ee]/95 border-2 border-[#d64560] font-pixel text-[11px] text-[#7a1628] shadow-sm">
               {detentionHud.secondsLeft > 0
                 ? `🚨 Detención: ${detentionHud.secondsLeft}s`
-                : '🚨 Sal del salón (-monedas)'}
+                : '🚨 Sal del salón (-30 monedas)'}
             </div>
           )}
           {lockedClassRoom && !classModalOpen && (
@@ -10330,6 +11725,33 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             onClick={handleStopTag}
             aria-label="Terminar Las Traes"
             className="w-5 h-5 bg-[#ffe4f0] hover:bg-[#ffcce3] border border-[#d94884] text-[#8f2656] flex items-center justify-center"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
+
+      {/* Active Fútbol Tomate 2v2 Scoreboard */}
+      {tomatoSoccerHud.active && (
+        <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#2e1624]/95 border-2 border-[#ff9a52] shadow-[3px_3px_0_rgba(0,0,0,0.45)] flex items-center gap-2 max-w-[96%]">
+          <div className="text-center">
+            <p className="font-pixel text-[10px] text-[#fff4e6] whitespace-nowrap">
+              🍅 Eq.A {tomatoSoccerHud.scoreA} - {tomatoSoccerHud.scoreB} Eq.B · Meta: {tomatoSoccerHud.targetGoals}
+              {(tomatoSoccerHud.ultimateA || tomatoSoccerHud.ultimateB) && (
+                <span className="ml-1.5 px-1.5 py-0.5 bg-[#ff4fb8] text-white border border-white">
+                  🌈 ULT x2
+                </span>
+              )}
+            </p>
+            <p className="font-body text-[9px] text-[#ffd7b3] whitespace-nowrap truncate max-w-[260px]">
+              A: {tomatoSoccerHud.teamANames} vs B: {tomatoSoccerHud.teamBNames}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleStopTomatoSoccer}
+            aria-label="Terminar Fútbol Tomate"
+            className="w-5 h-5 bg-[#4d1e2b] hover:bg-[#70293d] border border-[#ff9a52] text-[#ffdcc4] flex items-center justify-center shrink-0"
           >
             <X className="w-3 h-3" />
           </button>
@@ -10680,6 +12102,46 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
+      {/* Incoming Online Fútbol Tomate 2v2 Invite */}
+      {incomingSoccerInvite && !tomatoSoccerHud.active && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-[340px] bg-[#2e1624] border-2 border-[#ff9a52] shadow-[4px_4px_0_rgba(0,0,0,0.55)] p-3 space-y-2">
+          <p className="font-pixel text-xs text-[#ffd1a8] text-center">
+            🍅 ¡{incomingSoccerInvite.fromName} te invita a Fútbol Tomate 2v2!
+          </p>
+          <p className="font-body text-[11px] text-[#ffeae0] text-center">
+            Al atardecer, meta 10 goles con tomate. IA media apoya con pases y a los 6 goles ¡Ultimate Arcoíris x2!
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendSoccerResponse(
+                  incomingSoccerInvite.fromId,
+                  true
+                );
+                setIncomingSoccerInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+            >
+              Aceptar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendSoccerResponse(
+                  incomingSoccerInvite.fromId,
+                  false
+                );
+                setIncomingSoccerInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#4d1e2b] hover:bg-[#70293d] border-2 border-[#ff9a52] font-pixel text-xs text-[#ffdcc4]"
+            >
+              Rechazar
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Interaction Feedback Toast */}
       {toastMsg && (
         <div className="pointer-events-none absolute top-24 left-1/2 -translate-x-1/2 z-20 px-4 py-2 bg-[#fff9fc]/95 border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] max-w-[88%]">
@@ -10820,7 +12282,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               !findRabbitHud.active &&
               !floorLavaHud.active &&
               !miniScreamHud.active &&
-              !tagHud.active && (
+              !tagHud.active &&
+              !tomatoSoccerHud.active && (
               <button
                 type="button"
                 onClick={() => {
@@ -11048,11 +12511,82 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     jumpQueuedRef.current = true;
+                    if (powerUpHud.cloudFloat > 0) cloudHoldRef.current = true;
+                  }}
+                  onPointerUp={() => {
+                    cloudHoldRef.current = false;
+                  }}
+                  onPointerCancel={() => {
+                    cloudHoldRef.current = false;
+                  }}
+                  onPointerLeave={() => {
+                    cloudHoldRef.current = false;
                   }}
                   className="min-h-[52px] min-w-[78px] px-4 bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-white shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm text-white active:scale-95 transition-transform"
                 >
-                  Saltar
+                  {powerUpHud.cloudFloat > 0 ? '☁️ Flotar' : 'Saltar'}
                 </button>
+              </div>
+            ) : tomatoSoccerHud.active ? (
+              <div className="flex flex-col items-end gap-1.5">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      soccerSprintQueueRef.current.push({ isP1: true });
+                    }}
+                    disabled={tomatoSoccerHud.p1SprintCd > 0}
+                    className={`min-h-[46px] px-3 border-2 border-white shadow-[3px_3px_0_rgba(25,105,175,0.45)] font-pixel text-[11px] active:scale-95 transition-transform ${
+                      tomatoSoccerHud.p1SprintActive
+                        ? 'bg-[#ffe666] text-[#593d00]'
+                        : tomatoSoccerHud.p1SprintCd > 0
+                          ? 'bg-[#cfe3f2] text-[#638099]'
+                          : 'bg-[#38c6ff] hover:bg-[#1ab8fa] text-[#05334d]'
+                    }`}
+                    title="Correr más rápido (Shift)"
+                  >
+                    ⚡ {tomatoSoccerHud.p1SprintActive ? '¡Corriendo!' : tomatoSoccerHud.p1SprintCd > 0 ? `${tomatoSoccerHud.p1SprintCd}s` : 'Correr'}
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      soccerPassQueueRef.current.push({ isP1: true });
+                    }}
+                    className="min-h-[46px] px-3 bg-[#72e695] hover:bg-[#52d97b] border-2 border-white shadow-[3px_3px_0_rgba(28,125,58,0.45)] font-pixel text-[11px] text-[#0c471e] active:scale-95 transition-transform"
+                    title="Pase Cruzado al compañero (Tecla Q)"
+                  >
+                    🎯 Pase Cruzado
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      soccerShootQueueRef.current.push({ isP1: true });
+                    }}
+                    className={`min-h-[52px] px-3.5 border-2 border-white shadow-[3px_3px_0_rgba(180,25,38,0.45)] font-pixel text-xs active:scale-95 transition-transform ${
+                      (tomatoSoccerHud.p1Team === 'A' ? tomatoSoccerHud.ultimateA : tomatoSoccerHud.ultimateB)
+                        ? 'bg-[#ff4fb8] hover:bg-[#e635a0] text-white'
+                        : 'bg-[#ef3040] hover:bg-[#d91e2e] text-white'
+                    }`}
+                    title="Tiro Directo a portería (Tecla F)"
+                  >
+                    🍅 {(tomatoSoccerHud.p1Team === 'A' ? tomatoSoccerHud.ultimateA : tomatoSoccerHud.ultimateB) ? 'Tiro x2 🌈' : 'Tiro Directo'}
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      jumpQueuedRef.current = true;
+                    }}
+                    className="min-h-[52px] min-w-[78px] px-4 bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-white shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm text-white active:scale-95 transition-transform"
+                  >
+                    Saltar
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="flex items-center gap-2">
@@ -11074,10 +12608,24 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     jumpQueuedRef.current = true;
+                    if (powerUpHud.cloudFloat > 0) cloudHoldRef.current = true;
                   }}
-                  className="min-h-[52px] min-w-[78px] px-4 bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-white shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm text-white active:scale-95 transition-transform"
+                  onPointerUp={() => {
+                    cloudHoldRef.current = false;
+                  }}
+                  onPointerCancel={() => {
+                    cloudHoldRef.current = false;
+                  }}
+                  onPointerLeave={() => {
+                    cloudHoldRef.current = false;
+                  }}
+                  className={`min-h-[52px] min-w-[78px] px-4 border-2 border-white shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm active:scale-95 transition-transform ${
+                    powerUpHud.cloudFloat > 0
+                      ? 'bg-[#6ecbff] hover:bg-[#4cbfff] text-[#05334d]'
+                      : 'bg-[#f6b3ce] hover:bg-[#f29ec1] text-white'
+                  }`}
                 >
-                  {ridingSeesaw ? 'Impulso' : 'Saltar'}
+                  {powerUpHud.cloudFloat > 0 ? '☁️ Flotar' : ridingSeesaw ? 'Impulso' : 'Saltar'}
                 </button>
               </div>
             )}
@@ -11131,7 +12679,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 !findRabbitHud.active &&
                 !floorLavaHud.active &&
                 !miniScreamHud.active &&
-                !tagHud.active && (
+                !tagHud.active &&
+                !tomatoSoccerHud.active && (
                 <button
                   type="button"
                   onClick={() => {
@@ -11328,6 +12877,64 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     Saltar
                   </button>
                 </div>
+              ) : tomatoSoccerHud.active ? (
+                <div className="flex flex-col gap-1">
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        soccerSprintQueueRef.current.push({ isP1: true });
+                      }}
+                      disabled={tomatoSoccerHud.p1SprintCd > 0}
+                      className={`min-h-[34px] px-2 border-2 border-white font-pixel text-[10px] ${
+                        tomatoSoccerHud.p1SprintActive
+                          ? 'bg-[#ffe666] text-[#593d00]'
+                          : tomatoSoccerHud.p1SprintCd > 0
+                            ? 'bg-[#cfe3f2] text-[#638099]'
+                            : 'bg-[#38c6ff] text-[#05334d]'
+                      }`}
+                    >
+                      ⚡ {tomatoSoccerHud.p1SprintCd > 0 ? `${tomatoSoccerHud.p1SprintCd}s` : 'Correr'}
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        soccerPassQueueRef.current.push({ isP1: true });
+                      }}
+                      className="min-h-[34px] px-2 bg-[#72e695] border-2 border-white font-pixel text-[10px] text-[#0c471e]"
+                    >
+                      🎯 Pase
+                    </button>
+                  </div>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        soccerShootQueueRef.current.push({ isP1: true });
+                      }}
+                      className={`min-h-[38px] px-2 border-2 border-white font-pixel text-[10px] ${
+                        tomatoSoccerHud.ultimateA
+                          ? 'bg-[#ff4fb8] text-white'
+                          : 'bg-[#ef3040] text-white'
+                      }`}
+                    >
+                      🍅 {tomatoSoccerHud.ultimateA ? 'x2 🌈' : 'Tiro'}
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        jumpQueuedRef.current = true;
+                      }}
+                      className="min-h-[38px] px-2.5 bg-[#f6b3ce] border-2 border-white font-pixel text-[10px] text-white"
+                    >
+                      Saltar
+                    </button>
+                  </div>
+                </div>
               ) : (
                 <div className="flex gap-1">
                   <button
@@ -11345,10 +12952,24 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     onPointerDown={(e) => {
                       e.stopPropagation();
                       jumpQueuedRef.current = true;
+                      if (powerUpHud.cloudFloat > 0) cloudHoldRef.current = true;
                     }}
-                    className="min-h-[38px] px-2.5 bg-[#f6b3ce] border-2 border-white font-pixel text-[10px] text-white"
+                    onPointerUp={() => {
+                      cloudHoldRef.current = false;
+                    }}
+                    onPointerCancel={() => {
+                      cloudHoldRef.current = false;
+                    }}
+                    onPointerLeave={() => {
+                      cloudHoldRef.current = false;
+                    }}
+                    className={`min-h-[38px] px-2.5 border-2 border-white font-pixel text-[10px] ${
+                      powerUpHud.cloudFloat > 0
+                        ? 'bg-[#6ecbff] text-[#05334d]'
+                        : 'bg-[#f6b3ce] text-white'
+                    }`}
                   >
-                    {ridingSeesaw ? 'Impulso' : 'Saltar'}
+                    {powerUpHud.cloudFloat > 0 ? '☁️ Flotar' : ridingSeesaw ? 'Impulso' : 'Saltar'}
                   </button>
                 </div>
               )}
@@ -11565,6 +13186,64 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     Saltar
                   </button>
                 </div>
+              ) : tomatoSoccerHud.active ? (
+                <div className="flex flex-col items-end gap-1">
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        soccerSprintQueueRef.current.push({ isP1: false });
+                      }}
+                      disabled={tomatoSoccerHud.p2SprintCd > 0}
+                      className={`min-h-[34px] px-2 border-2 border-white font-pixel text-[10px] ${
+                        tomatoSoccerHud.p2SprintActive
+                          ? 'bg-[#ffe666] text-[#593d00]'
+                          : tomatoSoccerHud.p2SprintCd > 0
+                            ? 'bg-[#cfe3f2] text-[#638099]'
+                            : 'bg-[#38c6ff] text-[#05334d]'
+                      }`}
+                    >
+                      ⚡ {tomatoSoccerHud.p2SprintCd > 0 ? `${tomatoSoccerHud.p2SprintCd}s` : 'Correr'}
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        soccerPassQueueRef.current.push({ isP1: false });
+                      }}
+                      className="min-h-[34px] px-2 bg-[#72e695] border-2 border-white font-pixel text-[10px] text-[#0c471e]"
+                    >
+                      🎯 Pase
+                    </button>
+                  </div>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        soccerShootQueueRef.current.push({ isP1: false });
+                      }}
+                      className={`min-h-[38px] px-2 border-2 border-white font-pixel text-[10px] ${
+                        tomatoSoccerHud.ultimateB
+                          ? 'bg-[#ff4fb8] text-white'
+                          : 'bg-[#ef3040] text-white'
+                      }`}
+                    >
+                      🍅 {tomatoSoccerHud.ultimateB ? 'x2 🌈' : 'Tiro'}
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        jump2QueuedRef.current = true;
+                      }}
+                      className="min-h-[38px] px-2.5 bg-[#66c78d] border-2 border-white font-pixel text-[10px] text-white"
+                    >
+                      Saltar
+                    </button>
+                  </div>
+                </div>
               ) : (
                 <div className="flex gap-1">
                   <button
@@ -11582,10 +13261,24 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     onPointerDown={(e) => {
                       e.stopPropagation();
                       jump2QueuedRef.current = true;
+                      if (powerUpHud.cloudFloat > 0) cloudHoldP2Ref.current = true;
                     }}
-                    className="min-h-[38px] px-2.5 bg-[#66c78d] border-2 border-white font-pixel text-[10px] text-white"
+                    onPointerUp={() => {
+                      cloudHoldP2Ref.current = false;
+                    }}
+                    onPointerCancel={() => {
+                      cloudHoldP2Ref.current = false;
+                    }}
+                    onPointerLeave={() => {
+                      cloudHoldP2Ref.current = false;
+                    }}
+                    className={`min-h-[38px] px-2.5 border-2 border-white font-pixel text-[10px] ${
+                      powerUpHud.cloudFloat > 0
+                        ? 'bg-[#6ecbff] text-[#05334d]'
+                        : 'bg-[#66c78d] text-white'
+                    }`}
                   >
-                    {ridingSeesawP2 ? 'Impulso' : 'Saltar'}
+                    {powerUpHud.cloudFloat > 0 ? '☁️ Flotar' : ridingSeesawP2 ? 'Impulso' : 'Saltar'}
                   </button>
                 </div>
               )}
@@ -11762,6 +13455,70 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 }}
                 className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-[#ff7db8] border-2 border-white shadow"
               />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (lockedClassRoom) {
+                    showToast('Aprueba la clase primero para salir del salón');
+                    return;
+                  }
+                  if (detentionHud.active && detentionHud.secondsLeft > 0) {
+                    showToast('No puedes teletransportarte en detención');
+                    return;
+                  }
+                  retroAudio.playStart(sfxEnabled, volume);
+                  teleportQueueRef.current = {
+                    x: RAINBOW_PARKOUR_ARENA.startX,
+                    z: RAINBOW_PARKOUR_ARENA.startZ,
+                  };
+                  setMapOpen(false);
+                  showToast('☁️ ¡Llegaste al Parkour Arcoíris!');
+                }}
+                className="min-h-[40px] px-2 bg-[#2b3f78] hover:bg-[#3a559e] border-2 border-[#7ad7ff] font-pixel text-[10px] text-white flex items-center justify-center gap-1"
+              >
+                ☁️ Parkour Arcoíris
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (lockedClassRoom) {
+                    showToast('Aprueba la clase primero para salir del salón');
+                    return;
+                  }
+                  if (detentionHud.active && detentionHud.secondsLeft > 0) {
+                    showToast('No puedes teletransportarte en detención');
+                    return;
+                  }
+                  retroAudio.playStart(sfxEnabled, volume);
+                  setMapOpen(false);
+                  if (isOnline && onlineClientRef.current) {
+                    const snap = onlineClientRef.current.getSnapshotForGame();
+                    const peers = snap.players.filter((p) => p.id !== snap.selfId);
+                    if (peers.length > 0) {
+                      onlineClientRef.current.sendSoccerInvite(peers[0].id);
+                      showToast(`🍅 Invitación 2v2 enviada a ${peers[0].name}...`);
+                    } else {
+                      soccerStartQueueRef.current = {
+                        isLocal: false,
+                        isSolo: true,
+                        opponentName: 'Equipo IA',
+                      };
+                    }
+                  } else {
+                    soccerStartQueueRef.current = {
+                      isLocal: isLocalSplit,
+                      isSolo: !isLocalSplit,
+                      opponentName: isLocalSplit ? sessionConfig.p2Name : 'Equipo IA',
+                    };
+                  }
+                }}
+                className="min-h-[40px] px-2 bg-[#702a38] hover:bg-[#8f3648] border-2 border-[#ff9a52] font-pixel text-[10px] text-[#fff1e6] flex items-center justify-center gap-1"
+              >
+                🍅 Fútbol 2v2
+              </button>
             </div>
 
             {brokenCount > 0 && (
@@ -11975,7 +13732,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           aria-modal="true"
           aria-label="Hablar con jugador"
         >
-          <div className="w-full max-w-[340px] bg-[#fff9fc] border-[3px] border-[#3d8fd1] shadow-[6px_6px_0_rgba(30,90,150,0.4)] p-4 space-y-3">
+          <div className="w-full max-w-[340px] max-h-[84vh] overflow-y-auto bg-[#fff9fc] border-[3px] border-[#3d8fd1] shadow-[6px_6px_0_rgba(30,90,150,0.4)] p-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="font-pixel text-sm text-[#174875]">
                 💬 {talkModalTarget.name}
@@ -12085,6 +13842,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 🌈 Las Traes (60s)
                 <span className="block font-body text-[10px] font-semibold text-[#7a2f56] mt-0.5">
                   Toca al rival para pintarlo arcoíris, acelera 2s o frena 1s con tomate.
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleChallengeTomatoSoccer}
+                className="w-full min-h-[48px] px-3 py-2 bg-[#2e1624] hover:bg-[#421f33] border-2 border-[#ff9a52] font-pixel text-xs text-[#ffe3c7] leading-snug"
+              >
+                🍅 Fútbol Tomate 2v2 (10 Goles)
+                <span className="block font-body text-[10px] font-semibold text-[#ffc89c] mt-0.5">
+                  Atardecer, pases IA media, Ultimate Arcoíris x2 al llegar a 6 goles.
                 </span>
               </button>
             </div>
@@ -12452,6 +14219,65 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 type="button"
                 onClick={() => setTagWinner(null)}
                 className="flex-1 min-h-[40px] bg-[#ffe8f2] hover:bg-[#ffd6e8] border-2 border-[#e68cb0] font-pixel text-xs text-[#b84479]"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fútbol Tomate 2v2 Winner Modal */}
+      {tomatoSoccerWinner && (
+        <div
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Resultado de Fútbol Tomate 2v2"
+        >
+          <div className="w-full max-w-[330px] bg-[#2e1624] border-[3px] border-[#ff9a52] shadow-[6px_6px_0_rgba(0,0,0,0.55)] p-4 space-y-3 text-center">
+            <h3 className="font-pixel text-sm text-[#ffd1a8]">
+              🍅 ¡Ganó el Equipo {tomatoSoccerWinner.winnerTeam}!
+            </h3>
+            <p className="font-pixel text-base text-white">
+              Equipo A {tomatoSoccerWinner.scoreA} - {tomatoSoccerWinner.scoreB} Equipo B
+            </p>
+            {tomatoSoccerWinner.iWon && (
+              <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
+                +35 monedas corazón de premio
+              </p>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playClick(sfxEnabled, volume);
+                  if (tomatoSoccerWinner.isLocal) {
+                    soccerStartQueueRef.current = {
+                      isLocal: true,
+                      isSolo: false,
+                      opponentName: tomatoSoccerWinner.opponentName,
+                    };
+                  } else if (tomatoSoccerWinner.opponentId) {
+                    onlineClientRef.current?.sendSoccerInvite(tomatoSoccerWinner.opponentId);
+                    showToast(`🍅 Revancha enviada a ${tomatoSoccerWinner.opponentName}`);
+                  } else {
+                    soccerStartQueueRef.current = {
+                      isLocal: false,
+                      isSolo: true,
+                      opponentName: 'Equipo IA',
+                    };
+                  }
+                  setTomatoSoccerWinner(null);
+                }}
+                className="flex-1 min-h-[40px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+              >
+                Revancha
+              </button>
+              <button
+                type="button"
+                onClick={() => setTomatoSoccerWinner(null)}
+                className="flex-1 min-h-[40px] bg-[#4d1e2b] hover:bg-[#70293d] border-2 border-[#ff9a52] font-pixel text-xs text-[#ffdcc4]"
               >
                 Cerrar
               </button>

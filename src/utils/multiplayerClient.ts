@@ -11,7 +11,9 @@ export type MultiplayerGameId =
   | 'kart_race'
   | 'find_rabbit'
   | 'mini_scream'
-  | 'tag';
+  | 'tag'
+  | 'parkour'
+  | 'tomato_soccer';
 
 export interface GameSessionConfig {
   mode: MultiplayerMode;
@@ -378,6 +380,51 @@ export interface OnlineClientCallbacks {
     loserName: string;
   }) => void;
   onTagEnded?: (payload: { byName: string }) => void;
+  onSoccerInvite?: (payload: { fromId: string; fromName: string }) => void;
+  onSoccerDeclined?: (payload: { fromId: string; fromName: string }) => void;
+  onSoccerStart?: (payload: {
+    teamAIds: string[];
+    teamBIds: string[];
+    names: Record<string, string>;
+    scoreA: number;
+    scoreB: number;
+    targetGoals: number;
+  }) => void;
+  onSoccerBall?: (payload: {
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    ownerId: string;
+    ultimateShot: boolean;
+  }) => void;
+  onSoccerBotState?: (payload: {
+    bots: Array<{
+      id: string;
+      team: 'A' | 'B';
+      x: number;
+      z: number;
+      yaw: number;
+      moving: boolean;
+      sprint: boolean;
+    }>;
+  }) => void;
+  onSoccerGoal?: (payload: {
+    team: 'A' | 'B';
+    scorerName: string;
+    scoreA: number;
+    scoreB: number;
+    ultimateA: boolean;
+    ultimateB: boolean;
+  }) => void;
+  onSoccerWin?: (payload: {
+    winnerTeam: 'A' | 'B';
+    scoreA: number;
+    scoreB: number;
+  }) => void;
+  onSoccerEnded?: (payload: { byName: string }) => void;
 }
 
 const RTC_CONFIG: RTCConfiguration = {
@@ -612,6 +659,17 @@ export class OnlineRoomClient {
     itPlayerId: string;
     timer: ReturnType<typeof setTimeout> | null;
   } | null = null;
+
+  private soccerMatch: {
+    active: boolean;
+    teamAIds: string[];
+    teamBIds: string[];
+    names: Record<string, string>;
+    scoreA: number;
+    scoreB: number;
+    targetGoals: number;
+  } | null = null;
+  private lastMqttSoccerSentMs = 0;
 
   constructor(
     _wsUrl: string,
@@ -1465,6 +1523,10 @@ export class OnlineRoomClient {
     this.tagMatch = null;
   }
 
+  private stopSoccerMatch() {
+    this.soccerMatch = null;
+  }
+
   private hostStartNextLavaRound() {
     const match = this.lavaMatch;
     if (!this.isHost || !match || !match.active || this.closedByUser) return;
@@ -2291,6 +2353,91 @@ export class OnlineRoomClient {
         this.emitEvent('tag:ended', { byName: senderName });
         return;
       }
+
+      if (kind === 'soccer:response') {
+        const challengerId = String(msg.targetId || '');
+        if (msg.accepted && challengerId) {
+          this.stopSoccerMatch();
+          const allIds: string[] = [
+            challengerId,
+            senderUid,
+            ...Array.from(this.knownPlayers.keys()).filter(
+              (id) => id !== challengerId && id !== senderUid
+            ),
+          ].slice(0, 4);
+          const teamAIds: string[] = [];
+          const teamBIds: string[] = [];
+          const names: Record<string, string> = {};
+          allIds.forEach((pid, idx) => {
+            names[pid] =
+              pid === this.selfId
+                ? this.lastSelfState.name
+                : this.knownPlayers.get(pid)?.name || 'Jugador';
+            if (idx % 2 === 0 && teamAIds.length < 2) teamAIds.push(pid);
+            else if (teamBIds.length < 2) teamBIds.push(pid);
+            else teamAIds.push(pid);
+          });
+          this.soccerMatch = {
+            active: true,
+            teamAIds,
+            teamBIds,
+            names,
+            scoreA: 0,
+            scoreB: 0,
+            targetGoals: 10,
+          };
+          this.emitEvent('soccer:start', {
+            teamAIds,
+            teamBIds,
+            names,
+            scoreA: 0,
+            scoreB: 0,
+            targetGoals: 10,
+          });
+        } else if (challengerId) {
+          this.emitEvent(
+            'soccer:declined',
+            { fromId: senderUid, fromName: senderName },
+            challengerId
+          );
+        }
+        return;
+      }
+
+      if (kind === 'soccer:goal_claim') {
+        const sm = this.soccerMatch;
+        const team = msg.team === 'B' ? 'B' : 'A';
+        if (!sm || !sm.active) return;
+        if (team === 'A') sm.scoreA += 1;
+        else sm.scoreB += 1;
+        const scorerName = String(msg.scorerName || senderName || 'Jugador');
+        const scoreA = sm.scoreA;
+        const scoreB = sm.scoreB;
+        this.emitEvent('soccer:goal', {
+          team,
+          scorerName,
+          scoreA,
+          scoreB,
+          ultimateA: scoreA >= 6,
+          ultimateB: scoreB >= 6,
+        });
+        if (scoreA >= sm.targetGoals || scoreB >= sm.targetGoals) {
+          const winnerTeam: 'A' | 'B' = scoreA >= sm.targetGoals ? 'A' : 'B';
+          this.stopSoccerMatch();
+          this.emitEvent('soccer:win', {
+            winnerTeam,
+            scoreA,
+            scoreB,
+          });
+        }
+        return;
+      }
+
+      if (kind === 'soccer:stop' && this.soccerMatch?.active) {
+        this.stopSoccerMatch();
+        this.emitEvent('soccer:ended', { byName: senderName });
+        return;
+      }
     }
 
     // 5. Client Callback Dispatch
@@ -2681,6 +2828,69 @@ export class OnlineRoomClient {
       });
     } else if (kind === 'tag:ended') {
       this.callbacks.onTagEnded?.({
+        byName: String(msg.byName || senderName),
+      });
+    } else if (kind === 'soccer:invite' && fromOther) {
+      this.callbacks.onSoccerInvite?.({ fromId: senderUid, fromName: senderName });
+    } else if (kind === 'soccer:declined' && fromOther) {
+      this.callbacks.onSoccerDeclined?.({
+        fromId: String(msg.fromId || senderUid),
+        fromName: String(msg.fromName || senderName),
+      });
+    } else if (kind === 'soccer:start') {
+      this.callbacks.onSoccerStart?.({
+        teamAIds: Array.isArray(msg.teamAIds)
+          ? msg.teamAIds.map((id) => String(id))
+          : [],
+        teamBIds: Array.isArray(msg.teamBIds)
+          ? msg.teamBIds.map((id) => String(id))
+          : [],
+        names: (msg.names as Record<string, string>) || {},
+        scoreA: Number(msg.scoreA || 0),
+        scoreB: Number(msg.scoreB || 0),
+        targetGoals: Number(msg.targetGoals || 10),
+      });
+    } else if (kind === 'soccer:ball' && fromOther) {
+      this.callbacks.onSoccerBall?.({
+        x: Number(msg.x || 218),
+        y: Number(msg.y || 0.45),
+        z: Number(msg.z || 0),
+        vx: Number(msg.vx || 0),
+        vy: Number(msg.vy || 0),
+        vz: Number(msg.vz || 0),
+        ownerId: String(msg.ownerId || ''),
+        ultimateShot: Boolean(msg.ultimateShot),
+      });
+    } else if (kind === 'soccer:bot_state' && fromOther) {
+      const botsRaw = Array.isArray(msg.bots) ? msg.bots : [];
+      this.callbacks.onSoccerBotState?.({
+        bots: botsRaw.map((b: Record<string, unknown>) => ({
+          id: String(b.id || ''),
+          team: b.team === 'B' ? 'B' : 'A',
+          x: Number(b.x || 218),
+          z: Number(b.z || 0),
+          yaw: Number(b.yaw || 0),
+          moving: Boolean(b.moving),
+          sprint: Boolean(b.sprint),
+        })),
+      });
+    } else if (kind === 'soccer:goal') {
+      this.callbacks.onSoccerGoal?.({
+        team: msg.team === 'B' ? 'B' : 'A',
+        scorerName: String(msg.scorerName || 'Jugador'),
+        scoreA: Number(msg.scoreA || 0),
+        scoreB: Number(msg.scoreB || 0),
+        ultimateA: Boolean(msg.ultimateA),
+        ultimateB: Boolean(msg.ultimateB),
+      });
+    } else if (kind === 'soccer:win') {
+      this.callbacks.onSoccerWin?.({
+        winnerTeam: msg.winnerTeam === 'B' ? 'B' : 'A',
+        scoreA: Number(msg.scoreA || 0),
+        scoreB: Number(msg.scoreB || 0),
+      });
+    } else if (kind === 'soccer:ended') {
+      this.callbacks.onSoccerEnded?.({
         byName: String(msg.byName || senderName),
       });
     }
@@ -3260,6 +3470,82 @@ export class OnlineRoomClient {
     this.emitEvent('tag:stop', {});
   }
 
+  public sendSoccerInvite(targetId: string) {
+    this.emitEvent('soccer:invite', {}, targetId);
+  }
+
+  public sendSoccerResponse(targetId: string, accepted: boolean) {
+    this.emitEvent('soccer:response', { targetId, accepted });
+  }
+
+  public sendSoccerBall(payload: {
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    ownerId: string;
+    ultimateShot: boolean;
+  }) {
+    const clean = {
+      x: clampNum(payload.x, -950, 950),
+      y: clampNum(payload.y, -20, 120),
+      z: clampNum(payload.z, -950, 950),
+      vx: clampNum(payload.vx, -120, 120),
+      vy: clampNum(payload.vy, -120, 120),
+      vz: clampNum(payload.vz, -120, 120),
+      ownerId: String(payload.ownerId || '').slice(0, 48),
+      ultimateShot: Boolean(payload.ultimateShot),
+    };
+    const p2pOk = this.broadcastP2P('soccer:ball', clean, false);
+    if (!p2pOk) {
+      const now = Date.now();
+      if (now - this.lastMqttSoccerSentMs >= 75) {
+        this.lastMqttSoccerSentMs = now;
+        this.emitEvent('soccer:ball', clean);
+      }
+    }
+  }
+
+  public sendSoccerBotState(
+    bots: Array<{
+      id: string;
+      team: 'A' | 'B';
+      x: number;
+      z: number;
+      yaw: number;
+      moving: boolean;
+      sprint: boolean;
+    }>
+  ) {
+    const clean = {
+      bots: bots.slice(0, 4).map((b) => ({
+        id: String(b.id).slice(0, 24),
+        team: b.team,
+        x: clampNum(b.x, -950, 950),
+        z: clampNum(b.z, -950, 950),
+        yaw: normalizeYaw(b.yaw),
+        moving: Boolean(b.moving),
+        sprint: Boolean(b.sprint),
+      })),
+    };
+    if (!this.broadcastP2P('soccer:bot_state', clean, false)) {
+      this.emitEvent('soccer:bot_state', clean);
+    }
+  }
+
+  public sendSoccerGoalClaim(team: 'A' | 'B', scorerName: string) {
+    this.emitEvent('soccer:goal_claim', {
+      team,
+      scorerName: sanitizeName(scorerName),
+    });
+  }
+
+  public sendSoccerStop() {
+    this.emitEvent('soccer:stop', {});
+  }
+
   public close() {
     if (this.closedByUser) return;
     this.closedByUser = true;
@@ -3268,6 +3554,7 @@ export class OnlineRoomClient {
     this.stopRaceTimers();
     this.stopMiniTimers();
     this.stopTagTimers();
+    this.stopSoccerMatch();
     this.stopVoiceMeterTimer();
     this.teardownSelfAnalyser();
     if (this.localAudioStream) {

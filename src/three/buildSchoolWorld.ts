@@ -19,6 +19,10 @@ import {
   FindRabbitRoomSystem,
 } from './buildFindRabbitRoom';
 import {
+  buildRainbowParkour,
+  RainbowParkourSystem,
+} from './buildRainbowParkour';
+import {
   AABB,
   CAMPUS_BOUNDS,
   CAMPUS_STREETS,
@@ -171,6 +175,7 @@ export interface SchoolWorld {
   jumpRope: JumpRopeForestSystem;
   kartTrack: KartTrackSystem;
   findRabbit: FindRabbitRoomSystem;
+  parkour: RainbowParkourSystem;
   getPrefects: () => PrefectSnapshot[];
   updateNPCs: (dt: number, elapsed: number) => void;
   updateDynamicProps: (
@@ -2308,6 +2313,21 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   });
   clickableMeshes.push(findRabbit.bunnyHitMesh);
 
+  // =========================================================================
+  // 10. RAINBOW ROBLOX PARKOUR ARENA (Parkour Arcoíris + Nube Voladora 1:30)
+  // =========================================================================
+  const parkour = buildRainbowParkour({
+    group,
+    colliders,
+    elevatedSurfaces,
+    trackGeo,
+    trackMat,
+    trackTex,
+    addDarkEdges,
+    woodMat,
+    maxAnisotropy,
+  });
+
   const repairAllBreakables = () => {
     for (let i = 0; i < breakables.length; i++) {
       const b = breakables[i];
@@ -2352,6 +2372,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     jumpRope,
     kartTrack,
     findRabbit,
+    parkour,
     getPrefects: npcSystem.getPrefects,
     updateNPCs: npcSystem.update,
     updateDynamicProps: (
@@ -2382,6 +2403,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       soccerField.update(elapsed);
       kartTrack.update(elapsed);
       findRabbit.update(elapsed);
+      parkour.update(elapsed);
     },
     dispose: () => {
       geometries.forEach((g) => g.dispose());

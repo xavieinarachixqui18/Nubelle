@@ -140,6 +140,8 @@ const GAME_MODE_LABELS: Record<string, string> = {
   find_rabbit: 'Encuentra al Conejo',
   mini_scream: 'Míniminijuego',
   tag: 'Las Traes',
+  parkour: 'Parkour Arcoíris',
+  tomato_soccer: 'Fútbol Tomate 2v2',
 };
 
 export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
