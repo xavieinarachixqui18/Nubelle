@@ -31,6 +31,16 @@ jobs:
           path: ~/.android/pixel-heart-release.jks
           key: pixel-heart-release-keystore-v1
 
+      - name: Cachear Gradle y dependencias Android
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-${{ runner.os }}-${{ hashFiles('package.json') }}
+          restore-keys: |
+            gradle-android-${{ runner.os }}-
+
       - name: Instalar dependencias y compilar web
         env:
           VITE_APP_VERSION: 1.0.${{ github.run_number }}
@@ -52,6 +62,14 @@ jobs:
             g = g.replace(/versionName\s+"[^"]*"/, "versionName \"1.0.${{ github.run_number }}\"");
             g = g.replace(/minifyEnabled\s+true/g, "minifyEnabled false");
             fs.writeFileSync(p, g);
+
+            const wp = "android/gradle/wrapper/gradle-wrapper.properties";
+            if (fs.existsSync(wp)) {
+              let w = fs.readFileSync(wp, "utf8");
+              w = w.replace(/networkTimeout=\d+/, "networkTimeout=60000");
+              w = w.replace(/retries=\d+/, "retries=3");
+              fs.writeFileSync(wp, w);
+            }
           '
 
       - name: Compilar y firmar APK Release (Pixel-Heart.apk)
@@ -66,11 +84,14 @@ jobs:
           printf "84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_DIR/licenses/android-sdk-preview-license"
           SDKMAN=$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
           if [ -n "$SDKMAN" ]; then
-            yes | "$SDKMAN" --licenses > /dev/null 2>&1 || true
+            yes | "$SDKMAN" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
           fi
           echo "sdk.dir=$SDK_DIR" > android/local.properties
 
-          (cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon)
+          (
+            cd android && chmod +x gradlew && \
+            (./gradlew assembleRelease --no-daemon --stacktrace || ./gradlew assembleRelease --no-daemon --stacktrace)
+          )
 
           mkdir -p "$HOME/.android"
           KEYSTORE_PATH="$HOME/.android/pixel-heart-release.jks"
@@ -84,6 +105,10 @@ jobs:
           fi
 
           UNSIGNED_APK=$(find android/app/build/outputs/apk/release -name '*.apk' | head -n 1)
+          if [ -z "$UNSIGNED_APK" ]; then
+            echo "No release APK found under android/app/build/outputs/apk/release"
+            exit 1
+          fi
           BUILD_TOOLS=$(ls -d "$SDK_DIR/build-tools"/* | sort -V | tail -n 1)
           "$BUILD_TOOLS/zipalign" -p -f 4 "$UNSIGNED_APK" app-aligned.apk
           "$BUILD_TOOLS/apksigner" sign \
