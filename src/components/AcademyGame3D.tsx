@@ -8,10 +8,12 @@ import {
   Hammer,
   Map as MapIcon,
   MessageCircle,
+  Monitor,
   Music,
   RotateCcw,
   Send,
   ShoppingBag,
+  Smile,
   Sparkles,
   User,
   Users,
@@ -51,6 +53,7 @@ import {
   SOCCER_FIELD,
 } from '../three/schoolMapData';
 import {
+  EmoteId,
   GameSessionConfig,
   getDefaultWsUrl,
   OnlineClientCallbacks,
@@ -61,6 +64,7 @@ import {
 import { retroAudio, triggerAndroidHaptic } from '../utils/retroAudio';
 import { ClassroomMinigamesModal } from './ClassroomMinigames';
 import { MultiplayerModal } from './MultiplayerModal';
+import { RESOLUTION_OPTIONS, ResolutionTarget } from './RetroModals';
 
 type PowerUpId = 'highJump' | 'superSpeed' | 'tinyMode';
 type ShopItemId = NubelleAccessoryId | 'speedBoost' | PowerUpId;
@@ -256,6 +260,8 @@ interface AcademyGame3DProps {
   sfxEnabled: boolean;
   hapticsEnabled: boolean;
   volume: number;
+  resolution?: ResolutionTarget;
+  onChangeResolution?: (res: ResolutionTarget) => void;
 }
 
 const _raycaster = new THREE.Raycaster();
@@ -357,6 +363,110 @@ function createSleepZzzSprite(): NameTagRuntime {
   };
 }
 
+const EMOTES_LIST: Array<{
+  id: EmoteId;
+  label: string;
+  emoji: string;
+  bubble: string;
+  bg: string;
+  border: string;
+}> = [
+  { id: 'saludo', label: 'Saludo', emoji: '👋', bubble: '👋 ¡Hola!', bg: '#fff2f8', border: '#e66ba0' },
+  { id: 'adios', label: 'Adiós', emoji: '🙋', bubble: '🙋 ¡Adiós!', bg: '#eef7ff', border: '#4a98db' },
+  { id: 'six_seven', label: 'Six Seven', emoji: '⚖️', bubble: '6️⃣7️⃣ Six Seven!', bg: '#fff8db', border: '#d99a1e' },
+  { id: 'baile_feliz', label: 'Baile feliz', emoji: '💃', bubble: '💃 ¡Baile feliz!', bg: '#edfff3', border: '#33b567' },
+  { id: 'burla', label: 'Burla', emoji: '😜', bubble: '😜 ¡Ñaca ñaca!', bg: '#fff0e6', border: '#e87838' },
+  { id: 'sigueme', label: 'Sígueme', emoji: '👉', bubble: '👉 ¡Sígueme!', bg: '#f5eeff', border: '#8f59db' },
+  { id: 'te_ganare', label: 'Te ganaré', emoji: '🏆', bubble: '🏆 ¡Te ganaré!', bg: '#fff2f2', border: '#de3e56' },
+];
+
+const EMOTE_META_MAP: Record<EmoteId, (typeof EMOTES_LIST)[number]> = EMOTES_LIST.reduce(
+  (acc, item) => {
+    acc[item.id] = item;
+    return acc;
+  },
+  {} as Record<EmoteId, (typeof EMOTES_LIST)[number]>
+);
+
+interface EmoteBubbleRuntime extends NameTagRuntime {
+  setEmote: (emote: EmoteId | '' | null) => void;
+}
+
+function createEmoteBubbleSprite(): EmoteBubbleRuntime {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 76;
+  const ctx = canvas.getContext('2d')!;
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.SpriteMaterial({
+    map: texture,
+    transparent: true,
+    depthTest: false,
+  });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(2.05, 0.61, 1);
+  sprite.position.set(0, 3.48, 0);
+  sprite.visible = false;
+  sprite.renderOrder = 14;
+
+  let currentEmote: EmoteId | '' = '';
+
+  const setEmote = (emote: EmoteId | '' | null) => {
+    const next: EmoteId | '' = emote && EMOTE_META_MAP[emote] ? emote : '';
+    if (next === currentEmote) return;
+    currentEmote = next;
+    if (!next) {
+      sprite.visible = false;
+      return;
+    }
+    const meta = EMOTE_META_MAP[next];
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = meta.bg;
+    ctx.beginPath();
+    ctx.roundRect(10, 6, 236, 52, 16);
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = meta.border;
+    ctx.stroke();
+
+    // Small comic speech tail
+    ctx.fillStyle = meta.bg;
+    ctx.beginPath();
+    ctx.moveTo(116, 56);
+    ctx.lineTo(128, 70);
+    ctx.lineTo(140, 56);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(116, 58);
+    ctx.lineTo(128, 70);
+    ctx.lineTo(140, 58);
+    ctx.stroke();
+
+    ctx.fillStyle = '#331d2c';
+    ctx.font = 'bold 23px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(meta.bubble, 128, 33);
+
+    texture.needsUpdate = true;
+    sprite.visible = true;
+  };
+
+  return {
+    sprite,
+    texture,
+    material,
+    setEmote,
+    dispose: () => {
+      texture.dispose();
+      material.dispose();
+    },
+  };
+}
+
 function animateCharacterRig(
   rig: NubelleRig,
   state: {
@@ -370,6 +480,7 @@ function animateCharacterRig(
     seesawAngle?: number | null;
     punchTimer: number;
     reachTimer?: number;
+    emote?: EmoteId | null;
   },
   t: number,
   delta: number
@@ -415,6 +526,8 @@ function animateCharacterRig(
       10,
       delta
     );
+    rig.headGroup.rotation.x = THREE.MathUtils.damp(rig.headGroup.rotation.x, 0, 10, delta);
+    rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, 0, 10, delta);
     rig.headGroup.rotation.z = THREE.MathUtils.damp(
       rig.headGroup.rotation.z,
       state.isSleeping ? 0.15 : 0,
@@ -427,6 +540,8 @@ function animateCharacterRig(
     return;
   }
 
+  rig.headGroup.rotation.x = THREE.MathUtils.damp(rig.headGroup.rotation.x, 0, 10, delta);
+  rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, 0, 10, delta);
   rig.headGroup.rotation.z = THREE.MathUtils.damp(
     rig.headGroup.rotation.z,
     0,
@@ -471,12 +586,142 @@ function animateCharacterRig(
   }
 
   const baseRightArmZ = rig.root.name === 'Nubelle' ? 0.28 : 0;
+  rig.leftArmGroup.rotation.z = THREE.MathUtils.damp(
+    rig.leftArmGroup.rotation.z,
+    0,
+    12,
+    delta
+  );
   rig.rightArmGroup.rotation.z = THREE.MathUtils.damp(
     rig.rightArmGroup.rotation.z,
     baseRightArmZ,
     12,
     delta
   );
+
+  const canFullEmote =
+    Boolean(state.emote) &&
+    !state.isMoving &&
+    !state.isSitting &&
+    !state.isSliding &&
+    !state.isClimbing &&
+    (state.seesawAngle === null || state.seesawAngle === undefined) &&
+    state.punchTimer <= 0 &&
+    (!state.reachTimer || state.reachTimer <= 0);
+
+  if (canFullEmote && state.emote) {
+    const em = state.emote;
+    rig.floatingHandGroup.position.z = THREE.MathUtils.damp(
+      rig.floatingHandGroup.position.z,
+      0.34,
+      14,
+      delta
+    );
+    rig.bodyGroup.rotation.y = THREE.MathUtils.damp(
+      rig.bodyGroup.rotation.y,
+      0,
+      12,
+      delta
+    );
+    if (em === 'saludo') {
+      rig.leftLegGroup.rotation.x = THREE.MathUtils.damp(rig.leftLegGroup.rotation.x, 0, 10, delta);
+      rig.rightLegGroup.rotation.x = THREE.MathUtils.damp(rig.rightLegGroup.rotation.x, 0, 10, delta);
+      rig.leftArmGroup.rotation.x = THREE.MathUtils.damp(rig.leftArmGroup.rotation.x, -0.18, 12, delta);
+      rig.rightArmGroup.rotation.x = THREE.MathUtils.damp(rig.rightArmGroup.rotation.x, -2.52, 14, delta);
+      rig.rightArmGroup.rotation.z = 0.42 + Math.sin(t * 11) * 0.36;
+      rig.headGroup.rotation.z = Math.sin(t * 5.5) * 0.14;
+      rig.floatingHandGroup.position.y = 1.24 + Math.sin(t * 11) * 0.12;
+      rig.bodyGroup.rotation.x = THREE.MathUtils.damp(rig.bodyGroup.rotation.x, 0, 10, delta);
+      rig.bodyGroup.rotation.z = THREE.MathUtils.damp(rig.bodyGroup.rotation.z, 0, 10, delta);
+      rig.bodyGroup.position.y = Math.abs(Math.sin(t * 5.5)) * 0.05;
+      return;
+    } else if (em === 'adios') {
+      rig.leftLegGroup.rotation.x = THREE.MathUtils.damp(rig.leftLegGroup.rotation.x, 0, 10, delta);
+      rig.rightLegGroup.rotation.x = THREE.MathUtils.damp(rig.rightLegGroup.rotation.x, 0, 10, delta);
+      rig.leftArmGroup.rotation.x = THREE.MathUtils.damp(rig.leftArmGroup.rotation.x, -0.14, 12, delta);
+      rig.rightArmGroup.rotation.x = THREE.MathUtils.damp(rig.rightArmGroup.rotation.x, -2.7, 14, delta);
+      rig.rightArmGroup.rotation.z = 0.48 + Math.sin(t * 7.5) * 0.46;
+      rig.bodyGroup.rotation.x = THREE.MathUtils.damp(rig.bodyGroup.rotation.x, 0, 10, delta);
+      rig.bodyGroup.rotation.z = Math.sin(t * 3.8) * 0.08;
+      rig.headGroup.rotation.z = -0.1 + Math.sin(t * 3.8) * 0.09;
+      rig.floatingHandGroup.position.y = 1.32 + Math.sin(t * 7.5) * 0.14;
+      rig.bodyGroup.position.y = Math.sin(t * 3.8) * 0.03;
+      return;
+    } else if (em === 'six_seven') {
+      const weigh = Math.sin(t * 10.5);
+      rig.leftLegGroup.rotation.x = THREE.MathUtils.damp(rig.leftLegGroup.rotation.x, -0.08, 12, delta);
+      rig.rightLegGroup.rotation.x = THREE.MathUtils.damp(rig.rightLegGroup.rotation.x, 0.08, 12, delta);
+      rig.leftArmGroup.rotation.x = -1.28 + weigh * 0.48;
+      rig.rightArmGroup.rotation.x = -1.28 - weigh * 0.48;
+      rig.leftArmGroup.rotation.z = -0.22;
+      rig.rightArmGroup.rotation.z = 0.22;
+      rig.floatingHandGroup.position.y = 0.94 - weigh * 0.22;
+      rig.floatingHandGroup.position.z = 0.48;
+      rig.bodyGroup.rotation.x = THREE.MathUtils.damp(rig.bodyGroup.rotation.x, 0.06, 10, delta);
+      rig.bodyGroup.rotation.z = weigh * 0.09;
+      rig.headGroup.rotation.z = -weigh * 0.13;
+      rig.bodyGroup.position.y = Math.abs(weigh) * 0.07;
+      return;
+    } else if (em === 'baile_feliz') {
+      const beat = Math.sin(t * 13);
+      const beatCos = Math.cos(t * 13);
+      rig.leftLegGroup.rotation.x = beat * 0.48;
+      rig.rightLegGroup.rotation.x = -beat * 0.48;
+      rig.leftArmGroup.rotation.x = -1.35 + beatCos * 0.68;
+      rig.rightArmGroup.rotation.x = -1.35 - beatCos * 0.68;
+      rig.leftArmGroup.rotation.z = -0.34 + Math.sin(t * 6.5) * 0.18;
+      rig.rightArmGroup.rotation.z = 0.34 - Math.sin(t * 6.5) * 0.18;
+      rig.bodyGroup.rotation.x = THREE.MathUtils.damp(rig.bodyGroup.rotation.x, -0.05, 10, delta);
+      rig.bodyGroup.rotation.z = Math.sin(t * 6.5) * 0.14;
+      rig.headGroup.rotation.z = Math.sin(t * 6.5) * 0.16;
+      rig.floatingHandGroup.position.y = 1.05 + Math.abs(beat) * 0.18;
+      rig.bodyGroup.position.y = Math.abs(beat) * 0.14;
+      return;
+    } else if (em === 'burla') {
+      const wag = Math.sin(t * 14);
+      rig.leftLegGroup.rotation.x = THREE.MathUtils.damp(rig.leftLegGroup.rotation.x, 0.12, 10, delta);
+      rig.rightLegGroup.rotation.x = THREE.MathUtils.damp(rig.rightLegGroup.rotation.x, -0.12, 10, delta);
+      rig.leftArmGroup.rotation.x = -2.05 + wag * 0.22;
+      rig.rightArmGroup.rotation.x = -2.05 - wag * 0.22;
+      rig.leftArmGroup.rotation.z = -0.58 - Math.abs(Math.sin(t * 11)) * 0.26;
+      rig.rightArmGroup.rotation.z = 0.58 + Math.abs(Math.sin(t * 11)) * 0.26;
+      rig.bodyGroup.rotation.x = 0.16;
+      rig.bodyGroup.rotation.z = Math.sin(t * 11) * 0.2;
+      rig.headGroup.rotation.y = Math.sin(t * 13) * 0.34;
+      rig.headGroup.rotation.z = Math.cos(t * 11) * 0.15;
+      rig.bodyGroup.position.y = Math.abs(Math.sin(t * 11)) * 0.08;
+      return;
+    } else if (em === 'sigueme') {
+      const beckon = Math.sin(t * 8.5) * 0.5 + 0.5;
+      rig.leftLegGroup.rotation.x = THREE.MathUtils.damp(rig.leftLegGroup.rotation.x, 0, 10, delta);
+      rig.rightLegGroup.rotation.x = THREE.MathUtils.damp(rig.rightLegGroup.rotation.x, 0, 10, delta);
+      rig.leftArmGroup.rotation.x = THREE.MathUtils.damp(rig.leftArmGroup.rotation.x, -0.2, 10, delta);
+      rig.rightArmGroup.rotation.x = -1.48 + beckon * 0.72;
+      rig.rightArmGroup.rotation.z = 0.2;
+      rig.floatingHandGroup.position.z = 0.62 - beckon * 0.32;
+      rig.floatingHandGroup.position.y = 1.06 + Math.sin(t * 8.5) * 0.08;
+      rig.bodyGroup.rotation.x = 0.08;
+      rig.bodyGroup.rotation.y = -0.2 + Math.sin(t * 4.25) * 0.1;
+      rig.bodyGroup.rotation.z = 0;
+      rig.headGroup.rotation.z = 0.12;
+      rig.bodyGroup.position.y = Math.sin(t * 4.25) * 0.03;
+      return;
+    } else if (em === 'te_ganare') {
+      const pump = Math.abs(Math.sin(t * 9));
+      rig.leftLegGroup.rotation.x = THREE.MathUtils.damp(rig.leftLegGroup.rotation.x, -0.15, 10, delta);
+      rig.rightLegGroup.rotation.x = THREE.MathUtils.damp(rig.rightLegGroup.rotation.x, 0.15, 10, delta);
+      rig.leftArmGroup.rotation.x = -2.05 + pump * 0.52;
+      rig.rightArmGroup.rotation.x = -2.05 + pump * 0.52;
+      rig.leftArmGroup.rotation.z = -0.44;
+      rig.rightArmGroup.rotation.z = 0.44;
+      rig.bodyGroup.rotation.x = -0.12;
+      rig.bodyGroup.rotation.z = 0;
+      rig.headGroup.rotation.x = Math.sin(t * 9) * 0.12;
+      rig.floatingHandGroup.position.y = 1.12 + pump * 0.2;
+      rig.bodyGroup.position.y = pump * 0.1;
+      return;
+    }
+  }
 
   if (state.isSliding) {
     rig.leftLegGroup.rotation.x = THREE.MathUtils.damp(
@@ -592,7 +837,12 @@ function animateCharacterRig(
     const stride = Math.sin(t * 11) * 0.55;
     rig.leftLegGroup.rotation.x = stride;
     rig.rightLegGroup.rotation.x = -stride;
-    rig.rightArmGroup.rotation.x = stride * 0.6;
+    if (state.emote === 'saludo' || state.emote === 'adios' || state.emote === 'sigueme') {
+      rig.rightArmGroup.rotation.x = state.emote === 'sigueme' ? -1.45 + Math.sin(t * 8.5) * 0.35 : -2.5;
+      rig.rightArmGroup.rotation.z = 0.42 + Math.sin(t * 9) * 0.38;
+    } else {
+      rig.rightArmGroup.rotation.x = stride * 0.6;
+    }
     rig.leftArmGroup.rotation.x = -stride * 0.5;
     rig.bodyGroup.rotation.x = THREE.MathUtils.damp(
       rig.bodyGroup.rotation.x,
@@ -704,8 +954,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   sfxEnabled,
   hapticsEnabled,
   volume,
+  resolution = 720,
+  onChangeResolution,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const resolutionRef = useRef<ResolutionTarget>(resolution);
+  const applyResolutionRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    resolutionRef.current = resolution;
+    applyResolutionRef.current?.();
+  }, [resolution]);
 
   const [zoneName, setZoneName] = useState('Patio Central');
   const [nearbyInteractive, setNearbyInteractive] = useState<{
@@ -1453,6 +1711,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const sleepToggle2QueuedRef = useRef(false);
   const mirrorPose2QueuedRef = useRef(false);
   const teleportQueueRef = useRef<{ x: number; z: number } | null>(null);
+  const [emotesOpen, setEmotesOpen] = useState(false);
+  const [emoteTargetIsP2, setEmoteTargetIsP2] = useState(false);
+  const emoteQueueRef = useRef<Array<{ emote: EmoteId; isP1: boolean }>>([]);
   const respawnCoinsRef = useRef(false);
   const nubelleRigRef = useRef<NubelleRig | null>(null);
   const onlineClientRef = useRef<OnlineRoomClient | null>(null);
@@ -1756,12 +2017,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       antialias: !isSoftwareGl && !isMobile,
       powerPreference: isMobile ? 'default' : 'high-performance',
     });
+    const calcPixelRatioTarget = (vw: number, vh: number) => {
+      const shortSide = Math.max(1, Math.min(vw, vh));
+      const targetScale = Math.min(720, Math.max(480, resolutionRef.current)) / shortSide;
+      return isSoftwareGl
+        ? Math.min(1, targetScale)
+        : Math.min(window.devicePixelRatio || 1, targetScale);
+    };
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
-    renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.1 : 1.35)
-    );
+    renderer.setPixelRatio(calcPixelRatioTarget(w, h));
     renderer.setSize(w, h);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -2257,7 +2523,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         : null;
     if (p1Tag) nubelle.root.add(p1Tag.sprite);
     const p1SleepZzz = createSleepZzzSprite();
-    nubelle.root.add(p1SleepZzz.sprite);
+    const p1EmoteBubble = createEmoteBubbleSprite();
+    nubelle.root.add(p1SleepZzz.sprite, p1EmoteBubble.sprite);
 
     // Single shared real-time Reflector (shown only when a player looks into a house mirror on GPU)
     const mirrorReflectorGeo = new THREE.PlaneGeometry(3.2, 2.1);
@@ -2280,6 +2547,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       : null;
     let p2Tag: NameTagRuntime | null = null;
     let p2SleepZzz: NameTagRuntime | null = null;
+    let p2EmoteBubble: EmoteBubbleRuntime | null = null;
     if (p2Rig) {
       p2Rig.root.scale.setScalar(0.84);
       p2Rig.root.position.set(-15.8, 0, 4.2);
@@ -2287,7 +2555,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       p2Tag = createNameTagSprite(`J2 · ${sessionConfig.p2Name}`, '#effff5', '#1d8a4b');
       p2Rig.root.add(p2Tag.sprite);
       p2SleepZzz = createSleepZzzSprite();
-      p2Rig.root.add(p2SleepZzz.sprite);
+      p2EmoteBubble = createEmoteBubbleSprite();
+      p2Rig.root.add(p2SleepZzz.sprite, p2EmoteBubble.sprite);
       scene.add(p2Rig.root);
     }
 
@@ -2298,6 +2567,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       rig: NubelleRig;
       tag: NameTagRuntime;
       sleepZzz: NameTagRuntime;
+      emoteBubble: EmoteBubbleRuntime;
+      emote: EmoteId | null;
+      emoteTimer: number;
+      emoteLastSeq: number;
       renderX: number;
       renderY: number;
       renderZ: number;
@@ -2321,7 +2594,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           rp.character === 'perrito' ? '#1f2029' : '#2e7ec2'
         );
         const sleepZzz = createSleepZzzSprite();
-        rig.root.add(tag.sprite, sleepZzz.sprite);
+        const emoteBubble = createEmoteBubbleSprite();
+        const initEmote = rp.emote && EMOTE_META_MAP[rp.emote] ? rp.emote : null;
+        if (initEmote) {
+          emoteBubble.setEmote(initEmote);
+        }
+        rig.root.add(tag.sprite, sleepZzz.sprite, emoteBubble.sprite);
         scene.add(rig.root);
         entry = {
           state: { ...rp },
@@ -2329,6 +2607,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           rig,
           tag,
           sleepZzz,
+          emoteBubble,
+          emote: initEmote,
+          emoteTimer: initEmote ? 3.2 : 0,
+          emoteLastSeq: Number(rp.emoteSeq || 0),
           renderX: rp.x,
           renderY: rp.y,
           renderZ: rp.z,
@@ -2342,6 +2624,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           scene.remove(entry.rig.root);
           entry.tag.dispose();
           entry.sleepZzz.dispose();
+          entry.emoteBubble.dispose();
           entry.rig.dispose();
           const newRig = createCharacterRig(rp.character, maxAniso);
           newRig.root.scale.setScalar(0.84);
@@ -2353,12 +2636,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             rp.character === 'perrito' ? '#1f2029' : '#2e7ec2'
           );
           const newSleepZzz = createSleepZzzSprite();
-          newRig.root.add(newTag.sprite, newSleepZzz.sprite);
+          const newEmoteBubble = createEmoteBubbleSprite();
+          newRig.root.add(newTag.sprite, newSleepZzz.sprite, newEmoteBubble.sprite);
           scene.add(newRig.root);
           entry.rig = newRig;
           entry.tag = newTag;
           entry.sleepZzz = newSleepZzz;
+          entry.emoteBubble = newEmoteBubble;
           entry.character = rp.character;
+        }
+        const seq = Number(rp.emoteSeq || 0);
+        if (seq !== entry.emoteLastSeq && rp.emote && EMOTE_META_MAP[rp.emote]) {
+          entry.emoteLastSeq = seq;
+          entry.emote = rp.emote;
+          entry.emoteTimer = 3.2;
+        } else if (!rp.emote && entry.emoteTimer <= 0) {
+          entry.emote = null;
         }
         entry.state = { ...rp };
         entry.rig.setAccessories(rp.equipped || {});
@@ -2372,6 +2665,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       scene.remove(entry.rig.root);
       entry.tag.dispose();
       entry.sleepZzz.dispose();
+      entry.emoteBubble.dispose();
       entry.rig.dispose();
       remotePlayers.delete(id);
       setOnlinePlayerCount(1 + remotePlayers.size);
@@ -2416,6 +2710,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       mirrorPoseTimer: number;
       preSitPos: { x: number; z: number } | null;
       seesawBoostPhase: number;
+      emote: EmoteId | null;
+      emoteTimer: number;
+      emoteSeq: number;
       slideAnim: {
         stage: 'climb' | 'launch' | 'slide' | 'land';
         climb: THREE.Vector3;
@@ -2450,6 +2747,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       mirrorPoseTimer: 0,
       preSitPos: null,
       seesawBoostPhase: 0,
+      emote: null,
+      emoteTimer: 0,
+      emoteSeq: 0,
       slideAnim: null,
     };
 
@@ -2476,6 +2776,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       mirrorPoseTimer: 0,
       preSitPos: null,
       seesawBoostPhase: 0,
+      emote: null,
+      emoteTimer: 0,
+      emoteSeq: 0,
       slideAnim: null,
     };
 
@@ -4498,8 +4801,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         camera2.aspect = nw / 2 / nh;
         camera2.updateProjectionMatrix();
       }
+      renderer.setPixelRatio(calcPixelRatioTarget(nw, nh));
       renderer.setSize(nw, nh);
     };
+    applyResolutionRef.current = onResize;
     window.addEventListener('resize', onResize);
 
     const hasLineOfSight = (
@@ -5078,6 +5383,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       if (actor.mirrorPoseTimer > 0) {
         actor.mirrorPoseTimer = Math.max(0, actor.mirrorPoseTimer - delta);
       }
+      if (actor.emoteTimer > 0) {
+        actor.emoteTimer = Math.max(0, actor.emoteTimer - delta);
+        if (actor.emoteTimer <= 0) {
+          actor.emote = null;
+        }
+      }
 
       let isSlidingPose = false;
       let isClimbingPose = false;
@@ -5274,6 +5585,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
+      const activeEmote = actor.emoteTimer > 0 && actor.emote ? actor.emote : null;
+      const emoteBubble = isP1 ? p1EmoteBubble : p2EmoteBubble;
+      if (emoteBubble) {
+        emoteBubble.setEmote(activeEmote);
+        if (activeEmote) {
+          emoteBubble.sprite.position.y = 3.48 + Math.sin(t * 4.2) * 0.045;
+        }
+      }
+
       const trNow = tagRef.current;
       const reachTimer =
         trNow.active && (isP1 ? trNow.p1ReachTimer : trNow.p2ReachTimer) > 0
@@ -5304,6 +5624,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           seesawAngle: seesawAng,
           punchTimer: actor.punchTimer,
           reachTimer,
+          emote: activeEmote,
         },
         t,
         delta
@@ -7648,6 +7969,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         p1KartRig.root.visible = false;
         p2KartRig.root.visible = false;
 
+        while (emoteQueueRef.current.length > 0) {
+          const eq = emoteQueueRef.current.shift()!;
+          const targetActor = eq.isP1 ? player : isLocalSplit ? player2 : null;
+          const targetRig = eq.isP1 ? nubelle : p2Rig;
+          if (targetActor && targetRig) {
+            if (targetActor.sittingOn || targetActor.lyingOn || targetActor.mirrorTarget) {
+              exitSeatCleanly(targetActor, targetRig, eq.isP1);
+            }
+            targetActor.emote = eq.emote;
+            targetActor.emoteTimer = 3.2;
+            targetActor.emoteSeq += 1;
+          }
+        }
+
         let moveX1 = 0;
         let moveZ1 = 0;
         if (k['KeyW'] || (!isLocalSplit && k['ArrowUp'])) moveZ1 -= 1;
@@ -7737,6 +8072,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         if (rp.sleepZzz.sprite.visible) {
           rp.sleepZzz.sprite.position.y = 1.45 + Math.sin(t * 2.5) * 0.16;
         }
+        if (rp.emoteTimer > 0) {
+          rp.emoteTimer = Math.max(0, rp.emoteTimer - delta);
+          if (rp.emoteTimer <= 0) {
+            rp.emote = null;
+          }
+        }
+        const remoteActiveEmote = rp.emoteTimer > 0 && rp.emote ? rp.emote : null;
+        rp.emoteBubble.setEmote(remoteActiveEmote);
+        if (remoteActiveEmote) {
+          rp.emoteBubble.sprite.position.y = 3.48 + Math.sin(t * 4.2) * 0.045;
+        }
         const trNow = tagRef.current;
         let remoteReachTimer = 0;
         if (
@@ -7768,6 +8114,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             isSleeping: Boolean(rp.state.isSleeping),
             punchTimer: rp.state.punchTimer,
             reachTimer: remoteReachTimer,
+            emote: remoteActiveEmote,
           },
           t,
           delta
@@ -8546,6 +8893,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               isLying: Boolean(player.lyingOn),
               isSleeping: player.isSleeping,
               punchTimer: Number(player.punchTimer.toFixed(2)),
+              emote: player.emoteTimer > 0 && player.emote ? player.emote : '',
+              emoteSeq: player.emoteSeq,
               equipped: economyRef.current.equipped as Record<string, boolean>,
             });
             if (
@@ -8870,8 +9219,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       nubelleRigRef.current = null;
       p1Tag?.dispose();
       p1SleepZzz.dispose();
+      p1EmoteBubble.dispose();
       p2Tag?.dispose();
       p2SleepZzz?.dispose();
+      p2EmoteBubble?.dispose();
       if (mirrorReflector) {
         mirrorReflector.dispose();
       }
@@ -8880,6 +9231,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       remotePlayers.forEach((rp) => {
         rp.tag.dispose();
         rp.sleepZzz.dispose();
+        rp.emoteBubble.dispose();
         rp.rig.dispose();
       });
       remotePlayers.clear();
@@ -9513,9 +9865,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
-      {/* Class Score Badge (Passed / Failed Subjects) */}
+      {/* Class Score Badge & Resolution Selector (480p-720p) */}
       <div
-        className={`pointer-events-none absolute left-3 z-20 ${
+        className={`pointer-events-none absolute left-3 z-20 flex items-center gap-1.5 ${
           isLocalSplit ? 'top-23' : isOnline ? 'top-22' : 'top-15'
         }`}
       >
@@ -9524,6 +9876,30 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           <span className="text-[#d6a3bc]">|</span>
           <span title="Materias reprobadas">❌ {economy.classesFailed}</span>
         </div>
+        {onChangeResolution && (
+          <button
+            type="button"
+            onClick={() => {
+              const idx = RESOLUTION_OPTIONS.findIndex((o) => o.value === resolution);
+              const nextIdx = (idx - 1 + RESOLUTION_OPTIONS.length) % RESOLUTION_OPTIONS.length;
+              const nextRes = RESOLUTION_OPTIONS[nextIdx].value;
+              retroAudio.playClick(sfxEnabled, volume);
+              triggerAndroidHaptic(hapticsEnabled, 10);
+              onChangeResolution(nextRes);
+              showToast(
+                nextRes === 480
+                  ? `Resolución 3D: ${nextRes}p (Dispositivos lentos)`
+                  : `Resolución 3D: ${nextRes}p`
+              );
+            }}
+            title="Cambiar resolución 3D (480p - 720p)"
+            aria-label={`Resolución 3D actual ${resolution}p`}
+            className="pointer-events-auto px-2 py-1 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[2px_2px_0_rgba(227,131,173,0.4)] font-pixel text-[11px] text-[#c84d82] flex items-center gap-1 active:scale-95 transition-transform"
+          >
+            <Monitor className="w-3.5 h-3.5" />
+            <span>{resolution}p</span>
+          </button>
+        )}
       </div>
 
       {/* Active Power-Up Countdown Badges + Bonus Route + Detention / Locked Class Status */}
@@ -10113,6 +10489,88 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           <p className="font-pixel text-xs text-[#c85e8c] text-center whitespace-nowrap truncate">
             {toastMsg}
           </p>
+        </div>
+      )}
+
+      {/* Emotes Button & Picker Menu (accessible in Solo, Online & Split-Screen) */}
+      {!kartRaceHud.active && (
+        <div
+          className={`pointer-events-none absolute z-25 flex flex-col items-start gap-1.5 ${
+            isLocalSplit ? 'bottom-[94px] left-2' : 'bottom-[120px] left-4'
+          }`}
+        >
+          {emotesOpen && (
+            <div className="pointer-events-auto w-[214px] bg-[#fff9fc]/95 border-2 border-[#e68cb0] shadow-[4px_4px_0_rgba(217,108,152,0.45)] p-2 space-y-1.5">
+              <div className="flex items-center justify-between border-b border-[#f3c6d8] pb-1">
+                <span className="font-pixel text-[11px] text-[#c84d82]">
+                  ✨ Emotes
+                </span>
+                <div className="flex items-center gap-1">
+                  {isLocalSplit && (
+                    <button
+                      type="button"
+                      onClick={() => setEmoteTargetIsP2((v) => !v)}
+                      className={`px-1.5 py-0.5 border font-pixel text-[10px] ${
+                        emoteTargetIsP2
+                          ? 'bg-[#e9fff1] border-[#2e9e5b] text-[#176b39]'
+                          : 'bg-[#fff0f7] border-[#d94884] text-[#9e2558]'
+                      }`}
+                    >
+                      {emoteTargetIsP2 ? 'J2' : 'J1'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setEmotesOpen(false)}
+                    aria-label="Cerrar emotes"
+                    className="w-6 h-6 flex items-center justify-center bg-[#fdebf2] border border-[#e68cb0] text-[#d96c98]"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                {EMOTES_LIST.map((em) => (
+                  <button
+                    key={em.id}
+                    type="button"
+                    onClick={() => {
+                      retroAudio.playHeart(sfxEnabled, volume);
+                      triggerAndroidHaptic(hapticsEnabled, 14);
+                      const targetIsP1 = isLocalSplit ? !emoteTargetIsP2 : true;
+                      emoteQueueRef.current.push({ emote: em.id, isP1: targetIsP1 });
+                      setEmotesOpen(false);
+                    }}
+                    className="min-h-[34px] px-2 py-1 bg-[#fdf2f7] hover:bg-white border border-[#e68cb0] font-pixel text-[11px] text-[#7a2c53] flex items-center gap-1.5 active:scale-95 transition-transform text-left"
+                  >
+                    <span>{em.emoji}</span>
+                    <span className="truncate">{em.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.playClick(sfxEnabled, volume);
+              triggerAndroidHaptic(hapticsEnabled, 10);
+              setEmotesOpen((v) => !v);
+            }}
+            aria-expanded={emotesOpen}
+            aria-label="Abrir menú de emotes"
+            className={`pointer-events-auto flex items-center gap-1.5 border-2 shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel active:scale-95 transition-transform ${
+              isLocalSplit ? 'min-h-[34px] px-2.5 text-[10px]' : 'min-h-[40px] px-3 text-xs'
+            } ${
+              emotesOpen
+                ? 'bg-[#f6b3ce] border-white text-white'
+                : 'bg-[#fff9fc]/95 hover:bg-white border-[#e68cb0] text-[#c84d82]'
+            }`}
+          >
+            <Smile className={isLocalSplit ? 'w-3.5 h-3.5' : 'w-4 h-4'} />
+            <span>Emotes</span>
+          </button>
         </div>
       )}
 

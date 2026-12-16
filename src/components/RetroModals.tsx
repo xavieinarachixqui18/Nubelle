@@ -1,7 +1,16 @@
 import React, { useState } from 'react';
-import { Volume2, VolumeX, Smartphone, Sparkles, Globe, X, Download, RefreshCw } from 'lucide-react';
+import { Volume2, VolumeX, Smartphone, Sparkles, Globe, X, Download, RefreshCw, Monitor } from 'lucide-react';
 import { MiniPixelHeart } from './PixelArtwork';
 import { APP_VERSION, PERMANENT_APK_URL, UpdateCheckResult } from '../config/appVersion';
+
+export type ResolutionTarget = 480 | 540 | 600 | 720;
+
+export const RESOLUTION_OPTIONS: { value: ResolutionTarget; label: string }[] = [
+  { value: 480, label: '480p' },
+  { value: 540, label: '540p' },
+  { value: 600, label: '600p' },
+  { value: 720, label: '720p' },
+];
 
 export interface GameSettings {
   music: boolean;
@@ -9,6 +18,7 @@ export interface GameSettings {
   haptics: boolean;
   volume: number;
   language: 'video' | 'es';
+  resolution: ResolutionTarget;
 }
 
 interface SettingsModalProps {
@@ -208,6 +218,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 ES
               </button>
             </div>
+          </div>
+
+          {/* Resolution selector for slow devices (480p - 720p) */}
+          <div className="space-y-1.5 pt-0.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Monitor className="w-5 h-5 text-[#e26b9b]" />
+                <span className="font-pixel text-base tracking-wide text-[#c85e8c]">
+                  Resolución 3D
+                </span>
+              </div>
+              <span className="font-pixel text-xs text-[#e26b9b]">
+                {settings.resolution ?? 720}p
+              </span>
+            </div>
+            <div className="grid grid-cols-4 border-2 border-[#e68cb0] bg-[#fdf2f7]">
+              {RESOLUTION_OPTIONS.map((opt) => {
+                const active = (settings.resolution ?? 720) === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onUpdate({ resolution: opt.value })}
+                    aria-pressed={active}
+                    className={`min-h-[38px] font-pixel text-xs transition-colors ${
+                      active
+                        ? 'bg-[#f6b3ce] text-white'
+                        : 'text-[#b8849a] hover:text-[#c85e8c]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="font-body text-[11px] text-[#a66d85]">
+              480p recomendado para celulares lentos · 720p máx. calidad
+            </p>
           </div>
 
           {/* App Version & Manual Update Check */}

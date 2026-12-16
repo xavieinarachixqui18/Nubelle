@@ -12,6 +12,7 @@ import {
   RemotePlayerState,
 } from '../utils/multiplayerClient';
 import { retroAudio, triggerAndroidHaptic } from '../utils/retroAudio';
+import type { ResolutionTarget } from './RetroModals';
 
 interface MultiplayerLobby3DProps {
   sessionConfig: GameSessionConfig;
@@ -20,6 +21,7 @@ interface MultiplayerLobby3DProps {
   sfxEnabled: boolean;
   hapticsEnabled: boolean;
   volume: number;
+  resolution?: ResolutionTarget;
 }
 
 interface LobbyParticipant {
@@ -135,10 +137,17 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
   sfxEnabled,
   hapticsEnabled,
   volume,
+  resolution = 720,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const clientRef = useRef<OnlineRoomClient | null>(null);
   const launchedRef = useRef(false);
+  const resolutionRef = useRef<ResolutionTarget>(resolution);
+  const applyResolutionRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    resolutionRef.current = resolution;
+    applyResolutionRef.current?.();
+  }, [resolution]);
 
   const [selfId, setSelfId] = useState<string>('local-p1');
   const [roomCode, setRoomCode] = useState<string>(
@@ -483,15 +492,23 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
       antialias: !isSoftwareGl && !isMobile,
       powerPreference: isMobile ? 'default' : 'high-performance',
     });
+    const width = container.clientWidth || 360;
+    const height = container.clientHeight || 480;
+    const calcPixelRatioTarget = (vw: number, vh: number) => {
+      const shortSide = Math.max(1, Math.min(vw, vh));
+      const targetScale = Math.min(720, Math.max(480, resolutionRef.current)) / shortSide;
+      return isSoftwareGl
+        ? Math.min(1, targetScale)
+        : Math.min(window.devicePixelRatio || 1, targetScale);
+    };
+
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.1 : 1.5)
-    );
+    renderer.setPixelRatio(calcPixelRatioTarget(width, height));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.setSize(container.clientWidth || 360, container.clientHeight || 480);
+    renderer.setSize(width, height);
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -502,8 +519,6 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
     scene.environment = envTex;
     pmremGenerator.dispose();
 
-    const width = container.clientWidth || 360;
-    const height = container.clientHeight || 480;
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 40);
     camera.position.set(0, 1.85, 7.2);
     camera.lookAt(0, 1.48, 0);
@@ -671,8 +686,10 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
       const h = container.clientHeight || 480;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(calcPixelRatioTarget(w, h));
       renderer.setSize(w, h);
     };
+    applyResolutionRef.current = handleResize;
     window.addEventListener('resize', handleResize);
 
     const clock = new THREE.Clock();

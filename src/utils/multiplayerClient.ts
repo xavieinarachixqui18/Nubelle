@@ -35,6 +35,32 @@ export const DEFAULT_GAME_SESSION: GameSessionConfig = {
   roomCode: 'SOL1',
 };
 
+export type EmoteId =
+  | 'saludo'
+  | 'adios'
+  | 'six_seven'
+  | 'baile_feliz'
+  | 'burla'
+  | 'sigueme'
+  | 'te_ganare';
+
+const VALID_EMOTES = new Set<string>([
+  'saludo',
+  'adios',
+  'six_seven',
+  'baile_feliz',
+  'burla',
+  'sigueme',
+  'te_ganare',
+]);
+
+export function sanitizeEmoteId(raw: unknown): EmoteId | '' {
+  if (typeof raw === 'string' && VALID_EMOTES.has(raw)) {
+    return raw as EmoteId;
+  }
+  return '';
+}
+
 export interface RemotePlayerState {
   id: string;
   name: string;
@@ -49,6 +75,8 @@ export interface RemotePlayerState {
   isLying?: boolean;
   isSleeping?: boolean;
   punchTimer: number;
+  emote?: EmoteId | '';
+  emoteSeq?: number;
   equipped: Record<string, boolean>;
 }
 
@@ -474,6 +502,7 @@ export class OnlineRoomClient {
   private readyByPlayer = new Map<string, boolean>();
   private lastLyingFlag = false;
   private lastSleepingFlag = false;
+  private lastEmoteSeqSent = 0;
 
   // Host-authoritative minigame states
   private manzanotasMatch: {
@@ -582,6 +611,8 @@ export class OnlineRoomClient {
       isLying: false,
       isSleeping: false,
       punchTimer: 0,
+      emote: '',
+      emoteSeq: 0,
       equipped: sanitizeEquipped(joinPayload.equipped),
     };
 
@@ -720,6 +751,8 @@ export class OnlineRoomClient {
         isLying: Boolean(msg.isLying),
         isSleeping: Boolean(msg.isSleeping),
         punchTimer: Number(msg.punchTimer ?? 0),
+        emote: sanitizeEmoteId(msg.emote),
+        emoteSeq: Number(msg.emoteSeq ?? existing?.emoteSeq ?? 0) || 0,
         equipped:
           msg.equipped && typeof msg.equipped === 'object'
             ? (msg.equipped as Record<string, boolean>)
@@ -1163,6 +1196,8 @@ export class OnlineRoomClient {
         isLying: Boolean(st.isLying),
         isSleeping: Boolean(st.isSleeping),
         punchTimer: Number(st.punchTimer ?? 0),
+        emote: sanitizeEmoteId(st.emote),
+        emoteSeq: Number(st.emoteSeq ?? 0) || 0,
         equipped:
           st.equipped && typeof st.equipped === 'object'
             ? (st.equipped as Record<string, boolean>)
@@ -1230,6 +1265,8 @@ export class OnlineRoomClient {
         isLying: Boolean(st.isLying),
         isSleeping: Boolean(st.isSleeping),
         punchTimer: Number(st.punchTimer ?? 0),
+        emote: sanitizeEmoteId(st.emote),
+        emoteSeq: Number(st.emoteSeq ?? 0) || 0,
         equipped:
           st.equipped && typeof st.equipped === 'object'
             ? (st.equipped as Record<string, boolean>)
@@ -1296,6 +1333,8 @@ export class OnlineRoomClient {
         isLying: Boolean(msg.isLying),
         isSleeping: Boolean(msg.isSleeping),
         punchTimer: Number(msg.punchTimer ?? 0),
+        emote: sanitizeEmoteId(msg.emote),
+        emoteSeq: Number(msg.emoteSeq ?? existing?.emoteSeq ?? 0) || 0,
         equipped:
           msg.equipped && typeof msg.equipped === 'object'
             ? (msg.equipped as Record<string, boolean>)
@@ -2342,6 +2381,8 @@ export class OnlineRoomClient {
       isLying: Boolean(state.isLying),
       isSleeping: Boolean(state.isSleeping),
       punchTimer: clampNum(state.punchTimer, 0, 5),
+      emote: sanitizeEmoteId(state.emote),
+      emoteSeq: Math.max(0, Math.round(Number(state.emoteSeq || 0))),
       equipped: sanitizeEquipped(state.equipped),
     };
     this.lastSelfState = cleanPayload;
@@ -2355,7 +2396,8 @@ export class OnlineRoomClient {
       Boolean(cleanPayload.isLying) !== this.lastLyingFlag ||
       Boolean(cleanPayload.isSleeping) !== this.lastSleepingFlag ||
       cleanPayload.character !== this.lastCharacter ||
-      cleanPayload.punchTimer > 0.18;
+      cleanPayload.punchTimer > 0.18 ||
+      (cleanPayload.emoteSeq || 0) !== this.lastEmoteSeqSent;
 
     const minIntervalMs = p2pActive ? 2500 : 120;
     if (!stateChanged && now - this.lastMqttPosSentMs < minIntervalMs) {
@@ -2367,6 +2409,7 @@ export class OnlineRoomClient {
     this.lastLyingFlag = Boolean(cleanPayload.isLying);
     this.lastSleepingFlag = Boolean(cleanPayload.isSleeping);
     this.lastCharacter = cleanPayload.character;
+    this.lastEmoteSeqSent = cleanPayload.emoteSeq || 0;
     this.publishSelfPos();
   }
 

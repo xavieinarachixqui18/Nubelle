@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ArrowLeft, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
 import { buildNubelleModel, createStarGeometry, NubelleRig } from '../three/buildNubelleModel';
 import { retroAudio, triggerAndroidHaptic } from '../utils/retroAudio';
+import type { ResolutionTarget } from './RetroModals';
 
 type PoseMode = 'idle' | 'wave' | 'jump' | 'spin';
 type CameraPreset = 'front' | 'profile' | 'head';
@@ -15,6 +16,7 @@ interface Nubelle3DViewerProps {
   hapticsEnabled: boolean;
   volume: number;
   language: 'video' | 'es';
+  resolution?: ResolutionTarget;
 }
 
 const CAMERA_PRESETS: Record<
@@ -57,6 +59,7 @@ export const Nubelle3DViewer: React.FC<Nubelle3DViewerProps> = ({
   hapticsEnabled,
   volume,
   language,
+  resolution = 720,
 }) => {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const [pose, setPose] = useState<PoseMode>('idle');
@@ -67,6 +70,8 @@ export const Nubelle3DViewer: React.FC<Nubelle3DViewerProps> = ({
 
   const poseRef = useRef<PoseMode>(pose);
   const auraRef = useRef<boolean>(rainbowAura);
+  const resolutionRef = useRef<ResolutionTarget>(resolution);
+  const applyResolutionRef = useRef<(() => void) | null>(null);
   const cameraTransitionRef = useRef<{
     active: boolean;
     pos: [number, number, number];
@@ -84,6 +89,11 @@ export const Nubelle3DViewer: React.FC<Nubelle3DViewerProps> = ({
   useEffect(() => {
     auraRef.current = rainbowAura;
   }, [rainbowAura]);
+
+  useEffect(() => {
+    resolutionRef.current = resolution;
+    applyResolutionRef.current?.();
+  }, [resolution]);
 
   useEffect(() => {
     const mountEl = canvasMountRef.current;
@@ -105,12 +115,17 @@ export const Nubelle3DViewer: React.FC<Nubelle3DViewerProps> = ({
       antialias: !isSoftwareGl,
       powerPreference: 'high-performance',
     });
+    const calcPixelRatioTarget = (vw: number, vh: number) => {
+      const shortSide = Math.max(1, Math.min(vw, vh));
+      const targetScale = Math.min(720, Math.max(480, resolutionRef.current)) / shortSide;
+      return isSoftwareGl
+        ? Math.min(1, targetScale)
+        : Math.min(window.devicePixelRatio || 1, targetScale);
+    };
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2)
-    );
+    renderer.setPixelRatio(calcPixelRatioTarget(width, height));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -268,8 +283,10 @@ export const Nubelle3DViewer: React.FC<Nubelle3DViewerProps> = ({
       const h = mountEl.clientHeight || 740;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(calcPixelRatioTarget(w, h));
       renderer.setSize(w, h);
     };
+    applyResolutionRef.current = handleResize;
     window.addEventListener('resize', handleResize);
 
     // Animation loop (paced with afterDraw on software WebGL)

@@ -36,6 +36,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   haptics: true,
   volume: 0.7,
   language: 'video',
+  resolution: 720,
 };
 
 const RAINBOW_ARCH_HEARTS = [
@@ -64,7 +65,15 @@ export default function App() {
     try {
       const saved = localStorage.getItem(SETTINGS_STORAGE_KEY);
       if (saved) {
-        return { ...DEFAULT_SETTINGS, ...JSON.parse(saved) };
+        const parsed = JSON.parse(saved) as Partial<GameSettings>;
+        const validRes =
+          parsed.resolution === 480 ||
+          parsed.resolution === 540 ||
+          parsed.resolution === 600 ||
+          parsed.resolution === 720
+            ? parsed.resolution
+            : 720;
+        return { ...DEFAULT_SETTINGS, ...parsed, resolution: validRes };
       }
     } catch {
       // Ignore storage failures
@@ -615,6 +624,7 @@ export default function App() {
             sfxEnabled={settings.sfx}
             hapticsEnabled={settings.haptics}
             volume={settings.volume}
+            resolution={settings.resolution ?? 720}
           />
         )}
 
@@ -646,6 +656,10 @@ export default function App() {
             sfxEnabled={settings.sfx}
             hapticsEnabled={settings.haptics}
             volume={settings.volume}
+            resolution={settings.resolution ?? 720}
+            onChangeResolution={(res) =>
+              handleUpdateSettings({ resolution: res })
+            }
           />
         )}
 
@@ -657,6 +671,7 @@ export default function App() {
             hapticsEnabled={settings.haptics}
             volume={settings.volume}
             language={settings.language}
+            resolution={settings.resolution ?? 720}
           />
         )}
 
