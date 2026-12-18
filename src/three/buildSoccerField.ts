@@ -223,12 +223,12 @@ export function buildSoccerField({
   pitchGroup.add(padMesh);
 
   // Walkway strip connecting West side of stadium cleanly toward East Avenue / backyard edge
-  const walkway = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(14, 0.08, 7.5)), stonePadMat);
-  walkway.position.set(-width / 2 - 11, -0.02, 0);
+  const walkway = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(34, 0.08, 7.5)), stonePadMat);
+  walkway.position.set(-width / 2 - 19, -0.02, 0);
   walkway.receiveShadow = true;
   pitchGroup.add(walkway);
 
-  const turfMesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width + 2.4, 0.08, depth + 2.4)), turfMat);
+  const turfMesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width + 3.2, 0.08, depth + 3.2)), turfMat);
   turfMesh.position.y = 0.01;
   turfMesh.receiveShadow = true;
   pitchGroup.add(turfMesh);
@@ -242,23 +242,23 @@ export function buildSoccerField({
   const halfW = width / 2;
   const halfD = depth / 2;
   // Outer touchlines & goal lines
-  addLine(0, -halfD, width + 0.2, 0.22);
-  addLine(0, halfD, width + 0.2, 0.22);
-  addLine(-halfW, 0, 0.22, depth);
-  addLine(halfW, 0, 0.22, depth);
+  addLine(0, -halfD, width + 0.3, 0.28);
+  addLine(0, halfD, width + 0.3, 0.28);
+  addLine(-halfW, 0, 0.28, depth);
+  addLine(halfW, 0, 0.28, depth);
   // Halfway line
-  addLine(0, 0, 0.22, depth);
-  // Penalty boxes
+  addLine(0, 0, 0.28, depth);
+  // Penalty boxes (scaled 2x)
   [-1, 1].forEach((side) => {
     const gx = side * halfW;
-    addLine(gx - side * 4.5, 0, 0.2, 11.2);
-    addLine(gx - side * 2.25, -5.6, 4.5, 0.2);
-    addLine(gx - side * 2.25, 5.6, 4.5, 0.2);
+    addLine(gx - side * 9.0, 0, 0.26, 22.4);
+    addLine(gx - side * 4.5, -11.2, 9.0, 0.26);
+    addLine(gx - side * 4.5, 11.2, 9.0, 0.26);
   });
 
   // Center circle ring
   const centerCircle = new THREE.Mesh(
-    trackGeo(new THREE.RingGeometry(3.6, 3.85, 36)),
+    trackGeo(new THREE.RingGeometry(7.0, 7.38, 42)),
     lineMat
   );
   centerCircle.rotation.x = -Math.PI / 2;
@@ -266,18 +266,19 @@ export function buildSoccerField({
   pitchGroup.add(centerCircle);
 
   const centerSpot = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.28, 0.28, 0.02, 16)),
+    trackGeo(new THREE.CylinderGeometry(0.45, 0.45, 0.02, 16)),
     lineMat
   );
   centerSpot.position.y = 0.058;
   pitchGroup.add(centerSpot);
 
-  // 3. Two 3D Soccer Goals (West & East ends, outside the playable tile grid)
-  const postGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 2.7, 12));
-  const crossbarGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 6.2, 12));
-  const backBarGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 1.8, 10));
-  const netBackGeo = trackGeo(new THREE.PlaneGeometry(6.0, 2.6));
-  const netSideGeo = trackGeo(new THREE.PlaneGeometry(1.75, 2.6));
+  // 3. Two 3D Soccer Goals (West & East ends, proportional 8.4m wide mouth)
+  const goalHalf = 4.2;
+  const postGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 3.2, 12));
+  const crossbarGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 8.65, 12));
+  const backBarGeo = trackGeo(new THREE.CylinderGeometry(0.1, 0.1, 2.2, 10));
+  const netBackGeo = trackGeo(new THREE.PlaneGeometry(8.4, 3.1));
+  const netSideGeo = trackGeo(new THREE.PlaneGeometry(2.15, 3.1));
 
   [-1, 1].forEach((side) => {
     const goalG = new THREE.Group();
@@ -285,48 +286,48 @@ export function buildSoccerField({
     if (side < 0) goalG.rotation.y = Math.PI;
 
     const pLeft = new THREE.Mesh(postGeo, postMat);
-    pLeft.position.set(0, 1.35, -3.0);
+    pLeft.position.set(0, 1.6, -goalHalf);
     pLeft.castShadow = true;
     addDarkEdges(pLeft);
 
     const pRight = new THREE.Mesh(postGeo, postMat);
-    pRight.position.set(0, 1.35, 3.0);
+    pRight.position.set(0, 1.6, goalHalf);
     pRight.castShadow = true;
     addDarkEdges(pRight);
 
     const crossbar = new THREE.Mesh(crossbarGeo, postMat);
     crossbar.rotation.x = Math.PI / 2;
-    crossbar.position.set(0, 2.68, 0);
+    crossbar.position.set(0, 3.18, 0);
     crossbar.castShadow = true;
     addDarkEdges(crossbar);
 
     // Back base frame
     const bLeft = new THREE.Mesh(backBarGeo, postMat);
     bLeft.rotation.z = Math.PI / 2;
-    bLeft.position.set(0.9, 0.08, -3.0);
+    bLeft.position.set(1.1, 0.1, -goalHalf);
     const bRight = new THREE.Mesh(backBarGeo, postMat);
     bRight.rotation.z = Math.PI / 2;
-    bRight.position.set(0.9, 0.08, 3.0);
+    bRight.position.set(1.1, 0.1, goalHalf);
     const bTopL = new THREE.Mesh(backBarGeo, postMat);
     bTopL.rotation.z = Math.PI / 2;
-    bTopL.position.set(0.9, 2.66, -3.0);
+    bTopL.position.set(1.1, 3.16, -goalHalf);
     const bTopR = new THREE.Mesh(backBarGeo, postMat);
     bTopR.rotation.z = Math.PI / 2;
-    bTopR.position.set(0.9, 2.66, 3.0);
+    bTopR.position.set(1.1, 3.16, goalHalf);
 
     const backPostsL = new THREE.Mesh(postGeo, postMat);
-    backPostsL.position.set(1.75, 1.35, -3.0);
+    backPostsL.position.set(2.15, 1.6, -goalHalf);
     const backPostsR = new THREE.Mesh(postGeo, postMat);
-    backPostsR.position.set(1.75, 1.35, 3.0);
+    backPostsR.position.set(2.15, 1.6, goalHalf);
 
     const netBack = new THREE.Mesh(netBackGeo, netMat);
     netBack.rotation.y = Math.PI / 2;
-    netBack.position.set(1.75, 1.35, 0);
+    netBack.position.set(2.15, 1.6, 0);
 
     const netL = new THREE.Mesh(netSideGeo, netMat);
-    netL.position.set(0.9, 1.35, -3.0);
+    netL.position.set(1.1, 1.6, -goalHalf);
     const netR = new THREE.Mesh(netSideGeo, netMat);
-    netR.position.set(0.9, 1.35, 3.0);
+    netR.position.set(1.1, 1.6, goalHalf);
 
     goalG.add(
       pLeft,
@@ -345,12 +346,12 @@ export function buildSoccerField({
     pitchGroup.add(goalG);
 
     // Collider for goal back & posts (keeps players from walking through the net wall)
-    const gxWorld = cx + side * (halfW + 1.05);
+    const gxWorld = cx + side * (halfW + 1.25);
     colliders.push({
-      minX: gxWorld - 0.95,
-      maxX: gxWorld + 0.95,
-      minZ: cz - 3.25,
-      maxZ: cz + 3.25,
+      minX: gxWorld - 1.05,
+      maxX: gxWorld + 1.05,
+      minZ: cz - (goalHalf + 0.3),
+      maxZ: cz + (goalHalf + 0.3),
     });
   });
 
@@ -372,10 +373,10 @@ export function buildSoccerField({
   });
 
   // 5. North & South Bleachers + Stadium Banner + Floodlight Towers
-  const benchBaseGeo = trackGeo(new THREE.BoxGeometry(20, 0.55, 1.5));
-  const benchTopGeo = trackGeo(new THREE.BoxGeometry(20, 0.55, 1.4));
+  const benchBaseGeo = trackGeo(new THREE.BoxGeometry(38, 0.55, 1.5));
+  const benchTopGeo = trackGeo(new THREE.BoxGeometry(38, 0.55, 1.4));
   [-1, 1].forEach((side) => {
-    const bz = side * (halfD + 3.6);
+    const bz = side * (halfD + 3.8);
     const step1 = new THREE.Mesh(benchBaseGeo, woodMat);
     step1.position.set(0, 0.28, bz);
     step1.castShadow = true;
@@ -388,34 +389,34 @@ export function buildSoccerField({
 
     pitchGroup.add(step1, step2);
     colliders.push({
-      minX: cx - 10.2,
-      maxX: cx + 10.2,
+      minX: cx - 19.2,
+      maxX: cx + 19.2,
       minZ: cz + Math.min(bz - 0.8, bz + side * 1.15 - 0.8),
       maxZ: cz + Math.max(bz + 0.8, bz + side * 1.15 + 0.8),
     });
   });
 
   // Stadium Scoreboard / Title Arch on North Sideline
-  const boardMesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.5, 2.5, 0.35)), bannerMat);
-  boardMesh.position.set(0, 3.6, -halfD - 5.1);
+  const boardMesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(16, 3.2, 0.42)), bannerMat);
+  boardMesh.position.set(0, 4.1, -halfD - 5.5);
   addDarkEdges(boardMesh);
-  const legGeo = trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 3.4, 10));
-  [-4.2, 4.2].forEach((lx) => {
+  const legGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 3.9, 10));
+  [-6.5, 6.5].forEach((lx) => {
     const leg = new THREE.Mesh(legGeo, darkMetalMat);
-    leg.position.set(lx, 1.7, -halfD - 5.1);
+    leg.position.set(lx, 1.95, -halfD - 5.5);
     pitchGroup.add(leg);
   });
   pitchGroup.add(boardMesh);
 
   // 4 Stadium Floodlight Poles
-  const towerPoleGeo = trackGeo(new THREE.CylinderGeometry(0.22, 0.32, 11.5, 10));
-  const lampHeadGeo = trackGeo(new THREE.BoxGeometry(2.4, 1.1, 0.55));
-  const lampLensGeo = trackGeo(new THREE.BoxGeometry(2.1, 0.82, 0.15));
+  const towerPoleGeo = trackGeo(new THREE.CylinderGeometry(0.24, 0.34, 13.5, 10));
+  const lampHeadGeo = trackGeo(new THREE.BoxGeometry(2.6, 1.2, 0.55));
+  const lampLensGeo = trackGeo(new THREE.BoxGeometry(2.3, 0.9, 0.15));
   [
-    [-halfW - 3.2, -halfD - 3.2],
-    [halfW + 3.2, -halfD - 3.2],
-    [-halfW - 3.2, halfD + 3.2],
-    [halfW + 3.2, halfD + 3.2],
+    [-halfW - 4.5, -halfD - 4.5],
+    [halfW + 4.5, -halfD - 4.5],
+    [-halfW - 4.5, halfD + 4.5],
+    [halfW + 4.5, halfD + 4.5],
   ].forEach(([tx, tz]) => {
     const pole = new THREE.Mesh(towerPoleGeo, darkMetalMat);
     pole.position.set(tx, 5.75, tz);

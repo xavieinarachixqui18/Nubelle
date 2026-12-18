@@ -9,8 +9,8 @@ import {
   PERRITO_FACE_IMAGE_URL,
 } from '../three/buildBlackDogModel';
 import {
-  KART_TRACK_THEMES,
-  KartTrackTheme,
+  KART_TRACK_CHOICES,
+  KartTrackChoice,
 } from '../three/buildKartTrack';
 import {
   GameSessionConfig,
@@ -119,7 +119,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   const [gameMode, setGameMode] = useState<MultiplayerGameId>(
     initialConfig.gameMode || 'free'
   );
-  const [trackTheme, setTrackTheme] = useState<KartTrackTheme>(
+  const [trackTheme, setTrackTheme] = useState<KartTrackChoice>(
     initialConfig.kartTrackTheme || 'crimson'
   );
   const [p1Name, setP1Name] = useState(initialConfig.p1Name || 'Nubelle');
@@ -375,8 +375,8 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                   },
                   {
                     id: 'kart_race' as MultiplayerGameId,
-                    title: '🏎️ Carrera Bocas (3 Vueltas · 6 Pistas)',
-                    desc: 'Pistas 2x más largas con turbos repartidos. Empieza sin tomates y recoge hasta 3 en el camino (incluye Nevado, Bosque Oscuro, Rocas, Submarina y Skate).',
+                    title: '🏎️ Carrera Bocas (Circuito y Escudos)',
+                    desc: 'Circuito aleatorio o elige entre 6 pistas. Recoge tomates, el tomate morado gigante que persigue al 1.º y escudos inmunes 2 s.',
                   },
                   {
                     id: 'find_rabbit' as MultiplayerGameId,
@@ -400,8 +400,8 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                   },
                   {
                     id: 'tomato_soccer' as MultiplayerGameId,
-                    title: '🍅 Fútbol Tomate 2v2 (10 Goles)',
-                    desc: 'Cancha verde al atardecer con balón de tomate y bots porteros si faltan jugadores. ¡A los 6 goles activas Ultimate arcoíris con doble fuerza!',
+                    title: '🍅 Fútbol Tomate 2v2 (Cancha 2x)',
+                    desc: 'Cancha el doble de grande al atardecer con balón de tomate y bots porteros. ¡Todos los jugadores conducen el balón y a los 6 goles activan Ultimate!',
                   },
                 ].map((g) => (
                   <div key={g.id} className="space-y-1.5">
@@ -430,7 +430,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                           🗺️ Elige la Pista de Carrera:
                         </span>
                         <div className="grid grid-cols-2 gap-1.5">
-                          {KART_TRACK_THEMES.map((tr) => (
+                          {KART_TRACK_CHOICES.map((tr) => (
                             <button
                               key={tr.id}
                               type="button"

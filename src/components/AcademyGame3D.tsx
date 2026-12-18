@@ -33,7 +33,15 @@ import {
   createCharacterRig,
 } from '../three/buildBlackDogModel';
 import { PowerUpQuestKind, SHOP_POSITION } from '../three/buildCollectiblesAndShop';
-import { buildMouthKartRig, KART_TRACK_THEMES, KartTrackTheme, MouthKartRig } from '../three/buildKartTrack';
+import {
+  buildMouthKartRig,
+  generateRandomTrackSequence,
+  KART_TRACK_CHOICES,
+  KART_TRACK_THEMES,
+  KartTrackChoice,
+  KartTrackTheme,
+  MouthKartRig,
+} from '../three/buildKartTrack';
 import { createScreamGiantRig, ScreamGiantRig } from '../three/buildScreamGiant';
 import {
   BreakableMaterialKind,
@@ -74,6 +82,38 @@ import { RESOLUTION_OPTIONS, ResolutionTarget } from './RetroModals';
 
 type PowerUpId = 'highJump' | 'superSpeed' | 'tinyMode';
 type ShopItemId = NubelleAccessoryId | 'speedBoost' | PowerUpId;
+type DayCycleId = 'morning' | 'afternoon' | 'night';
+type WeatherTypeId = 'sunny' | 'rain' | 'snow' | 'dust';
+
+const DAY_CYCLE_ORDER: DayCycleId[] = ['morning', 'afternoon', 'night'];
+const DAY_CYCLE_META: Record<
+  DayCycleId,
+  { emoji: string; label: string; directive: string }
+> = {
+  morning: {
+    emoji: '☀️',
+    label: 'Mañana',
+    directive: '☀️ ¡Es de mañana! Ve a la escuela',
+  },
+  afternoon: {
+    emoji: '🌇',
+    label: 'Tarde',
+    directive: '🌇 ¡Es de tarde! Ve a casa',
+  },
+  night: {
+    emoji: '🌙',
+    label: 'Noche',
+    directive: '🌙 ¡Es de noche! Ve a dormir o saldrán los muertos',
+  },
+};
+
+const WEATHER_ORDER: WeatherTypeId[] = ['sunny', 'rain', 'snow', 'dust'];
+const WEATHER_META: Record<WeatherTypeId, { emoji: string; label: string }> = {
+  sunny: { emoji: '☀️', label: 'Soleado' },
+  rain: { emoji: '🌧️', label: 'Lluvia' },
+  snow: { emoji: '❄️', label: 'Nieve' },
+  dust: { emoji: '🌪️', label: 'Tierra y Polvo' },
+};
 
 interface ShopCatalogItem {
   id: ShopItemId;
@@ -979,10 +1019,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     applyResolutionRef.current?.();
   }, [resolution]);
 
-  const [selectedRaceTheme, setSelectedRaceTheme] = useState<KartTrackTheme>(
+  const [selectedRaceTheme, setSelectedRaceTheme] = useState<KartTrackChoice>(
     sessionConfig.kartTrackTheme || 'crimson'
   );
-  const selectedRaceThemeRef = useRef<KartTrackTheme>(
+  const selectedRaceThemeRef = useRef<KartTrackChoice>(
     sessionConfig.kartTrackTheme || 'crimson'
   );
   useEffect(() => {
@@ -990,10 +1030,40 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     setSelectedRaceTheme(nextTheme);
     selectedRaceThemeRef.current = nextTheme;
   }, [sessionConfig.kartTrackTheme]);
-  const updateSelectedRaceTheme = (theme: KartTrackTheme) => {
+  const updateSelectedRaceTheme = (theme: KartTrackChoice) => {
     setSelectedRaceTheme(theme);
     selectedRaceThemeRef.current = theme;
   };
+
+  // 3 Day Cycles (Mañana / Tarde / Noche) & 4 Weathers (Soleado / Lluvia / Nieve / Tierra y Polvo)
+  const [dayCycleHud, setDayCycleHud] = useState<{
+    cycle: DayCycleId;
+    weather: WeatherTypeId;
+    inSchool: boolean;
+    inHouse: boolean;
+    isSleeping: boolean;
+    undeadNear: number;
+  }>({
+    cycle: 'morning',
+    weather: 'sunny',
+    inSchool: false,
+    inHouse: false,
+    isSleeping: false,
+    undeadNear: 0,
+  });
+  const dayCycleRef = useRef<{
+    cycle: DayCycleId;
+    weather: WeatherTypeId;
+    cycleTimer: number;
+    weatherTimer: number;
+    sleepAdvanceTimer: number;
+  }>({
+    cycle: 'morning',
+    weather: 'sunny',
+    cycleTimer: 0,
+    weatherTimer: 0,
+    sleepAdvanceTimer: 0,
+  });
 
   const [zoneName, setZoneName] = useState('Patio Central');
   const [nearbyInteractive, setNearbyInteractive] = useState<{
@@ -1273,7 +1343,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   });
   const ropeStartQueueRef = useRef<{ opponentName: string } | null>(null);
 
-  // 2. Juego de Carreras (Pistas Dobles & Karts de Bocas)
+  // 2. Juego de Carreras (Circuito Aleatorio + Tomate Morado Gigante + Escudos)
   const [kartRaceHud, setKartRaceHud] = useState<{
     active: boolean;
     phase: 'countdown' | 'racing';
@@ -1283,6 +1353,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     targetLaps: number;
     p1Apples: number;
     p2Apples: number;
+    p1GiantPurple: boolean;
+    p2GiantPurple: boolean;
+    p1Shields: number;
+    p2Shields: number;
+    p1ShieldActive: boolean;
+    p2ShieldActive: boolean;
     p1TurboCd: number;
     p2TurboCd: number;
     p1TurboActive: boolean;
@@ -1291,6 +1367,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     p2Spinning: boolean;
     opponentName: string;
     trackTheme: KartTrackTheme;
+    trackChoice: KartTrackChoice;
   }>({
     active: false,
     phase: 'countdown',
@@ -1300,6 +1377,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     targetLaps: 3,
     p1Apples: 0,
     p2Apples: 0,
+    p1GiantPurple: false,
+    p2GiantPurple: false,
+    p1Shields: 0,
+    p2Shields: 0,
+    p1ShieldActive: false,
+    p2ShieldActive: false,
     p1TurboCd: 0,
     p2TurboCd: 0,
     p1TurboActive: false,
@@ -1308,11 +1391,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     p2Spinning: false,
     opponentName: '',
     trackTheme: 'crimson',
+    trackChoice: 'crimson',
   });
   const [incomingRaceInvite, setIncomingRaceInvite] = useState<{
     fromId: string;
     fromName: string;
-    trackTheme: KartTrackTheme;
+    trackTheme: KartTrackChoice;
   } | null>(null);
   const [kartRaceWinner, setKartRaceWinner] = useState<{
     winnerName: string;
@@ -1322,7 +1406,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     opponentId: string;
     opponentName: string;
     isLocal: boolean;
-    trackTheme: KartTrackTheme;
+    trackTheme: KartTrackChoice;
   } | null>(null);
   const kartRaceRef = useRef<{
     active: boolean;
@@ -1334,6 +1418,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     isLocal: boolean;
     autoInvitedOnline: boolean;
     trackTheme: KartTrackTheme;
+    trackChoice: KartTrackChoice;
+    trackSequence: KartTrackTheme[];
     p1: {
       x: number;
       z: number;
@@ -1346,6 +1432,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       lap: number;
       maxCheckT: number;
       applesLeft: number;
+      hasGiantPurple: boolean;
+      shieldsLeft: number;
+      shieldTimer: number;
       appleCd: number;
     };
     p2: {
@@ -1360,6 +1449,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       lap: number;
       maxCheckT: number;
       applesLeft: number;
+      hasGiantPurple: boolean;
+      shieldsLeft: number;
+      shieldTimer: number;
       appleCd: number;
     };
   }>({
@@ -1372,6 +1464,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     isLocal: false,
     autoInvitedOnline: false,
     trackTheme: 'crimson',
+    trackChoice: 'crimson',
+    trackSequence: ['crimson'],
     p1: {
       x: 0,
       z: 0,
@@ -1384,6 +1478,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       lap: 1,
       maxCheckT: 0,
       applesLeft: 0,
+      hasGiantPurple: false,
+      shieldsLeft: 0,
+      shieldTimer: 0,
       appleCd: 0,
     },
     p2: {
@@ -1398,6 +1495,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       lap: 1,
       maxCheckT: 0,
       applesLeft: 0,
+      hasGiantPurple: false,
+      shieldsLeft: 0,
+      shieldTimer: 0,
       appleCd: 0,
     },
   });
@@ -1407,10 +1507,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     opponentId?: string;
     isLocal: boolean;
     alreadyCountdown?: boolean;
-    trackTheme?: KartTrackTheme;
+    trackTheme?: KartTrackChoice;
+    trackSequence?: KartTrackTheme[];
   } | null>(null);
   const raceTurboQueueRef = useRef<Array<{ isP1: boolean }>>([]);
   const raceAppleQueueRef = useRef<Array<{ isP1: boolean }>>([]);
+  const raceShieldQueueRef = useRef<Array<{ isP1: boolean }>>([]);
 
   // 3. Encontrar el Conejo de Peluche (Salón con Muebles)
   const [findRabbitHud, setFindRabbitHud] = useState<{
@@ -1801,6 +1903,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     p2SprintCd: number;
     p1KickTimer: number;
     p2KickTimer: number;
+    ballKickLockTimer: number;
+    ballLocalDribbleHold: number;
+    ballTouchSyncAccum: number;
     aiDecisionTimer: number;
     opponentId: string;
     opponentName: string;
@@ -1836,6 +1941,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     p2SprintCd: 0,
     p1KickTimer: 0,
     p2KickTimer: 0,
+    ballKickLockTimer: 0,
+    ballLocalDribbleHold: 0,
+    ballTouchSyncAccum: 0,
     aiDecisionTimer: 0,
     opponentId: '',
     opponentName: '',
@@ -2189,6 +2297,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       (navigator.maxTouchPoints > 0 || window.innerWidth <= 900);
     const scene = new THREE.Scene();
     const daySkyColor = new THREE.Color(0xdff2ff);
+    const afternoonSkyColor = new THREE.Color(0xffb885);
+    const nightSkyColor = new THREE.Color(0x0b1024);
+    const rainSkyTint = new THREE.Color(0x6d7d94);
+    const snowSkyTint = new THREE.Color(0xdceeff);
+    const dustSkyTint = new THREE.Color(0xd6a76c);
     const forestSkyColor = new THREE.Color(0x090d1a);
     const sunsetSkyColor = new THREE.Color(0xff9a62);
     const raceSnowSkyColor = new THREE.Color(0xdcf2ff);
@@ -2198,10 +2311,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const raceSkateSkyColor = new THREE.Color(0xcce6ff);
     const dayHemiSkyColor = new THREE.Color(0xeef8ff);
     const dayHemiGroundColor = new THREE.Color(0xffdced);
+    const afternoonHemiSkyColor = new THREE.Color(0xffcfa8);
+    const afternoonHemiGroundColor = new THREE.Color(0x8c566e);
+    const nightHemiSkyColor = new THREE.Color(0x28365e);
+    const nightHemiGroundColor = new THREE.Color(0x181326);
     const sunsetHemiSkyColor = new THREE.Color(0xffcfa6);
     const sunsetHemiGroundColor = new THREE.Color(0x6e3a5c);
     const daySunColor = new THREE.Color(0xfff6e3);
+    const afternoonSunColor = new THREE.Color(0xff9c54);
+    const nightSunColor = new THREE.Color(0x5d74b8);
+    const dustSunColor = new THREE.Color(0xf2c27c);
     const sunsetSunColor = new THREE.Color(0xff7e33);
+    const _workSkyColor = new THREE.Color();
+    const _workHemiSky = new THREE.Color();
+    const _workHemiGround = new THREE.Color();
+    const _workSunColor = new THREE.Color();
     const currentSkyColor = daySkyColor.clone();
     scene.background = currentSkyColor;
     scene.fog = new THREE.FogExp2(0xdff2ff, 0.0022);
@@ -2697,16 +2821,26 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       slot.group.visible = true;
     };
 
-    // Pre-allocated pool of 3D Red Tomatoes (exclusive to Kart Race track pickups)
+    // Pre-allocated pool of 3D Red Tomatoes + Giant Purple Homing Tomato (Kart Race)
     const tomatoBodyGeo = new THREE.SphereGeometry(0.32, 12, 10);
     const tomatoBodyMat = new THREE.MeshStandardMaterial({
       color: 0xeb1b2d,
       roughness: 0.25,
       metalness: 0.04,
     });
+    const tomatoPurpleMat = new THREE.MeshStandardMaterial({
+      color: 0x9b30ff,
+      emissive: 0x560bad,
+      emissiveIntensity: 0.45,
+      roughness: 0.22,
+      metalness: 0.06,
+    });
     interface TomatoProjectileRuntime {
       group: THREE.Group;
+      bodyMesh: THREE.Mesh;
       active: boolean;
+      isGiantPurple: boolean;
+      scale: number;
       x: number;
       y: number;
       z: number;
@@ -2731,7 +2865,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       scene.add(grp);
       tomatoProjPool.push({
         group: grp,
+        bodyMesh: tBody,
         active: false,
+        isGiantPurple: false,
+        scale: 1,
         x: 0,
         y: 0,
         z: 0,
@@ -2752,24 +2889,57 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       vy: number,
       vz: number,
       ownerIsP1: boolean,
-      isRemote: boolean
+      isRemote: boolean,
+      isGiantPurple = false
     ) => {
       const slot = tomatoProjPool.find((p) => !p.active) ?? tomatoProjPool[0];
       slot.active = true;
+      slot.isGiantPurple = isGiantPurple;
+      slot.scale = isGiantPurple ? 1.4 : 1.0;
+      slot.bodyMesh.material = isGiantPurple ? tomatoPurpleMat : tomatoBodyMat;
       slot.x = x;
       slot.y = y;
       slot.z = z;
       slot.vx = vx;
       slot.vy = vy;
       slot.vz = vz;
-      slot.life = 2.6;
+      slot.life = isGiantPurple ? 7.5 : 2.6;
       slot.age = 0;
       slot.ownerIsP1 = ownerIsP1;
       slot.isRemote = isRemote;
       slot.group.position.set(x, y, z);
+      slot.group.scale.setScalar(slot.scale);
       slot.group.rotation.set(0, 0, 0);
       slot.group.visible = true;
     };
+
+    // Pooled 3D Weather Particle System (Lluvia / Nieve / Tierra y Polvo)
+    const WEATHER_PARTICLE_COUNT = 360;
+    const weatherPosArr = new Float32Array(WEATHER_PARTICLE_COUNT * 3);
+    const weatherVelArr = new Float32Array(WEATHER_PARTICLE_COUNT * 3);
+    for (let i = 0; i < WEATHER_PARTICLE_COUNT; i++) {
+      weatherPosArr[i * 3] = (Math.random() - 0.5) * 52;
+      weatherPosArr[i * 3 + 1] = Math.random() * 22;
+      weatherPosArr[i * 3 + 2] = (Math.random() - 0.5) * 52;
+      weatherVelArr[i * 3] = (Math.random() - 0.5) * 2.5;
+      weatherVelArr[i * 3 + 1] = 0.7 + Math.random() * 0.6;
+      weatherVelArr[i * 3 + 2] = (Math.random() - 0.5) * 2.5;
+    }
+    const weatherGeo = new THREE.BufferGeometry();
+    const weatherPosAttr = new THREE.BufferAttribute(weatherPosArr, 3);
+    weatherPosAttr.setUsage(THREE.DynamicDrawUsage);
+    weatherGeo.setAttribute('position', weatherPosAttr);
+    const weatherMat = new THREE.PointsMaterial({
+      color: 0x8ccfff,
+      size: 0.24,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    const weatherPoints = new THREE.Points(weatherGeo, weatherMat);
+    weatherPoints.frustumCulled = false;
+    weatherPoints.visible = false;
+    scene.add(weatherPoints);
 
     // Pre-allocated pool of 3D Giant Stretching Hands ("Manota" for Las Traes chaser)
     const tagArmGeo = new THREE.CylinderGeometry(0.11, 0.14, 1, 8);
@@ -3011,6 +3181,78 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         kickTimer: 0,
       };
     });
+
+    // Pooled Nocturnal Undead ("Muertos") spawned outdoors when it's night and players aren't sleeping
+    const undeadTorsoGeo = new THREE.BoxGeometry(0.68, 0.85, 0.42);
+    const undeadHeadGeo = new THREE.BoxGeometry(0.56, 0.56, 0.56);
+    const undeadLimbGeo = new THREE.BoxGeometry(0.22, 0.72, 0.22);
+    const undeadEyeGeo = new THREE.BoxGeometry(0.11, 0.08, 0.06);
+    const undeadBodyMat = new THREE.MeshStandardMaterial({
+      color: 0x679458,
+      roughness: 0.72,
+    });
+    const undeadClothMat = new THREE.MeshStandardMaterial({
+      color: 0x352b47,
+      roughness: 0.85,
+    });
+    const undeadEyeMat = new THREE.MeshStandardMaterial({
+      color: 0xff2244,
+      emissive: 0xff1e38,
+      emissiveIntensity: 1.4,
+      roughness: 0.25,
+    });
+    interface UndeadRuntime {
+      group: THREE.Group;
+      leftArm: THREE.Mesh;
+      rightArm: THREE.Mesh;
+      leftLeg: THREE.Mesh;
+      rightLeg: THREE.Mesh;
+      active: boolean;
+      x: number;
+      z: number;
+      yaw: number;
+      speed: number;
+    }
+    const undeadPool: UndeadRuntime[] = [];
+    for (let i = 0; i < 5; i++) {
+      const grp = new THREE.Group();
+      const torso = new THREE.Mesh(undeadTorsoGeo, undeadClothMat);
+      torso.position.y = 1.15;
+      torso.castShadow = true;
+      const head = new THREE.Mesh(undeadHeadGeo, undeadBodyMat);
+      head.position.y = 1.88;
+      head.castShadow = true;
+      const eyeL = new THREE.Mesh(undeadEyeGeo, undeadEyeMat);
+      eyeL.position.set(-0.14, 1.92, 0.28);
+      const eyeR = new THREE.Mesh(undeadEyeGeo, undeadEyeMat);
+      eyeR.position.set(0.14, 1.92, 0.28);
+      const leftArm = new THREE.Mesh(undeadLimbGeo, undeadBodyMat);
+      leftArm.position.set(-0.46, 1.32, 0.34);
+      leftArm.rotation.x = -Math.PI * 0.42;
+      const rightArm = new THREE.Mesh(undeadLimbGeo, undeadBodyMat);
+      rightArm.position.set(0.46, 1.32, 0.34);
+      rightArm.rotation.x = -Math.PI * 0.42;
+      const leftLeg = new THREE.Mesh(undeadLimbGeo, undeadClothMat);
+      leftLeg.position.set(-0.18, 0.38, 0);
+      const rightLeg = new THREE.Mesh(undeadLimbGeo, undeadClothMat);
+      rightLeg.position.set(0.18, 0.38, 0);
+      grp.add(torso, head, eyeL, eyeR, leftArm, rightArm, leftLeg, rightLeg);
+      grp.visible = false;
+      scene.add(grp);
+      undeadPool.push({
+        group: grp,
+        leftArm,
+        rightArm,
+        leftLeg,
+        rightLeg,
+        active: false,
+        x: 0,
+        z: 0,
+        yaw: 0,
+        speed: 4.5 + i * 0.16,
+      });
+    }
+    let undeadAttackCd = 0;
 
     // Remote Players Map (for Online WebSocket Multiplayer)
     interface RemotePlayerRuntime {
@@ -3938,6 +4180,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               isLocal: false,
               alreadyCountdown: true,
               trackTheme: payload.trackTheme || 'crimson',
+              trackSequence: payload.trackSequence,
             };
           },
           onRaceGo: () => {
@@ -3963,6 +4206,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             k2.spinTimer = payload.spinTimer;
             k2.lap = payload.lap;
             k2.applesLeft = payload.applesLeft;
+            if (payload.shieldTimer !== undefined) k2.shieldTimer = payload.shieldTimer;
+            if (payload.shieldsLeft !== undefined) k2.shieldsLeft = payload.shieldsLeft;
+            if (payload.hasGiantPurple !== undefined) k2.hasGiantPurple = payload.hasGiantPurple;
           },
           onRaceApple: (payload) => {
             spawnTomatoProjectile(
@@ -3973,13 +4219,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               payload.vy,
               payload.vz,
               false,
-              true
+              true,
+              Boolean(payload.isGiantPurple)
             );
           },
           onRaceAppleHit: (payload) => {
             const selfId = onlineClient?.selfId || '';
             if (payload.victimId === selfId && kartRaceRef.current.active) {
               const k1 = kartRaceRef.current.p1;
+              if (k1.shieldTimer > 0) {
+                retroAudio.playCoin(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+                showToast('🛡️ ¡Tu escudo bloqueó el tomatazo!');
+                return;
+              }
               k1.turboTimer = 0;
               k1.spinTimer = 1.5;
               k1.spinAccum = 0;
@@ -4006,7 +4261,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             const iWon = payload.winnerId === selfId;
             const oppId = kartRaceRef.current.opponentId;
             const oppName = kartRaceRef.current.opponentName;
-            const usedTheme = kartRaceRef.current.trackTheme;
+            const usedTheme = kartRaceRef.current.trackChoice;
             kartRaceRef.current.active = false;
             kartRaceRef.current.phase = 'idle';
             setKartRaceHud((prev) => ({ ...prev, active: false }));
@@ -4621,6 +4876,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           onSoccerBall: (payload) => {
             const sr = tomatoSoccerRef.current;
             if (!sr.active) return;
+            const selfId = onlineClient?.selfId || 'local-p1';
+            const amHost = sr.isLocal || sr.isSolo || !isOnline || Boolean(onlineClient?.getIsHost());
+            // Keep smooth local dribbling on non-host P2/P3/P4 without stale host overwrite
+            if (!amHost && sr.ballLocalDribbleHold > 0 && payload.ownerId !== selfId) {
+              return;
+            }
             sr.ballX = payload.x;
             sr.ballY = payload.y;
             sr.ballZ = payload.z;
@@ -5296,7 +5557,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
       if (e.code === 'KeyE') {
-        if (findRabbitRef.current.active) {
+        if (kartRaceRef.current.active) {
+          raceShieldQueueRef.current.push({ isP1: true });
+        } else if (findRabbitRef.current.active) {
           const bPos = world.findRabbit.getActiveSpotPos();
           const bDist = Math.hypot(bPos.x - player.x, bPos.z - player.z);
           if (bDist <= 3.0) {
@@ -5322,7 +5585,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
       if (e.code === 'KeyQ') {
-        if (tomatoSoccerRef.current.active) {
+        if (kartRaceRef.current.active) {
+          raceShieldQueueRef.current.push({ isP1: true });
+        } else if (tomatoSoccerRef.current.active) {
           soccerPassQueueRef.current.push({ isP1: true });
         } else if (manzanotasRef.current.active) {
           dodgeQueueRef.current.push({ isP1: true });
@@ -5369,7 +5634,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }
         }
         if (e.code === 'KeyO') {
-          if (tomatoSoccerRef.current.active) {
+          if (kartRaceRef.current.active) {
+            raceShieldQueueRef.current.push({ isP1: false });
+          } else if (tomatoSoccerRef.current.active) {
             soccerPassQueueRef.current.push({ isP1: false });
           } else if (manzanotasRef.current.active) {
             dodgeQueueRef.current.push({ isP1: false });
@@ -5389,7 +5656,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }
         }
         if (e.code === 'KeyL') {
-          if (findRabbitRef.current.active) {
+          if (kartRaceRef.current.active) {
+            raceShieldQueueRef.current.push({ isP1: false });
+          } else if (findRabbitRef.current.active) {
             const bPos2 = world.findRabbit.getActiveSpotPos();
             const bDist2 = Math.hypot(bPos2.x - player2.x, bPos2.z - player2.z);
             if (bDist2 <= 3.0) {
@@ -7131,12 +7400,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         duelRef.current.active = false;
         jumpRopeRef.current.active = false;
         findRabbitRef.current.active = false;
-        const chosenTheme: KartTrackTheme =
+        const chosenChoice: KartTrackChoice =
           info.trackTheme || selectedRaceThemeRef.current || 'crimson';
-        world.kartTrack.setTheme(chosenTheme);
+        const trackSequence: KartTrackTheme[] =
+          info.trackSequence && info.trackSequence.length > 0
+            ? info.trackSequence
+            : chosenChoice === 'random'
+              ? generateRandomTrackSequence(3)
+              : [chosenChoice as KartTrackTheme];
+        const initialTheme: KartTrackTheme = trackSequence[0] || 'crimson';
+        world.kartTrack.setTheme(initialTheme);
         world.kartTrack.resetTomatoPickups();
+        raceShieldQueueRef.current = [];
         const themeMeta =
-          KART_TRACK_THEMES.find((tMeta) => tMeta.id === chosenTheme) || KART_TRACK_THEMES[0];
+          KART_TRACK_THEMES.find((tMeta) => tMeta.id === initialTheme) || KART_TRACK_THEMES[0];
 
         const p1Slot: 0 | 1 = info.challengerSlot === false ? 1 : 0;
         const p2Slot: 0 | 1 = p1Slot === 0 ? 1 : 0;
@@ -7170,7 +7447,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           opponentName: info.opponentName,
           isLocal: info.isLocal,
           autoInvitedOnline: !info.isLocal,
-          trackTheme: chosenTheme,
+          trackTheme: initialTheme,
+          trackChoice: chosenChoice,
+          trackSequence,
           p1: {
             x: st1.x,
             z: st1.z,
@@ -7183,6 +7462,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             lap: 1,
             maxCheckT: 0,
             applesLeft: 0,
+            hasGiantPurple: false,
+            shieldsLeft: 0,
+            shieldTimer: 0,
             appleCd: 0,
           },
           p2: {
@@ -7197,6 +7479,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             lap: 1,
             maxCheckT: 0,
             applesLeft: 0,
+            hasGiantPurple: false,
+            shieldsLeft: 0,
+            shieldTimer: 0,
             appleCd: 0,
           },
         };
@@ -7211,6 +7496,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           targetLaps: 3,
           p1Apples: 0,
           p2Apples: 0,
+          p1GiantPurple: false,
+          p2GiantPurple: false,
+          p1Shields: 0,
+          p2Shields: 0,
+          p1ShieldActive: false,
+          p2ShieldActive: false,
           p1TurboCd: 0,
           p2TurboCd: 0,
           p1TurboActive: false,
@@ -7218,7 +7509,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           p1Spinning: false,
           p2Spinning: false,
           opponentName: info.opponentName,
-          trackTheme: chosenTheme,
+          trackTheme: initialTheme,
+          trackChoice: chosenChoice,
         });
         retroAudio.playCountdownBeep(
           false,
@@ -7226,7 +7518,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           settingsRef.current.volume
         );
         showToast(
-          `${themeMeta.emoji} ¡${themeMeta.label} vs ${info.opponentName}! Recoge tomates en pista (máx 3)`
+          chosenChoice === 'random'
+            ? `🎲 ¡Circuito Aleatorio vs ${info.opponentName}! Escudos, Tomate Morado y Turbo`
+            : `${themeMeta.emoji} ¡${themeMeta.label} vs ${info.opponentName}! Escudos y Tomate Morado activos`
         );
       }
 
@@ -7841,13 +8135,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         nubelle.bodyGroup.rotation.set(0, 0, 0);
         const aIdx = Math.max(0, teamAIds.indexOf(selfId));
         const bIdx = Math.max(0, teamBIds.indexOf(selfId));
+        const socHalfW = SOCCER_FIELD.width / 2;
+        const socHalfD = SOCCER_FIELD.depth / 2;
+        const goalHalf = 4.2;
+
         if (p1Team === 'A') {
-          player.x = SOCCER_FIELD.cx - 8.0;
-          player.z = SOCCER_FIELD.cz + (aIdx === 0 ? -3.0 : 3.0);
+          player.x = SOCCER_FIELD.cx - 12.0;
+          player.z = SOCCER_FIELD.cz + (aIdx === 0 ? -4.5 : 4.5);
           player.yaw = Math.PI / 2;
         } else {
-          player.x = SOCCER_FIELD.cx + 8.0;
-          player.z = SOCCER_FIELD.cz + (bIdx === 0 ? -3.0 : 3.0);
+          player.x = SOCCER_FIELD.cx + 12.0;
+          player.z = SOCCER_FIELD.cz + (bIdx === 0 ? -4.5 : 4.5);
           player.yaw = -Math.PI / 2;
         }
         player.y = 0;
@@ -7858,8 +8156,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           player2.preSitPos = null;
           player2.slideAnim = null;
           p2Rig.bodyGroup.rotation.set(0, 0, 0);
-          player2.x = SOCCER_FIELD.cx + 8.0;
-          player2.z = SOCCER_FIELD.cz - 3.0;
+          player2.x = SOCCER_FIELD.cx + 12.0;
+          player2.z = SOCCER_FIELD.cz - 4.5;
           player2.y = 0;
           player2.vy = 0;
           player2.yaw = -Math.PI / 2;
@@ -7876,18 +8174,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           sb.sprint = false;
           if (sb.id === 'bot-a') {
             sb.active = needBotA;
-            sb.x = SOCCER_FIELD.cx - 13.8;
+            sb.x = SOCCER_FIELD.cx - (socHalfW - 2.6);
             sb.z = SOCCER_FIELD.cz;
             sb.yaw = Math.PI / 2;
           } else if (sb.id === 'bot-b1') {
             sb.active = needBotB1;
-            sb.x = SOCCER_FIELD.cx + 13.8;
+            sb.x = SOCCER_FIELD.cx + (socHalfW - 2.6);
             sb.z = SOCCER_FIELD.cz;
             sb.yaw = -Math.PI / 2;
           } else {
             sb.active = needBotB2;
-            sb.x = SOCCER_FIELD.cx + 6.8;
-            sb.z = SOCCER_FIELD.cz - 4.2;
+            sb.x = SOCCER_FIELD.cx + 10.5;
+            sb.z = SOCCER_FIELD.cz - 6.0;
             sb.yaw = -Math.PI / 2;
           }
           sb.rig.root.visible = sb.active;
@@ -7927,6 +8225,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           p2SprintCd: 0,
           p1KickTimer: 0,
           p2KickTimer: 0,
+          ballKickLockTimer: 0,
+          ballLocalDribbleHold: 0,
+          ballTouchSyncAccum: 0,
           aiDecisionTimer: 0,
           opponentId: info.opponentId || '',
           opponentName: info.opponentName || 'Equipo B',
@@ -7965,13 +8266,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           settingsRef.current.volume
         );
         showToast(
-          '⚽🍅 ¡Fútbol Tomate 2v2 al atardecer! Porteros IA activos · Meta: 10 goles'
+          '⚽🍅 ¡Fútbol Tomate 2v2 en Cancha Gigante! Porteros IA activos · Meta: 10 goles'
         );
       }
 
       // Tick Fútbol Tomate 2v2 Minigame
       const sr = tomatoSoccerRef.current;
       if (sr.active) {
+        const socHalfW = SOCCER_FIELD.width / 2;
+        const socHalfD = SOCCER_FIELD.depth / 2;
+        const goalHalf = 4.2;
+
         soccerBallGroup.visible = true;
         if (sr.goalResetTimer > 0) sr.goalResetTimer = Math.max(0, sr.goalResetTimer - delta);
         if (sr.p1SprintTimer > 0) sr.p1SprintTimer = Math.max(0, sr.p1SprintTimer - delta);
@@ -7980,6 +8285,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         if (sr.p2SprintCd > 0) sr.p2SprintCd = Math.max(0, sr.p2SprintCd - delta);
         if (sr.p1KickTimer > 0) sr.p1KickTimer = Math.max(0, sr.p1KickTimer - delta);
         if (sr.p2KickTimer > 0) sr.p2KickTimer = Math.max(0, sr.p2KickTimer - delta);
+        if (sr.ballKickLockTimer > 0) sr.ballKickLockTimer = Math.max(0, sr.ballKickLockTimer - delta);
+        if (sr.ballLocalDribbleHold > 0) sr.ballLocalDribbleHold = Math.max(0, sr.ballLocalDribbleHold - delta);
 
         // Sprint queue
         while (soccerSprintQueueRef.current.length > 0) {
@@ -8016,6 +8323,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           sr.ballVz = vz;
           sr.ballOwnerId = ownerId;
           sr.ballUltimateShot = ultimateShot;
+          sr.ballKickLockTimer = 0.28;
           if (!sr.isLocal && !sr.isSolo && isOnline) {
             onlineClient?.sendSoccerBall({
               x: sr.ballX,
@@ -8039,15 +8347,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const actorName =
             ev.isP1 || !isLocalSplit ? sessionConfig.p1Name : sessionConfig.p2Name;
           const dBall = Math.hypot(sr.ballX - actor.x, sr.ballZ - actor.z);
-          if (dBall <= 3.6 && sr.goalResetTimer <= 0) {
+          if (dBall <= 3.8 && sr.goalResetTimer <= 0) {
             if (ev.isP1) sr.p1KickTimer = 0.28;
             else sr.p2KickTimer = 0.28;
-            // Pick teammate (human or same-team AI bot)
-            let tx = actor.x + (actorTeam === 'A' ? 7 : -7);
+            let tx = actor.x + (actorTeam === 'A' ? 12 : -12);
             let tz =
               actor.z < SOCCER_FIELD.cz
-                ? SOCCER_FIELD.cz + 4.5
-                : SOCCER_FIELD.cz - 4.5;
+                ? SOCCER_FIELD.cz + 8.5
+                : SOCCER_FIELD.cz - 8.5;
             let foundMate = false;
             if (!sr.isLocal && !sr.isSolo && isOnline) {
               const mateIds = actorTeam === 'A' ? sr.teamAIds : sr.teamBIds;
@@ -8055,7 +8362,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 if (mid === (onlineClient?.selfId || '')) continue;
                 const mrp = remotePlayers.get(mid);
                 if (mrp) {
-                  tx = mrp.renderX + (actorTeam === 'A' ? 2.5 : -2.5);
+                  tx = mrp.renderX + (actorTeam === 'A' ? 3.5 : -3.5);
                   tz = mrp.renderZ;
                   foundMate = true;
                   break;
@@ -8067,14 +8374,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 (sb) => sb.active && sb.team === actorTeam
               );
               if (mateBot) {
-                tx = mateBot.x + (actorTeam === 'A' ? 2.2 : -2.2);
+                tx = mateBot.x + (actorTeam === 'A' ? 3.5 : -3.5);
                 tz = mateBot.z;
               }
             }
             const dx = tx - sr.ballX;
             const dz = tz - sr.ballZ;
             const dist = Math.max(0.5, Math.hypot(dx, dz));
-            const passSpeed = Math.min(18.5, Math.max(11.5, dist * 1.1));
+            const passSpeed = Math.min(22.0, Math.max(13.0, dist * 1.05));
             sr.ballLastHumanName = actorName;
             sr.ballLastTouchedByBot = false;
             kickBallImmediate(
@@ -8101,28 +8408,29 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const actorName =
             ev.isP1 || !isLocalSplit ? sessionConfig.p1Name : sessionConfig.p2Name;
           const dBall = Math.hypot(sr.ballX - actor.x, sr.ballZ - actor.z);
-          if (dBall <= 3.6 && sr.goalResetTimer <= 0) {
+          if (dBall <= 3.8 && sr.goalResetTimer <= 0) {
             if (ev.isP1) sr.p1KickTimer = 0.28;
             else sr.p2KickTimer = 0.28;
             const teamScore = actorTeam === 'A' ? sr.scoreA : sr.scoreB;
             const hasUlt = teamScore >= 6;
             const targetGoalX =
-              actorTeam === 'A' ? SOCCER_FIELD.cx + 16.5 : SOCCER_FIELD.cx - 16.5;
+              actorTeam === 'A'
+                ? SOCCER_FIELD.cx + socHalfW + 1.0
+                : SOCCER_FIELD.cx - (socHalfW + 1.0);
             const aimZ = THREE.MathUtils.clamp(
-              SOCCER_FIELD.cz + Math.cos(actor.yaw) * 1.6,
-              SOCCER_FIELD.cz - 2.2,
-              SOCCER_FIELD.cz + 2.2
+              SOCCER_FIELD.cz + Math.cos(actor.yaw) * 2.4,
+              SOCCER_FIELD.cz - (goalHalf - 0.9),
+              SOCCER_FIELD.cz + (goalHalf - 0.9)
             );
             const dx = targetGoalX - sr.ballX;
             const dz = aimZ - sr.ballZ;
             const dist = Math.max(0.5, Math.hypot(dx, dz));
-            // 19 m/s normal shot, exact 2x (38 m/s) during 6-goal Ultimate!
-            const shotSpeed = hasUlt ? 38.0 : 19.0;
+            const shotSpeed = hasUlt ? 42.0 : 23.0;
             sr.ballLastHumanName = actorName;
             sr.ballLastTouchedByBot = false;
             kickBallImmediate(
               (dx / dist) * shotSpeed,
-              hasUlt ? 2.6 : 4.1,
+              hasUlt ? 2.8 : 4.2,
               (dz / dist) * shotSpeed,
               ev.isP1 ? onlineClient?.selfId || 'local-p1' : 'local-p2',
               hasUlt
@@ -8161,37 +8469,76 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const isBallHost =
           sr.isLocal || sr.isSolo || !isOnline || Boolean(onlineClient?.getIsHost());
 
+        // Fluid dribble helper usable by P1, local P2, and online P2/P3/P4
+        const applyDribbleAt = (
+          id: string,
+          ax: number,
+          ay: number,
+          az: number,
+          ayaw: number,
+          aMoving: boolean,
+          name: string
+        ): boolean => {
+          if (sr.goalResetTimer > 0 || sr.ballKickLockTimer > 0) return false;
+          const dx = sr.ballX - ax;
+          const dz = sr.ballZ - az;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 1.32 && Math.abs(sr.ballY - ay) < 1.65) {
+            const fwdX = Math.sin(ayaw);
+            const fwdZ = Math.cos(ayaw);
+            const pocketX = ax + fwdX * 0.96;
+            const pocketZ = az + fwdZ * 0.96;
+            const pushSpd = aMoving ? 11.0 : 3.4;
+            sr.ballX = THREE.MathUtils.damp(sr.ballX, pocketX, aMoving ? 17 : 10, delta);
+            sr.ballZ = THREE.MathUtils.damp(sr.ballZ, pocketZ, aMoving ? 17 : 10, delta);
+            sr.ballVx = THREE.MathUtils.damp(sr.ballVx, fwdX * pushSpd, 15, delta);
+            sr.ballVz = THREE.MathUtils.damp(sr.ballVz, fwdZ * pushSpd, 15, delta);
+            sr.ballVy = Math.max(sr.ballVy, aMoving ? 0.45 : 0);
+            sr.ballOwnerId = id;
+            sr.ballLastHumanName = name;
+            sr.ballLastTouchedByBot = false;
+            sr.ballUltimateShot = false;
+            return true;
+          }
+          return false;
+        };
+
         if (isBallHost) {
-          // Fluid damped ball control pocket when walking/sprinting with the tomato ball
-          const applyDribble = (actor: PlayerRuntime, name: string, id: string) => {
-            if (sr.goalResetTimer > 0) return;
-            const dx = sr.ballX - actor.x;
-            const dz = sr.ballZ - actor.z;
-            const dist = Math.hypot(dx, dz);
-            if (dist < 1.24 && Math.abs(sr.ballY - actor.y) < 1.65) {
-              const fwdX = Math.sin(actor.yaw);
-              const fwdZ = Math.cos(actor.yaw);
-              const pocketX = actor.x + fwdX * 0.96;
-              const pocketZ = actor.z + fwdZ * 0.96;
-              const pushSpd = actor.isMoving ? 10.2 : 3.2;
-              sr.ballX = THREE.MathUtils.damp(sr.ballX, pocketX, actor.isMoving ? 16 : 9, delta);
-              sr.ballZ = THREE.MathUtils.damp(sr.ballZ, pocketZ, actor.isMoving ? 16 : 9, delta);
-              sr.ballVx = THREE.MathUtils.damp(sr.ballVx, fwdX * pushSpd, 14, delta);
-              sr.ballVz = THREE.MathUtils.damp(sr.ballVz, fwdZ * pushSpd, 14, delta);
-              sr.ballVy = Math.max(sr.ballVy, actor.isMoving ? 0.45 : 0);
-              sr.ballOwnerId = id;
-              sr.ballLastHumanName = name;
-              sr.ballLastTouchedByBot = false;
-              sr.ballUltimateShot = false;
-            }
-          };
-          applyDribble(
-            player,
-            sessionConfig.p1Name,
-            onlineClient?.selfId || 'local-p1'
+          applyDribbleAt(
+            onlineClient?.selfId || 'local-p1',
+            player.x,
+            player.y,
+            player.z,
+            player.yaw,
+            player.isMoving,
+            sessionConfig.p1Name
           );
           if (isLocalSplit) {
-            applyDribble(player2, sessionConfig.p2Name, 'local-p2');
+            applyDribbleAt(
+              'local-p2',
+              player2.x,
+              player2.y,
+              player2.z,
+              player2.yaw,
+              player2.isMoving,
+              sessionConfig.p2Name
+            );
+          }
+          // Online Players 2, 3, and 4 also carry the ball smoothly at their feet on host simulation
+          if (!sr.isLocal && !sr.isSolo && isOnline) {
+            remotePlayers.forEach((rp, rid) => {
+              if (sr.teamAIds.includes(rid) || sr.teamBIds.includes(rid)) {
+                applyDribbleAt(
+                  rid,
+                  rp.renderX,
+                  rp.renderY,
+                  rp.renderZ,
+                  rp.renderYaw,
+                  rp.state.isMoving,
+                  rp.state.name
+                );
+              }
+            });
           }
 
           // Dedicated AI Goalkeepers ("porteros") when < 4 humans, plus Solo Support Bot (never scores goals)
@@ -8209,34 +8556,36 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
             if (bot.role === 'gk') {
               const goalLineX =
-                bot.team === 'A' ? SOCCER_FIELD.cx - 13.7 : SOCCER_FIELD.cx + 13.7;
+                bot.team === 'A'
+                  ? SOCCER_FIELD.cx - (socHalfW - 2.6)
+                  : SOCCER_FIELD.cx + (socHalfW - 2.6);
               const ballInOwnHalf =
                 bot.team === 'A'
-                  ? sr.ballX < SOCCER_FIELD.cx - 3.5
-                  : sr.ballX > SOCCER_FIELD.cx + 3.5;
+                  ? sr.ballX < SOCCER_FIELD.cx - 8.0
+                  : sr.ballX > SOCCER_FIELD.cx + 8.0;
               const gkTargetX = ballInOwnHalf
-                ? goalLineX + attackDir * 1.45
+                ? goalLineX + attackDir * 1.8
                 : goalLineX;
               const gkTargetZ = THREE.MathUtils.clamp(
                 sr.ballZ,
-                SOCCER_FIELD.cz - 2.65,
-                SOCCER_FIELD.cz + 2.65
+                SOCCER_FIELD.cz - (goalHalf - 0.55),
+                SOCCER_FIELD.cz + (goalHalf - 0.55)
               );
 
               const mdx = gkTargetX - bot.x;
               const mdz = gkTargetZ - bot.z;
               const mdist = Math.hypot(mdx, mdz);
               if (mdist > 0.16 && sr.goalResetTimer <= 0) {
-                const gkSpeed = 6.4;
+                const gkSpeed = 7.2;
                 bot.x = THREE.MathUtils.clamp(
                   bot.x + (mdx / mdist) * gkSpeed * delta,
-                  SOCCER_FIELD.cx - 14.6,
-                  SOCCER_FIELD.cx + 14.6
+                  SOCCER_FIELD.cx - (socHalfW - 1.2),
+                  SOCCER_FIELD.cx + (socHalfW - 1.2)
                 );
                 bot.z = THREE.MathUtils.clamp(
                   bot.z + (mdz / mdist) * gkSpeed * delta,
-                  SOCCER_FIELD.cz - 2.9,
-                  SOCCER_FIELD.cz + 2.9
+                  SOCCER_FIELD.cz - (goalHalf - 0.3),
+                  SOCCER_FIELD.cz + (goalHalf - 0.3)
                 );
                 bot.yaw = Math.atan2(sr.ballX - bot.x, sr.ballZ - bot.z);
                 bot.moving = true;
@@ -8246,28 +8595,29 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               }
 
               // Goalkeeper blocks & passes safely to sideline/teammate (NEVER toward enemy goal)
-              if (sr.goalResetTimer <= 0 && dBall <= 1.85 && bot.passCooldown <= 0) {
+              if (sr.goalResetTimer <= 0 && dBall <= 1.9 && bot.passCooldown <= 0) {
                 bot.passCooldown = 1.05;
                 bot.kickTimer = 0.28;
+                sr.ballKickLockTimer = 0.25;
                 let clearX = SOCCER_FIELD.cx;
                 let clearZ =
                   sr.ballZ >= SOCCER_FIELD.cz
-                    ? SOCCER_FIELD.cz + 6.5
-                    : SOCCER_FIELD.cz - 6.5;
+                    ? SOCCER_FIELD.cz + 11.5
+                    : SOCCER_FIELD.cz - 11.5;
 
                 if (bot.team === sr.p1Team) {
-                  clearX = THREE.MathUtils.clamp(player.x + attackDir * 1.2, SOCCER_FIELD.cx - 9.5, SOCCER_FIELD.cx + 9.5);
-                  clearZ = THREE.MathUtils.clamp(player.z, SOCCER_FIELD.cz - 8.5, SOCCER_FIELD.cz + 8.5);
+                  clearX = THREE.MathUtils.clamp(player.x + attackDir * 2.0, SOCCER_FIELD.cx - 18.0, SOCCER_FIELD.cx + 18.0);
+                  clearZ = THREE.MathUtils.clamp(player.z, SOCCER_FIELD.cz - 16.0, SOCCER_FIELD.cz + 16.0);
                 } else if (sr.isLocal) {
-                  clearX = THREE.MathUtils.clamp(player2.x + attackDir * 1.2, SOCCER_FIELD.cx - 9.5, SOCCER_FIELD.cx + 9.5);
-                  clearZ = THREE.MathUtils.clamp(player2.z, SOCCER_FIELD.cz - 8.5, SOCCER_FIELD.cz + 8.5);
+                  clearX = THREE.MathUtils.clamp(player2.x + attackDir * 2.0, SOCCER_FIELD.cx - 18.0, SOCCER_FIELD.cx + 18.0);
+                  clearZ = THREE.MathUtils.clamp(player2.z, SOCCER_FIELD.cz - 16.0, SOCCER_FIELD.cz + 16.0);
                 } else if (isOnline) {
                   const mateIds = bot.team === 'A' ? sr.teamAIds : sr.teamBIds;
                   for (const mid of mateIds) {
                     const mrp = remotePlayers.get(mid);
                     if (mrp) {
-                      clearX = THREE.MathUtils.clamp(mrp.renderX + attackDir * 1.2, SOCCER_FIELD.cx - 9.5, SOCCER_FIELD.cx + 9.5);
-                      clearZ = THREE.MathUtils.clamp(mrp.renderZ, SOCCER_FIELD.cz - 8.5, SOCCER_FIELD.cz + 8.5);
+                      clearX = THREE.MathUtils.clamp(mrp.renderX + attackDir * 2.0, SOCCER_FIELD.cx - 18.0, SOCCER_FIELD.cx + 18.0);
+                      clearZ = THREE.MathUtils.clamp(mrp.renderZ, SOCCER_FIELD.cz - 16.0, SOCCER_FIELD.cz + 16.0);
                       break;
                     }
                   }
@@ -8275,9 +8625,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 const pdx = clearX - sr.ballX;
                 const pdz = clearZ - sr.ballZ;
                 const pdist = Math.max(0.5, Math.hypot(pdx, pdz));
-                const clearSpd = Math.min(15.0, Math.max(10.5, pdist * 0.9));
+                const clearSpd = Math.min(18.5, Math.max(12.5, pdist * 0.82));
                 sr.ballVx = (pdx / pdist) * clearSpd;
-                sr.ballVy = 3.2;
+                sr.ballVy = 3.6;
                 sr.ballVz = (pdz / pdist) * clearSpd;
                 sr.ballOwnerId = bot.id;
                 sr.ballLastTouchedByBot = true;
@@ -8289,33 +8639,34 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               }
             } else {
               // Support AI (only active in 1P Solo mode): passes/advances, never scores directly
-              const safeMaxX = SOCCER_FIELD.cx + 10.6;
-              const safeMinX = SOCCER_FIELD.cx - 10.6;
+              const safeMaxX = SOCCER_FIELD.cx + (socHalfW - 8.5);
+              const safeMinX = SOCCER_FIELD.cx - (socHalfW - 8.5);
               const targetX = THREE.MathUtils.clamp(sr.ballX - attackDir * 0.55, safeMinX, safeMaxX);
-              const targetZ = THREE.MathUtils.clamp(sr.ballZ, SOCCER_FIELD.cz - 9.8, SOCCER_FIELD.cz + 9.8);
+              const targetZ = THREE.MathUtils.clamp(sr.ballZ, SOCCER_FIELD.cz - (socHalfD - 3.5), SOCCER_FIELD.cz + (socHalfD - 3.5));
               const mdx = targetX - bot.x;
               const mdz = targetZ - bot.z;
               const mdist = Math.hypot(mdx, mdz);
               if (mdist > 0.35 && sr.goalResetTimer <= 0) {
-                const botSpd = 5.1;
+                const botSpd = 6.2;
                 bot.x = THREE.MathUtils.clamp(bot.x + (mdx / mdist) * botSpd * delta, safeMinX, safeMaxX);
-                bot.z = THREE.MathUtils.clamp(bot.z + (mdz / mdist) * botSpd * delta, SOCCER_FIELD.cz - 10.2, SOCCER_FIELD.cz + 10.2);
+                bot.z = THREE.MathUtils.clamp(bot.z + (mdz / mdist) * botSpd * delta, SOCCER_FIELD.cz - (socHalfD - 2.5), SOCCER_FIELD.cz + (socHalfD - 2.5));
                 bot.yaw = Math.atan2(mdx, mdz);
                 bot.moving = true;
               } else {
                 bot.moving = false;
               }
-              if (sr.goalResetTimer <= 0 && dBall <= 1.55 && bot.passCooldown <= 0) {
+              if (sr.goalResetTimer <= 0 && dBall <= 1.65 && bot.passCooldown <= 0) {
                 bot.passCooldown = 1.25;
                 bot.kickTimer = 0.28;
-                const passX = SOCCER_FIELD.cx + attackDir * 4.5;
-                const passZ = bot.z < SOCCER_FIELD.cz ? SOCCER_FIELD.cz + 5.0 : SOCCER_FIELD.cz - 5.0;
+                sr.ballKickLockTimer = 0.25;
+                const passX = SOCCER_FIELD.cx + attackDir * 8.5;
+                const passZ = bot.z < SOCCER_FIELD.cz ? SOCCER_FIELD.cz + 9.0 : SOCCER_FIELD.cz - 9.0;
                 const pdx = passX - sr.ballX;
                 const pdz = passZ - sr.ballZ;
                 const pdist = Math.max(0.5, Math.hypot(pdx, pdz));
-                const passSpd = Math.min(13.0, Math.max(8.5, pdist * 0.95));
+                const passSpd = Math.min(16.0, Math.max(10.5, pdist * 0.85));
                 sr.ballVx = (pdx / pdist) * passSpd;
-                sr.ballVy = 2.4;
+                sr.ballVy = 2.6;
                 sr.ballVz = (pdz / pdist) * passSpd;
                 sr.ballOwnerId = bot.id;
                 sr.ballLastTouchedByBot = true;
@@ -8346,8 +8697,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             }
 
             // Sideline walls
-            const minZ = SOCCER_FIELD.cz - 11.2;
-            const maxZ = SOCCER_FIELD.cz + 11.2;
+            const minZ = SOCCER_FIELD.cz - (socHalfD - 0.8);
+            const maxZ = SOCCER_FIELD.cz + (socHalfD - 0.8);
             if (sr.ballZ < minZ) {
               sr.ballZ = minZ;
               sr.ballVz = Math.abs(sr.ballVz) * 0.72;
@@ -8356,20 +8707,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               sr.ballVz = -Math.abs(sr.ballVz) * 0.72;
             }
 
-            // Endlines (bounce off unless inside Goal Mouth |z - cz| <= 3.05 && y <= 2.85)
+            // Endlines (bounce off unless inside Goal Mouth |z - cz| <= goalHalf && y <= 3.1)
             const inGoalMouth =
-              Math.abs(sr.ballZ - SOCCER_FIELD.cz) <= 3.05 && sr.ballY <= 2.85;
+              Math.abs(sr.ballZ - SOCCER_FIELD.cz) <= goalHalf && sr.ballY <= 3.1;
             if (!inGoalMouth) {
-              if (sr.ballX < SOCCER_FIELD.cx - 15.6) {
-                sr.ballX = SOCCER_FIELD.cx - 15.6;
+              if (sr.ballX < SOCCER_FIELD.cx - (socHalfW - 0.4)) {
+                sr.ballX = SOCCER_FIELD.cx - (socHalfW - 0.4);
                 sr.ballVx = Math.abs(sr.ballVx) * 0.72;
-              } else if (sr.ballX > SOCCER_FIELD.cx + 15.6) {
-                sr.ballX = SOCCER_FIELD.cx + 15.6;
+              } else if (sr.ballX > SOCCER_FIELD.cx + (socHalfW - 0.4)) {
+                sr.ballX = SOCCER_FIELD.cx + (socHalfW - 0.4);
                 sr.ballVx = -Math.abs(sr.ballVx) * 0.72;
               }
             } else if (
-              sr.ballX > SOCCER_FIELD.cx + 15.85 ||
-              sr.ballX < SOCCER_FIELD.cx - 15.85
+              sr.ballX > SOCCER_FIELD.cx + (socHalfW + 0.1) ||
+              sr.ballX < SOCCER_FIELD.cx - (socHalfW + 0.1)
             ) {
               const scoringTeam: 'A' | 'B' =
                 sr.ballX > SOCCER_FIELD.cx ? 'A' : 'B';
@@ -8442,6 +8793,36 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               }
             }
           }
+        } else {
+          // Non-host local player (Player 2 / 3 / 4 in online mode) can dribble smoothly & sync immediately
+          const touchedByClient = applyDribbleAt(
+            onlineClient?.selfId || 'local-p1',
+            player.x,
+            player.y,
+            player.z,
+            player.yaw,
+            player.isMoving,
+            sessionConfig.p1Name
+          );
+          if (touchedByClient) {
+            sr.ballLocalDribbleHold = 0.22;
+            sr.ballTouchSyncAccum += delta;
+            if (sr.ballTouchSyncAccum >= 0.055) {
+              sr.ballTouchSyncAccum = 0;
+              onlineClient?.sendSoccerBall({
+                x: sr.ballX,
+                y: sr.ballY,
+                z: sr.ballZ,
+                vx: sr.ballVx,
+                vy: sr.ballVy,
+                vz: sr.ballVz,
+                ownerId: sr.ballOwnerId,
+                ultimateShot: sr.ballUltimateShot,
+              });
+            }
+          } else {
+            sr.ballTouchSyncAccum = 0.055;
+          }
         }
 
         // Visual sync for 3D Tomato Ball & Soccer AI Bots (every client, smooth interpolation)
@@ -8507,7 +8888,171 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
-      // Dark-Forest, Kart-Track Theme & Sunset Soccer Atmosphere Transitions
+      // 3 Day Cycles (Mañana / Tarde / Noche) & 4 Weathers (Soleado / Lluvia / Nieve / Tierra y Polvo)
+      const dc = dayCycleRef.current;
+      dc.cycleTimer += delta;
+      if (dc.cycleTimer >= 70.0) {
+        dc.cycleTimer = 0;
+        const nextCIdx = (DAY_CYCLE_ORDER.indexOf(dc.cycle) + 1) % DAY_CYCLE_ORDER.length;
+        dc.cycle = DAY_CYCLE_ORDER[nextCIdx];
+        showToast(DAY_CYCLE_META[dc.cycle].directive);
+      }
+      dc.weatherTimer += delta;
+      if (dc.weatherTimer >= 85.0) {
+        dc.weatherTimer = 0;
+        const nextWIdx = (WEATHER_ORDER.indexOf(dc.weather) + 1) % WEATHER_ORDER.length;
+        dc.weather = WEATHER_ORDER[nextWIdx];
+        showToast(`Clima: ${WEATHER_META[dc.weather].emoji} ${WEATHER_META[dc.weather].label}`);
+      }
+
+      let playerInHouse = false;
+      let playerInSchool = false;
+      let p2InHouse = false;
+      for (let i = 0; i < world.buildings.length; i++) {
+        const b = world.buildings[i];
+        const in1 =
+          player.x >= b.interiorBounds.minX &&
+          player.x <= b.interiorBounds.maxX &&
+          player.z >= b.interiorBounds.minZ &&
+          player.z <= b.interiorBounds.maxZ;
+        if (in1) {
+          if (b.spec.kind === 'house') playerInHouse = true;
+          else playerInSchool = true;
+        }
+        if (isLocalSplit) {
+          const in2 =
+            player2.x >= b.interiorBounds.minX &&
+            player2.x <= b.interiorBounds.maxX &&
+            player2.z >= b.interiorBounds.minZ &&
+            player2.z <= b.interiorBounds.maxZ;
+          if (in2 && b.spec.kind === 'house') {
+            p2InHouse = true;
+          }
+        }
+      }
+
+      // Sleeping in a bed during night safely advances night -> morning!
+      const anySleeping = Boolean(
+        player.isSleeping || (isLocalSplit && player2.isSleeping)
+      );
+      if (dc.cycle === 'night' && anySleeping) {
+        dc.sleepAdvanceTimer += delta;
+        if (dc.sleepAdvanceTimer >= 2.0) {
+          dc.sleepAdvanceTimer = 0;
+          dc.cycle = 'morning';
+          dc.cycleTimer = 0;
+          if (player.isSleeping) {
+            player.isSleeping = false;
+            setIsSleeping(false);
+          }
+          if (isLocalSplit && player2.isSleeping) {
+            player2.isSleeping = false;
+            setIsSleepingP2(false);
+          }
+          retroAudio.playSuccess(
+            settingsRef.current.sfxEnabled,
+            settingsRef.current.volume
+          );
+          showToast('☀️ ¡Amaneció! Es de mañana, ve a la escuela');
+        }
+      } else {
+        dc.sleepAdvanceTimer = 0;
+      }
+
+      // Nocturnal Undead ("Muertos") spawn & chase outdoors at night unless indoors/sleeping or in minigame
+      const anyMiniActiveNow =
+        duelRef.current.active ||
+        manzanotasRef.current.active ||
+        jumpRopeRef.current.active ||
+        kartRaceRef.current.active ||
+        findRabbitRef.current.active ||
+        floorLavaRef.current.active ||
+        miniScreamRef.current.active ||
+        tagRef.current.active ||
+        tomatoSoccerRef.current.active;
+      const p1ExposedNight =
+        dc.cycle === 'night' && !anyMiniActiveNow && !playerInHouse && !player.isSleeping;
+      const p2ExposedNight =
+        dc.cycle === 'night' &&
+        !anyMiniActiveNow &&
+        isLocalSplit &&
+        !p2InHouse &&
+        !player2.isSleeping;
+      if (undeadAttackCd > 0) undeadAttackCd = Math.max(0, undeadAttackCd - delta);
+
+      let undeadCountActive = 0;
+      if (p1ExposedNight || p2ExposedNight) {
+        for (let i = 0; i < undeadPool.length; i++) {
+          const zmb = undeadPool[i];
+          if (!zmb.active) {
+            const anchor = p1ExposedNight ? player : player2;
+            const ang = (i / undeadPool.length) * Math.PI * 2 + Math.random() * 0.5;
+            const dist = 18 + Math.random() * 8;
+            zmb.x = THREE.MathUtils.clamp(anchor.x + Math.cos(ang) * dist, -260, 260);
+            zmb.z = THREE.MathUtils.clamp(anchor.z + Math.sin(ang) * dist, -260, 260);
+            zmb.active = true;
+            zmb.group.visible = true;
+          }
+          undeadCountActive++;
+          // Pick nearest exposed player
+          let targetActor = p1ExposedNight ? player : player2;
+          let targetIsP1 = p1ExposedNight;
+          if (p1ExposedNight && p2ExposedNight) {
+            const d1 = Math.hypot(player.x - zmb.x, player.z - zmb.z);
+            const d2 = Math.hypot(player2.x - zmb.x, player2.z - zmb.z);
+            if (d2 < d1) {
+              targetActor = player2;
+              targetIsP1 = false;
+            }
+          }
+          const dx = targetActor.x - zmb.x;
+          const dz = targetActor.z - zmb.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.35) {
+            const step = zmb.speed * delta;
+            const nx = zmb.x + (dx / dist) * step;
+            const nz = zmb.z + (dz / dist) * step;
+            if (!collidesAt(nx, zmb.z, 0.36)) zmb.x = nx;
+            if (!collidesAt(zmb.x, nz, 0.36)) zmb.z = nz;
+            zmb.yaw = Math.atan2(dx, dz);
+          }
+          const stride = Math.sin(t * 9.5 + i * 1.4) * 0.55;
+          zmb.leftLeg.rotation.x = stride;
+          zmb.rightLeg.rotation.x = -stride;
+          zmb.leftArm.rotation.x = -Math.PI * 0.44 + Math.sin(t * 5 + i) * 0.16;
+          zmb.rightArm.rotation.x = -Math.PI * 0.44 - Math.sin(t * 5 + i) * 0.16;
+          zmb.group.position.set(zmb.x, groundHeightAt(zmb.x, zmb.z), zmb.z);
+          zmb.group.rotation.y = zmb.yaw;
+
+          if (dist < 1.35 && Math.abs(targetActor.y - groundHeightAt(zmb.x, zmb.z)) < 1.7 && undeadAttackCd <= 0) {
+            undeadAttackCd = 1.8;
+            const awayX = dist > 0.05 ? dx / dist : 1;
+            const awayZ = dist > 0.05 ? dz / dist : 0;
+            targetActor.knockVx = awayX * 8.5;
+            targetActor.knockVz = awayZ * 8.5;
+            targetActor.vy = 4.2;
+            targetActor.grounded = false;
+            if (targetIsP1) {
+              setEconomy((prev) => ({ ...prev, coins: Math.max(0, prev.coins - 5) }));
+            }
+            retroAudio.playFail(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 40);
+            showToast('🧟 ¡Te atrapó un muerto! Entra a una casa a dormir');
+          }
+        }
+      } else {
+        for (let i = 0; i < undeadPool.length; i++) {
+          if (undeadPool[i].active) {
+            undeadPool[i].active = false;
+            undeadPool[i].group.visible = false;
+          }
+        }
+      }
+
+      // Dark-Forest, Day Cycle, Weather & Minigame Atmosphere Transitions
       const inDarkForest =
         jumpRopeRef.current.active ||
         Math.hypot(player.x - JUMP_ROPE_ARENA.cx, player.z - JUMP_ROPE_ARENA.cz) <=
@@ -8517,6 +9062,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       const inKartRace = kartRaceRef.current.active;
       const raceTheme = kartRaceRef.current.trackTheme;
       const inSunsetSoccer = tomatoSoccerRef.current.active;
+
+      const baseCycleSky =
+        dc.cycle === 'night'
+          ? nightSkyColor
+          : dc.cycle === 'afternoon'
+            ? afternoonSkyColor
+            : daySkyColor;
+      _workSkyColor.copy(baseCycleSky);
+      if (dc.weather === 'rain') {
+        _workSkyColor.lerp(rainSkyTint, dc.cycle === 'night' ? 0.25 : 0.62);
+      } else if (dc.weather === 'snow') {
+        _workSkyColor.lerp(snowSkyTint, dc.cycle === 'night' ? 0.22 : 0.55);
+      } else if (dc.weather === 'dust') {
+        _workSkyColor.lerp(dustSkyTint, dc.cycle === 'night' ? 0.35 : 0.72);
+      }
+
       const targetSkyCol = inDarkForest
         ? forestSkyColor
         : inKartRace
@@ -8530,23 +9091,34 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   ? raceUnderSkyColor
                   : raceTheme === 'skate'
                     ? raceSkateSkyColor
-                    : daySkyColor
+                    : _workSkyColor
           : inSunsetSoccer
             ? sunsetSkyColor
-            : daySkyColor;
+            : _workSkyColor;
       currentSkyColor.lerp(targetSkyCol, Math.min(1, delta * 3.5));
+
       if (scene.fog instanceof THREE.FogExp2) {
         scene.fog.color.copy(currentSkyColor);
+        const weatherFogBase =
+          dc.weather === 'dust'
+            ? 0.0085
+            : dc.weather === 'rain'
+              ? 0.0052
+              : dc.weather === 'snow'
+                ? 0.0044
+                : dc.cycle === 'night'
+                  ? 0.0058
+                  : 0.0022;
         const targetFog =
           inDarkForest || inKartDarkForest
             ? 0.011
             : inKartRace && raceTheme === 'underwater'
               ? 0.0085
               : inKartRace && raceTheme === 'snow'
-                ? 0.0038
+                ? 0.0045
                 : inSunsetSoccer
                   ? 0.0032
-                  : 0.0022;
+                  : weatherFogBase;
         scene.fog.density = THREE.MathUtils.damp(
           scene.fog.density,
           targetFog,
@@ -8554,48 +9126,130 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           delta
         );
       }
-      hemi.color.lerp(
-        inSunsetSoccer ? sunsetHemiSkyColor : dayHemiSkyColor,
-        Math.min(1, delta * 3.5)
-      );
-      hemi.groundColor.lerp(
-        inSunsetSoccer ? sunsetHemiGroundColor : dayHemiGroundColor,
-        Math.min(1, delta * 3.5)
-      );
-      sun.color.lerp(
-        inSunsetSoccer ? sunsetSunColor : daySunColor,
-        Math.min(1, delta * 3.5)
-      );
-      sun.position.x = THREE.MathUtils.damp(
-        sun.position.x,
-        inSunsetSoccer ? 175 : 42,
-        2.5,
-        delta
-      );
-      sun.position.y = THREE.MathUtils.damp(
-        sun.position.y,
-        inSunsetSoccer ? 22 : 76,
-        2.5,
-        delta
-      );
-      sun.position.z = THREE.MathUtils.damp(
-        sun.position.z,
-        inSunsetSoccer ? -75 : 36,
-        2.5,
-        delta
-      );
+
+      if (inSunsetSoccer) {
+        _workHemiSky.copy(sunsetHemiSkyColor);
+        _workHemiGround.copy(sunsetHemiGroundColor);
+        _workSunColor.copy(sunsetSunColor);
+      } else if (dc.cycle === 'night') {
+        _workHemiSky.copy(nightHemiSkyColor);
+        _workHemiGround.copy(nightHemiGroundColor);
+        _workSunColor.copy(nightSunColor);
+      } else if (dc.cycle === 'afternoon') {
+        _workHemiSky.copy(afternoonHemiSkyColor);
+        _workHemiGround.copy(afternoonHemiGroundColor);
+        _workSunColor.copy(afternoonSunColor);
+      } else {
+        _workHemiSky.copy(dayHemiSkyColor);
+        _workHemiGround.copy(dayHemiGroundColor);
+        _workSunColor.copy(daySunColor);
+      }
+      if (!inSunsetSoccer && dc.weather === 'dust') {
+        _workSunColor.lerp(dustSunColor, 0.55);
+      }
+      hemi.color.lerp(_workHemiSky, Math.min(1, delta * 3.5));
+      hemi.groundColor.lerp(_workHemiGround, Math.min(1, delta * 3.5));
+      sun.color.lerp(_workSunColor, Math.min(1, delta * 3.5));
+
+      const targetSunX = inSunsetSoccer ? 175 : dc.cycle === 'afternoon' ? 115 : dc.cycle === 'night' ? -60 : 42;
+      const targetSunY = inSunsetSoccer ? 22 : dc.cycle === 'afternoon' ? 30 : dc.cycle === 'night' ? 48 : 76;
+      const targetSunZ = inSunsetSoccer ? -75 : dc.cycle === 'afternoon' ? -45 : dc.cycle === 'night' ? -40 : 36;
+      sun.position.x = THREE.MathUtils.damp(sun.position.x, targetSunX, 2.5, delta);
+      sun.position.y = THREE.MathUtils.damp(sun.position.y, targetSunY, 2.5, delta);
+      sun.position.z = THREE.MathUtils.damp(sun.position.z, targetSunZ, 2.5, delta);
+
+      const baseHemiInt =
+        dc.cycle === 'night' ? 0.34 : dc.cycle === 'afternoon' ? 0.82 : 0.95;
+      const baseSunInt =
+        dc.cycle === 'night' ? 0.35 : dc.cycle === 'afternoon' ? 1.15 : 1.35;
+      const weatherDim = dc.weather === 'rain' || dc.weather === 'dust' ? 0.82 : 1.0;
       hemi.intensity = THREE.MathUtils.damp(
         hemi.intensity,
-        inKartDarkForest ? 0.22 : inDarkForest ? 0.28 : inSunsetSoccer ? 0.78 : 0.95,
+        inKartDarkForest
+          ? 0.22
+          : inDarkForest
+            ? 0.28
+            : inSunsetSoccer
+              ? 0.78
+              : baseHemiInt * weatherDim,
         3.5,
         delta
       );
       sun.intensity = THREE.MathUtils.damp(
         sun.intensity,
-        inKartDarkForest ? 0.18 : inDarkForest ? 0.22 : inSunsetSoccer ? 1.55 : 1.35,
+        inKartDarkForest
+          ? 0.18
+          : inDarkForest
+            ? 0.22
+            : inSunsetSoccer
+              ? 1.55
+              : baseSunInt * weatherDim,
         3.5,
         delta
       );
+
+      // Update 3D Weather Particle Box (Lluvia / Nieve / Tierra y Polvo)
+      const activeWeather: WeatherTypeId =
+        inKartRace && raceTheme === 'underwater'
+          ? 'sunny'
+          : inKartRace && raceTheme === 'snow' && dc.weather === 'sunny'
+            ? 'snow'
+            : dc.weather;
+      if (activeWeather === 'sunny') {
+        weatherPoints.visible = false;
+      } else {
+        weatherPoints.visible = true;
+        if (activeWeather === 'rain') {
+          weatherMat.color.setHex(0x88ccff);
+          weatherMat.size = 0.22;
+          weatherMat.opacity = 0.78;
+        } else if (activeWeather === 'snow') {
+          weatherMat.color.setHex(0xffffff);
+          weatherMat.size = 0.3;
+          weatherMat.opacity = 0.9;
+        } else {
+          weatherMat.color.setHex(0xd49a5a);
+          weatherMat.size = 0.34;
+          weatherMat.opacity = 0.72;
+        }
+        const halfBox = 26;
+        const heightBox = 22;
+        for (let i = 0; i < WEATHER_PARTICLE_COUNT; i++) {
+          const idx = i * 3;
+          const seedVx = weatherVelArr[idx];
+          const seedSp = weatherVelArr[idx + 1];
+          const seedVz = weatherVelArr[idx + 2];
+          let px = weatherPosArr[idx];
+          let py = weatherPosArr[idx + 1];
+          let pz = weatherPosArr[idx + 2];
+          if (activeWeather === 'rain') {
+            px += -2.8 * delta;
+            py -= 23.0 * seedSp * delta;
+            pz += 0.8 * delta;
+          } else if (activeWeather === 'snow') {
+            px += (Math.sin(t * 1.4 + i) * 1.2 + seedVx * 0.4) * delta;
+            py -= 2.8 * seedSp * delta;
+            pz += (Math.cos(t * 1.2 + i) * 1.1 + seedVz * 0.4) * delta;
+          } else {
+            px += (12.5 * seedSp + Math.sin(t * 2 + i) * 2.2) * delta;
+            py += (Math.sin(t * 3 + i) * 1.1 - 0.8) * delta;
+            pz += (5.2 * seedSp + seedVz) * delta;
+          }
+          // Wrap cleanly inside moving box centered on active player
+          if (py < 0) py += heightBox;
+          if (py > heightBox) py -= heightBox;
+          const relX = px - player.x;
+          if (relX > halfBox) px -= halfBox * 2;
+          else if (relX < -halfBox) px += halfBox * 2;
+          const relZ = pz - player.z;
+          if (relZ > halfBox) pz -= halfBox * 2;
+          else if (relZ < -halfBox) pz += halfBox * 2;
+          weatherPosArr[idx] = px;
+          weatherPosArr[idx + 1] = py;
+          weatherPosArr[idx + 2] = pz;
+        }
+        weatherPosAttr.needsUpdate = true;
+      }
 
       // Tick Jump Rope Forest Minigame
       const jr = jumpRopeRef.current;
@@ -8827,10 +9481,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       const fl = floorLavaRef.current;
       if (fl.active) {
         lavaArenaDirty = true;
-        const minPitchX = SOCCER_FIELD.cx - 15.2;
-        const maxPitchX = SOCCER_FIELD.cx + 15.2;
-        const minPitchZ = SOCCER_FIELD.cz - 11.2;
-        const maxPitchZ = SOCCER_FIELD.cz + 11.2;
+        const minPitchX = SOCCER_FIELD.cx - (SOCCER_FIELD.width / 2 - 0.8);
+        const maxPitchX = SOCCER_FIELD.cx + (SOCCER_FIELD.width / 2 - 0.8);
+        const minPitchZ = SOCCER_FIELD.cz - (SOCCER_FIELD.depth / 2 - 0.8);
+        const maxPitchZ = SOCCER_FIELD.cz + (SOCCER_FIELD.depth / 2 - 0.8);
         player.x = THREE.MathUtils.clamp(player.x, minPitchX, maxPitchX);
         player.z = THREE.MathUtils.clamp(player.z, minPitchZ, maxPitchZ);
         if (isLocalSplit) {
@@ -8979,10 +9633,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       const ms = miniScreamRef.current;
       screamGiant.root.visible = ms.active;
       if (ms.active) {
-        const minPitchX = SOCCER_FIELD.cx - 15.2;
-        const maxPitchX = SOCCER_FIELD.cx + 15.2;
-        const minPitchZ = SOCCER_FIELD.cz - 11.2;
-        const maxPitchZ = SOCCER_FIELD.cz + 11.2;
+        const minPitchX = SOCCER_FIELD.cx - (SOCCER_FIELD.width / 2 - 0.8);
+        const maxPitchX = SOCCER_FIELD.cx + (SOCCER_FIELD.width / 2 - 0.8);
+        const minPitchZ = SOCCER_FIELD.cz - (SOCCER_FIELD.depth / 2 - 0.8);
+        const maxPitchZ = SOCCER_FIELD.cz + (SOCCER_FIELD.depth / 2 - 0.8);
         player.x = THREE.MathUtils.clamp(player.x, minPitchX, maxPitchX);
         player.z = THREE.MathUtils.clamp(player.z, minPitchZ, maxPitchZ);
         if (isLocalSplit) {
@@ -9064,13 +9718,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               const inv = 1 / distToTarget;
               ms.giantX = THREE.MathUtils.clamp(
                 ms.giantX + dx * inv * speed * delta,
-                SOCCER_FIELD.cx - 14.2,
-                SOCCER_FIELD.cx + 14.2
+                SOCCER_FIELD.cx - (SOCCER_FIELD.width / 2 - 1.8),
+                SOCCER_FIELD.cx + (SOCCER_FIELD.width / 2 - 1.8)
               );
               ms.giantZ = THREE.MathUtils.clamp(
                 ms.giantZ + dz * inv * speed * delta,
-                SOCCER_FIELD.cz - 10.2,
-                SOCCER_FIELD.cz + 10.2
+                SOCCER_FIELD.cz - (SOCCER_FIELD.depth / 2 - 1.8),
+                SOCCER_FIELD.cz + (SOCCER_FIELD.depth / 2 - 1.8)
               );
               const targetYaw = Math.atan2(dx, dz);
               let yDiff = targetYaw - ms.giantYaw;
@@ -9276,32 +9930,80 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }
         }
 
-        // Process Race Tomato Throws (collected on track, max 3)
+        // Random Circuit ("Circuito Aleatorio") theme transition as lead racer enters new lap
+        if (kr.trackChoice === 'random' && kr.trackSequence.length > 0 && kr.phase === 'racing') {
+          const leadLap = Math.min(kr.trackSequence.length, Math.max(kr.p1.lap, kr.p2.lap));
+          const desiredTheme = kr.trackSequence[leadLap - 1];
+          if (desiredTheme && desiredTheme !== kr.trackTheme) {
+            kr.trackTheme = desiredTheme;
+            world.kartTrack.setTheme(desiredTheme);
+            const tMeta =
+              KART_TRACK_THEMES.find((m) => m.id === desiredTheme) || KART_TRACK_THEMES[0];
+            showToast(`🎲 ¡Vuelta ${leadLap}: Pista ${tMeta.emoji} ${tMeta.label}!`);
+          }
+        }
+
+        // Process Shield Activations (2 seconds immunity)
+        while (raceShieldQueueRef.current.length > 0) {
+          const req = raceShieldQueueRef.current.shift()!;
+          if (kr.phase !== 'racing') continue;
+          if (!kr.isLocal && !req.isP1) continue;
+          const kState = req.isP1 ? kr.p1 : kr.p2;
+          if (kState.shieldsLeft > 0 && kState.shieldTimer <= 0) {
+            kState.shieldsLeft -= 1;
+            kState.shieldTimer = 2.0;
+            retroAudio.playPowerup(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 20);
+            showToast('🛡️ ¡Escudo inmune activado por 2 segundos!');
+          }
+        }
+
+        // Process Race Tomato Throws (Giant Purple Homing Tomato OR Regular Red Tomatoes)
         while (raceAppleQueueRef.current.length > 0) {
           const req = raceAppleQueueRef.current.shift()!;
           if (kr.phase !== 'racing') continue;
           if (!kr.isLocal && !req.isP1) continue;
           const kState = req.isP1 ? kr.p1 : kr.p2;
-          if (kState.applesLeft > 0 && kState.appleCd <= 0 && kState.spinTimer <= 0) {
-            kState.applesLeft -= 1;
+          if (
+            (kState.hasGiantPurple || kState.applesLeft > 0) &&
+            kState.appleCd <= 0 &&
+            kState.spinTimer <= 0
+          ) {
+            const throwingGiant = kState.hasGiantPurple;
+            if (throwingGiant) {
+              kState.hasGiantPurple = false;
+            } else {
+              kState.applesLeft -= 1;
+            }
             kState.appleCd = 0.45;
             const fwdX = Math.sin(kState.yaw);
             const fwdZ = Math.cos(kState.yaw);
             const sx = kState.x + fwdX * 1.9;
-            const sy = 1.25;
+            const sy = throwingGiant ? 1.65 : 1.25;
             const sz = kState.z + fwdZ * 1.9;
-            const launchSpeed = Math.max(24, kState.speed + 19);
+            const launchSpeed = throwingGiant ? 30.0 : Math.max(24, kState.speed + 19);
             const vx = fwdX * launchSpeed;
-            const vy = 2.6;
+            const vy = throwingGiant ? 0 : 2.6;
             const vz = fwdZ * launchSpeed;
-            spawnTomatoProjectile(sx, sy, sz, vx, vy, vz, req.isP1, false);
-            retroAudio.playRainbowThrow(
-              settingsRef.current.sfxEnabled,
-              settingsRef.current.volume
-            );
-            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 18);
+            spawnTomatoProjectile(sx, sy, sz, vx, vy, vz, req.isP1, false, throwingGiant);
+            if (throwingGiant) {
+              retroAudio.playPowerup(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast('🟣 ¡TOMATE MORADO GIGANTE buscando al 1° lugar!');
+            } else {
+              retroAudio.playRainbowThrow(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+            }
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, throwingGiant ? 30 : 18);
             if (!kr.isLocal && req.isP1) {
-              onlineClient?.sendRaceApple(sx, sy, sz, vx, vy, vz);
+              onlineClient?.sendRaceApple(sx, sy, sz, vx, vy, vz, throwingGiant);
             }
           }
         }
@@ -9314,6 +10016,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         ) => {
           kState.turboCd = Math.max(0, kState.turboCd - delta);
           kState.appleCd = Math.max(0, kState.appleCd - delta);
+          if (kState.shieldTimer > 0) {
+            kState.shieldTimer = Math.max(0, kState.shieldTimer - delta);
+          }
           if (kState.turboTimer > 0) {
             kState.turboTimer = Math.max(0, kState.turboTimer - delta);
           }
@@ -9374,6 +10079,32 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             }
           }
 
+          // 1x Giant Purple Homing Tomato Pickup
+          if (!kState.hasGiantPurple && world.kartTrack.tryCollectGiantPurple(kState.x, kState.z)) {
+            kState.hasGiantPurple = true;
+            retroAudio.playPowerup(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            if (isP1) {
+              triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
+              showToast('🟣 ¡Tomate Morado Gigante recogido! Lánzalo para seguir al 1°');
+            }
+          }
+
+          // Trackside Immunity Shield Pickups (2s immune when activated)
+          if (kState.shieldsLeft < 2 && world.kartTrack.tryCollectShield(kState.x, kState.z)) {
+            kState.shieldsLeft += 1;
+            retroAudio.playCoin(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            if (isP1) {
+              triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 18);
+              showToast(`🛡️ ¡Escudo recogido! (${kState.shieldsLeft}/2) Pulsa Escudo`);
+            }
+          }
+
           // Trackside Tomato Pickups (max carry: 3)
           if (kState.applesLeft < KART_TRACK_ARENA.maxApples) {
             if (world.kartTrack.tryCollectTomato(kState.x, kState.z)) {
@@ -9412,7 +10143,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               if (kState.lap > kr.targetLaps) {
                 const p1Won = isP1;
                 const wName = p1Won ? sessionConfig.p1Name : sessionConfig.p2Name;
-                const usedTheme = kr.trackTheme;
+                const usedTheme = kr.trackChoice;
                 kr.active = false;
                 kr.phase = 'idle';
                 setKartRaceHud((prev) => ({
@@ -9480,6 +10211,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           rig.root.position.set(kState.x, 0, kState.z);
           rig.root.rotation.y = kState.yaw;
           rig.bodyGroup.rotation.y = kState.spinTimer > 0 ? kState.spinAccum : 0;
+          rig.setShield(kState.shieldTimer > 0);
           const wheelSpin = kState.speed * delta * 1.4;
           for (let wIdx = 0; wIdx < rig.wheels.length; wIdx++) {
             rig.wheels[wIdx].rotation.x += wheelSpin;
@@ -10156,7 +10888,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         ap.group.position.set(ap.x, ap.y, ap.z);
       }
 
-      // Step Red Tomatoes (Kart Race trackside pickup projectile: breaks turbo & spins rival kart)
+      // Step Red Tomatoes + Giant Purple Homing Tomato (Kart Race projectiles)
       for (let i = 0; i < tomatoProjPool.length; i++) {
         const tp = tomatoProjPool[i];
         if (!tp.active) continue;
@@ -10167,7 +10899,25 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           tp.group.visible = false;
           continue;
         }
-        tp.vy -= 14.5 * delta;
+        if (tp.isGiantPurple && kartRaceRef.current.active) {
+          const kr = kartRaceRef.current;
+          // Grow rapidly to full track width (~10.5m) & home onto the 1st place racer
+          tp.scale = Math.min(13.5, tp.scale + delta * 18.0);
+          tp.group.scale.setScalar(tp.scale);
+          const p1Prog = kr.p1.lap + world.kartTrack.sampleProgressAt(kr.p1.x, kr.p1.z).t;
+          const p2Prog = kr.p2.lap + world.kartTrack.sampleProgressAt(kr.p2.x, kr.p2.z).t;
+          const leader = p2Prog >= p1Prog ? kr.p2 : kr.p1;
+          const dx = leader.x - tp.x;
+          const dz = leader.z - tp.z;
+          const dist = Math.max(0.05, Math.hypot(dx, dz));
+          const chaseSpd = 31.0;
+          tp.vx = (dx / dist) * chaseSpd;
+          tp.vz = (dz / dist) * chaseSpd;
+          tp.vy = 0;
+          tp.y = 1.65;
+        } else {
+          tp.vy -= 14.5 * delta;
+        }
         tp.x += tp.vx * delta;
         tp.y += tp.vy * delta;
         tp.z += tp.vz * delta;
@@ -10176,59 +10926,102 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         tp.group.rotation.z += delta * 6;
 
         let hitKart = false;
-        if (tp.age > 0.12 && kartRaceRef.current.active) {
+        const hitRad = tp.isGiantPurple ? 4.9 : 2.35;
+        if (tp.age > (tp.isGiantPurple ? 0.25 : 0.12) && kartRaceRef.current.active) {
           const kr = kartRaceRef.current;
           if (kr.isLocal) {
-            const targetK = tp.ownerIsP1 ? kr.p2 : kr.p1;
-            if (Math.hypot(targetK.x - tp.x, targetK.z - tp.z) < 2.35) {
+            const targetK = tp.isGiantPurple
+              ? (kr.p2.lap + world.kartTrack.sampleProgressAt(kr.p2.x, kr.p2.z).t >=
+                kr.p1.lap + world.kartTrack.sampleProgressAt(kr.p1.x, kr.p1.z).t
+                  ? kr.p2
+                  : kr.p1)
+              : tp.ownerIsP1
+                ? kr.p2
+                : kr.p1;
+            if (Math.hypot(targetK.x - tp.x, targetK.z - tp.z) < hitRad) {
               hitKart = true;
-              targetK.turboTimer = 0;
-              targetK.spinTimer = 1.5;
-              targetK.spinAccum = 0;
-              targetK.speed = Math.min(targetK.speed, 6.5);
-              retroAudio.playKartSpinout(
-                settingsRef.current.sfxEnabled,
-                settingsRef.current.volume
-              );
-              triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 30);
-              showToast(
-                `🍅 ¡${
-                  tp.ownerIsP1 ? sessionConfig.p1Name : sessionConfig.p2Name
-                } dio un tomatazo al kart rival! 2 vueltas`
-              );
+              if (targetK.shieldTimer > 0) {
+                retroAudio.playCoin(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+                showToast('🛡️ ¡El escudo inmune bloqueó el tomate!');
+              } else {
+                targetK.turboTimer = 0;
+                targetK.spinTimer = tp.isGiantPurple ? 2.0 : 1.5;
+                targetK.spinAccum = 0;
+                targetK.speed = Math.min(targetK.speed, 6.5);
+                retroAudio.playKartSpinout(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+                triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 34);
+                showToast(
+                  tp.isGiantPurple
+                    ? '🟣 ¡El Tomate Morado Gigante alcanzó al 1° lugar!'
+                    : `🍅 ¡${
+                        tp.ownerIsP1 ? sessionConfig.p1Name : sessionConfig.p2Name
+                      } dio un tomatazo al kart rival! 2 vueltas`
+                );
+              }
             }
           } else if (!tp.isRemote && kr.opponentId) {
             const oppK = kr.p2;
-            if (Math.hypot(oppK.x - tp.x, oppK.z - tp.z) < 2.35) {
+            const p1Prog = kr.p1.lap + world.kartTrack.sampleProgressAt(kr.p1.x, kr.p1.z).t;
+            const p2Prog = oppK.lap + world.kartTrack.sampleProgressAt(oppK.x, oppK.z).t;
+            if (tp.isGiantPurple && p1Prog > p2Prog && tp.age > 0.65 && Math.hypot(kr.p1.x - tp.x, kr.p1.z - tp.z) < hitRad) {
               hitKart = true;
-              retroAudio.playKartSpinout(
-                settingsRef.current.sfxEnabled,
-                settingsRef.current.volume
-              );
-              onlineClient?.sendRaceAppleHit(kr.opponentId);
-              showToast('🍅 ¡Tomatazo al kart rival! Rompiste su turbo');
+              if (kr.p1.shieldTimer > 0) {
+                retroAudio.playCoin(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+                showToast('🛡️ ¡Tu escudo bloqueó el tomate gigante!');
+              } else {
+                kr.p1.turboTimer = 0;
+                kr.p1.spinTimer = 1.9;
+                kr.p1.spinAccum = 0;
+                kr.p1.speed = Math.min(kr.p1.speed, 6.5);
+                retroAudio.playKartSpinout(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+                showToast('🟣 ¡Tu Tomate Morado te alcanzó por ir en 1° lugar!');
+              }
+            } else if (Math.hypot(oppK.x - tp.x, oppK.z - tp.z) < hitRad) {
+              hitKart = true;
+              if (oppK.shieldTimer > 0) {
+                showToast('🛡️ ¡El escudo del rival bloqueó el tomate!');
+              } else {
+                retroAudio.playKartSpinout(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+                onlineClient?.sendRaceAppleHit(kr.opponentId);
+                showToast(
+                  tp.isGiantPurple
+                    ? '🟣 ¡Tomate Morado Gigante impactó al rival!'
+                    : '🍅 ¡Tomatazo al kart rival! Rompiste su turbo'
+                );
+              }
             }
           } else if (tp.isRemote) {
-            if (Math.hypot(kr.p1.x - tp.x, kr.p1.z - tp.z) < 2.35) {
+            if (Math.hypot(kr.p1.x - tp.x, kr.p1.z - tp.z) < hitRad) {
               hitKart = true;
             }
           }
         }
         if (hitKart) {
-          spawnShards(tp.x, Math.max(0.5, tp.y), tp.z, 'appleRed', 7);
+          spawnShards(tp.x, Math.max(0.5, tp.y), tp.z, 'appleRed', tp.isGiantPurple ? 12 : 7);
           tp.active = false;
           tp.group.visible = false;
           continue;
         }
-        const floorH = groundHeightAt(tp.x, tp.z);
-        if (collidesAt(tp.x, tp.z, 0.25) || tp.y <= floorH + 0.24) {
-          spawnShards(tp.x, Math.max(0.32, tp.y), tp.z, 'appleRed', 5);
-          retroAudio.playTomatoSplat(
-            settingsRef.current.sfxEnabled,
-            settingsRef.current.volume
-          );
-          tp.active = false;
-          tp.group.visible = false;
+        if (!tp.isGiantPurple) {
+          const floorH = groundHeightAt(tp.x, tp.z);
+          if (collidesAt(tp.x, tp.z, 0.25) || tp.y <= floorH + 0.24) {
+            spawnShards(tp.x, Math.max(0.32, tp.y), tp.z, 'appleRed', 5);
+            retroAudio.playTomatoSplat(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            tp.active = false;
+            tp.group.visible = false;
+          }
         }
       }
 
@@ -10537,6 +11330,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               spinTimer: Number(k1.spinTimer.toFixed(2)),
               lap: k1.lap,
               applesLeft: k1.applesLeft,
+              shieldTimer: Number(k1.shieldTimer.toFixed(2)),
+              shieldsLeft: k1.shieldsLeft,
+              hasGiantPurple: k1.hasGiantPurple,
             });
           } else {
             onlineClient.sendPlayerUpdate({
@@ -10706,6 +11502,27 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }));
         }
 
+        setDayCycleHud((prev) => {
+          if (
+            prev.cycle === dc.cycle &&
+            prev.weather === dc.weather &&
+            prev.inSchool === playerInSchool &&
+            prev.inHouse === playerInHouse &&
+            prev.isSleeping === player.isSleeping &&
+            prev.undeadNear === undeadCountActive
+          ) {
+            return prev;
+          }
+          return {
+            cycle: dc.cycle,
+            weather: dc.weather,
+            inSchool: playerInSchool,
+            inHouse: playerInHouse,
+            isSleeping: player.isSleeping,
+            undeadNear: undeadCountActive,
+          };
+        });
+
         if (kartRaceRef.current.active) {
           const krNow = kartRaceRef.current;
           setKartRaceHud((prev) => ({
@@ -10717,6 +11534,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             p2Lap: Math.min(3, krNow.p2.lap),
             p1Apples: krNow.p1.applesLeft,
             p2Apples: krNow.p2.applesLeft,
+            p1GiantPurple: krNow.p1.hasGiantPurple,
+            p2GiantPurple: krNow.p2.hasGiantPurple,
+            p1Shields: krNow.p1.shieldsLeft,
+            p2Shields: krNow.p2.shieldsLeft,
+            p1ShieldActive: krNow.p1.shieldTimer > 0,
+            p2ShieldActive: krNow.p2.shieldTimer > 0,
             p1TurboCd: Number(krNow.p1.turboCd.toFixed(1)),
             p2TurboCd: Number(krNow.p2.turboCd.toFixed(1)),
             p1TurboActive: krNow.p1.turboTimer > 0,
@@ -10724,6 +11547,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             p1Spinning: krNow.p1.spinTimer > 0,
             p2Spinning: krNow.p2.spinTimer > 0,
             trackTheme: krNow.trackTheme,
+            trackChoice: krNow.trackChoice,
           }));
         }
 
@@ -10956,6 +11780,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       appleLeafMat.dispose();
       tomatoBodyGeo.dispose();
       tomatoBodyMat.dispose();
+      tomatoPurpleMat.dispose();
+      weatherGeo.dispose();
+      weatherMat.dispose();
+      undeadTorsoGeo.dispose();
+      undeadHeadGeo.dispose();
+      undeadLimbGeo.dispose();
+      undeadEyeGeo.dispose();
+      undeadBodyMat.dispose();
+      undeadClothMat.dispose();
+      undeadEyeMat.dispose();
       tagArmGeo.dispose();
       tagPalmGeo.dispose();
       tagFingerGeo.dispose();
@@ -11804,9 +12638,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
-      {/* Class Score Badge & Resolution Selector (480p-720p) */}
+      {/* Class Score Badge, Resolution, Cycle & Weather Selector */}
       <div
-        className={`pointer-events-none absolute left-3 z-20 flex items-center gap-1.5 ${
+        className={`pointer-events-none absolute left-3 z-20 flex flex-wrap items-center gap-1.5 max-w-[92%] ${
           isLocalSplit ? 'top-23' : isOnline ? 'top-22' : 'top-15'
         }`}
       >
@@ -11839,7 +12673,90 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             <span>{resolution}p</span>
           </button>
         )}
+        <button
+          type="button"
+          onClick={() => {
+            retroAudio.playClick(sfxEnabled, volume);
+            triggerAndroidHaptic(hapticsEnabled, 10);
+            const cur = dayCycleRef.current.cycle;
+            const next = DAY_CYCLE_ORDER[(DAY_CYCLE_ORDER.indexOf(cur) + 1) % DAY_CYCLE_ORDER.length];
+            dayCycleRef.current.cycle = next;
+            dayCycleRef.current.cycleTimer = 0;
+            setDayCycleHud((prev) => ({ ...prev, cycle: next }));
+            showToast(DAY_CYCLE_META[next].directive);
+          }}
+          title="Cambiar ciclo (Mañana / Tarde / Noche)"
+          className={`pointer-events-auto px-2 py-1 border-2 shadow-[2px_2px_0_rgba(227,131,173,0.4)] font-pixel text-[10px] flex items-center gap-1 active:scale-95 transition-transform ${
+            dayCycleHud.cycle === 'night'
+              ? 'bg-[#1a1f3b]/95 border-[#8f9cff] text-[#e0e6ff]'
+              : dayCycleHud.cycle === 'afternoon'
+                ? 'bg-[#fff0dc]/95 border-[#e8873c] text-[#8f3d08]'
+                : 'bg-[#fffbe6]/95 border-[#eab308] text-[#785104]'
+          }`}
+        >
+          <span>{DAY_CYCLE_META[dayCycleHud.cycle].emoji}</span>
+          <span>{DAY_CYCLE_META[dayCycleHud.cycle].label}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            retroAudio.playClick(sfxEnabled, volume);
+            triggerAndroidHaptic(hapticsEnabled, 10);
+            const cur = dayCycleRef.current.weather;
+            const next = WEATHER_ORDER[(WEATHER_ORDER.indexOf(cur) + 1) % WEATHER_ORDER.length];
+            dayCycleRef.current.weather = next;
+            dayCycleRef.current.weatherTimer = 0;
+            setDayCycleHud((prev) => ({ ...prev, weather: next }));
+            showToast(`Clima: ${WEATHER_META[next].emoji} ${WEATHER_META[next].label}`);
+          }}
+          title="Cambiar clima (Soleado / Lluvia / Nieve / Tierra y Polvo)"
+          className="pointer-events-auto px-2 py-1 bg-[#eef8ff]/95 hover:bg-white border-2 border-[#6cb8eb] shadow-[2px_2px_0_rgba(60,130,190,0.35)] font-pixel text-[10px] text-[#17517a] flex items-center gap-1 active:scale-95 transition-transform"
+        >
+          <span>{WEATHER_META[dayCycleHud.weather].emoji}</span>
+          <span>{WEATHER_META[dayCycleHud.weather].label}</span>
+        </button>
       </div>
+
+      {/* Day Cycle Directive Banner (hidden during active minigames) */}
+      {!duelHud.active &&
+        !manzanotasHud.active &&
+        !jumpRopeHud.active &&
+        !kartRaceHud.active &&
+        !findRabbitHud.active &&
+        !floorLavaHud.active &&
+        !miniScreamHud.active &&
+        !tagHud.active &&
+        !tomatoSoccerHud.active && (
+          <div
+            className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-15 px-3 py-1 border-2 shadow-[2px_2px_0_rgba(0,0,0,0.28)] max-w-[92%] ${
+              isLocalSplit ? 'top-31' : isOnline ? 'top-30' : 'top-23'
+            } ${
+              dayCycleHud.cycle === 'night'
+                ? 'bg-[#171a33]/95 border-[#ff5f7e] text-[#ffe0e8]'
+                : dayCycleHud.cycle === 'afternoon'
+                  ? 'bg-[#fff2e0]/95 border-[#e8873c] text-[#7a3106]'
+                  : 'bg-[#fffce8]/95 border-[#eab308] text-[#664602]'
+            }`}
+          >
+            <p className="font-pixel text-[10px] text-center whitespace-nowrap truncate">
+              {dayCycleHud.cycle === 'morning'
+                ? dayCycleHud.inSchool
+                  ? '✅ ¡Llegaste a la escuela!'
+                  : '☀️ ¡Es de mañana! Ve a la escuela'
+                : dayCycleHud.cycle === 'afternoon'
+                  ? dayCycleHud.inHouse
+                    ? '✅ ¡Ya estás en casa!'
+                    : '🌇 ¡Es de tarde! Ve a casa'
+                  : dayCycleHud.isSleeping
+                    ? '💤 Durmiendo seguro... ¡ya casi amanece!'
+                    : dayCycleHud.inHouse
+                      ? '✅ En casa · Acuéstate en la cama y toca Dormir'
+                      : dayCycleHud.undeadNear > 0
+                        ? '🧟 ¡MUERTOS FUERA! Corre a dormir en una casa'
+                        : '🌙 ¡Es de noche! Ve a dormir o saldrán los muertos'}
+            </p>
+          </div>
+        )}
 
       {/* Active Power-Up Countdown Badges + Bonus Route + Detention / Locked Class Status */}
       {(powerUpHud.highJump > 0 ||
@@ -11956,8 +12873,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#6e0d1c]/95 border-2 border-[#ffd54f] shadow-[3px_3px_0_rgba(60,5,14,0.55)] flex items-center gap-2 max-w-[95%]">
             <p className="font-pixel text-[10px] text-[#fff8e1] whitespace-nowrap">
               {kartRaceHud.phase === 'countdown'
-                ? `${raceMeta.emoji} ${raceMeta.label} · ¡Listos! ${kartRaceHud.countdown}...`
-                : `${raceMeta.emoji} Vuelta ${kartRaceHud.p1Lap}/${kartRaceHud.targetLaps} (🍅${kartRaceHud.p1Apples}/3) vs ${kartRaceHud.opponentName}: ${kartRaceHud.p2Lap}/${kartRaceHud.targetLaps}`}
+                ? `${kartRaceHud.trackChoice === 'random' ? '🎲 ' : ''}${raceMeta.emoji} ${raceMeta.label} · ¡Listos! ${kartRaceHud.countdown}...`
+                : `${kartRaceHud.trackChoice === 'random' ? '🎲 ' : ''}${raceMeta.emoji} V${kartRaceHud.p1Lap}/${kartRaceHud.targetLaps} (${kartRaceHud.p1GiantPurple ? '🟣GIG' : `🍅${kartRaceHud.p1Apples}/3`} · 🛡️${kartRaceHud.p1Shields}) vs ${kartRaceHud.opponentName}: V${kartRaceHud.p2Lap}/${kartRaceHud.targetLaps}`}
             </p>
             <button
               type="button"
@@ -12262,8 +13179,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       {/* Incoming Online Carrera de Bocas Invite */}
       {incomingRaceInvite && !kartRaceHud.active && (() => {
         const inviteMeta =
-          KART_TRACK_THEMES.find((m) => m.id === incomingRaceInvite.trackTheme) ??
-          KART_TRACK_THEMES[0];
+          KART_TRACK_CHOICES.find((m) => m.id === incomingRaceInvite.trackTheme) ??
+          KART_TRACK_CHOICES[0];
         return (
           <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-[340px] bg-[#fff5f6] border-2 border-[#c81f37] shadow-[4px_4px_0_rgba(140,18,35,0.45)] p-3 space-y-2">
             <p className="font-pixel text-xs text-[#9e1429] text-center">
@@ -12273,7 +13190,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               {inviteMeta.emoji} Pista: {inviteMeta.label}
             </p>
             <p className="font-body text-[11px] text-[#5e2932] text-center">
-              Pista larga con acelerones, Turbo y tomates en el camino (máx 3) para hacer girar al rival. ¡3 vueltas!
+              Pista larga con acelerones, escudos de 2s, tomate morado gigante que sigue al 1° lugar y tomates en pista (máx 3). ¡3 vueltas!
             </p>
             <div className="flex gap-2">
               <button
@@ -12732,22 +13649,42 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
             {/* Exclusive Kart Race Controls (ONLY active during Kart Race) */}
             {kartRaceHud.active ? (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    raceShieldQueueRef.current.push({ isP1: true });
+                  }}
+                  disabled={kartRaceHud.p1Shields <= 0 || kartRaceHud.p1ShieldActive}
+                  className={`min-h-[52px] px-3 border-2 border-white shadow-[3px_3px_0_rgba(15,120,165,0.45)] font-pixel text-xs active:scale-95 transition-transform ${
+                    kartRaceHud.p1ShieldActive
+                      ? 'bg-[#6ff2ff] text-[#053e4a]'
+                      : kartRaceHud.p1Shields <= 0
+                        ? 'bg-[#d5e4ea] text-[#6d8791]'
+                        : 'bg-[#22b8cf] hover:bg-[#15aabf] text-white'
+                  }`}
+                  title="Activar Escudo inmune 2s (Tecla Q / E)"
+                >
+                  🛡️ {kartRaceHud.p1ShieldActive ? 'Inmune' : `(${kartRaceHud.p1Shields})`}
+                </button>
                 <button
                   type="button"
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     raceAppleQueueRef.current.push({ isP1: true });
                   }}
-                  disabled={kartRaceHud.p1Apples <= 0 || kartRaceHud.p1Spinning}
+                  disabled={(!kartRaceHud.p1GiantPurple && kartRaceHud.p1Apples <= 0) || kartRaceHud.p1Spinning}
                   className={`min-h-[52px] px-3.5 border-2 border-white shadow-[3px_3px_0_rgba(196,42,72,0.45)] font-pixel text-xs active:scale-95 transition-transform ${
-                    kartRaceHud.p1Apples <= 0
-                      ? 'bg-[#e8cfd4] text-[#8a6d73]'
-                      : 'bg-[#ef3040] hover:bg-[#d91e2e] text-white'
+                    kartRaceHud.p1GiantPurple
+                      ? 'bg-[#9b30ff] hover:bg-[#7b1fa2] text-white'
+                      : kartRaceHud.p1Apples <= 0
+                        ? 'bg-[#e8cfd4] text-[#8a6d73]'
+                        : 'bg-[#ef3040] hover:bg-[#d91e2e] text-white'
                   }`}
                   title="Lanzar Tomate (Tecla F / R)"
                 >
-                  🍅 Tomate ({kartRaceHud.p1Apples}/3)
+                  {kartRaceHud.p1GiantPurple ? '🟣 Gigante' : `🍅 (${kartRaceHud.p1Apples}/3)`}
                 </button>
                 <button
                   type="button"
@@ -12756,7 +13693,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     raceTurboQueueRef.current.push({ isP1: true });
                   }}
                   disabled={kartRaceHud.p1TurboCd > 0 || kartRaceHud.p1Spinning}
-                  className={`min-h-[52px] min-w-[92px] px-4 border-2 border-white shadow-[3px_3px_0_rgba(25,105,175,0.45)] font-pixel text-sm active:scale-95 transition-transform ${
+                  className={`min-h-[52px] min-w-[84px] px-3.5 border-2 border-white shadow-[3px_3px_0_rgba(25,105,175,0.45)] font-pixel text-sm active:scale-95 transition-transform ${
                     kartRaceHud.p1TurboActive
                       ? 'bg-[#ffe666] text-[#593d00]'
                       : kartRaceHud.p1TurboCd > 0
@@ -13127,16 +14064,35 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     type="button"
                     onPointerDown={(e) => {
                       e.stopPropagation();
-                      raceAppleQueueRef.current.push({ isP1: true });
+                      raceShieldQueueRef.current.push({ isP1: true });
                     }}
-                    disabled={kartRaceHud.p1Apples <= 0 || kartRaceHud.p1Spinning}
-                    className={`min-h-[38px] px-2 border-2 border-white font-pixel text-[10px] ${
-                      kartRaceHud.p1Apples <= 0
-                        ? 'bg-[#e8cfd4] text-[#8a6d73]'
-                        : 'bg-[#ef3040] text-white'
+                    disabled={kartRaceHud.p1Shields <= 0 || kartRaceHud.p1ShieldActive}
+                    className={`min-h-[38px] px-1.5 border-2 border-white font-pixel text-[10px] ${
+                      kartRaceHud.p1ShieldActive
+                        ? 'bg-[#6ff2ff] text-[#053e4a]'
+                        : kartRaceHud.p1Shields <= 0
+                          ? 'bg-[#d5e4ea] text-[#6d8791]'
+                          : 'bg-[#22b8cf] text-white'
                     }`}
                   >
-                    🍅 {kartRaceHud.p1Apples}/3
+                    🛡️ {kartRaceHud.p1ShieldActive ? 'ON' : kartRaceHud.p1Shields}
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      raceAppleQueueRef.current.push({ isP1: true });
+                    }}
+                    disabled={(!kartRaceHud.p1GiantPurple && kartRaceHud.p1Apples <= 0) || kartRaceHud.p1Spinning}
+                    className={`min-h-[38px] px-2 border-2 border-white font-pixel text-[10px] ${
+                      kartRaceHud.p1GiantPurple
+                        ? 'bg-[#9b30ff] text-white'
+                        : kartRaceHud.p1Apples <= 0
+                          ? 'bg-[#e8cfd4] text-[#8a6d73]'
+                          : 'bg-[#ef3040] text-white'
+                    }`}
+                  >
+                    {kartRaceHud.p1GiantPurple ? '🟣 GIG' : `🍅 ${kartRaceHud.p1Apples}/3`}
                   </button>
                   <button
                     type="button"
@@ -13145,7 +14101,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                       raceTurboQueueRef.current.push({ isP1: true });
                     }}
                     disabled={kartRaceHud.p1TurboCd > 0 || kartRaceHud.p1Spinning}
-                    className="min-h-[38px] px-2.5 bg-[#38c6ff] border-2 border-white font-pixel text-[10px] text-[#05334d]"
+                    className="min-h-[38px] px-2 bg-[#38c6ff] border-2 border-white font-pixel text-[10px] text-[#05334d]"
                   >
                     ⚡ {kartRaceHud.p1TurboCd > 0 ? `${kartRaceHud.p1TurboCd}s` : 'Turbo'}
                   </button>
@@ -13440,16 +14396,35 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     type="button"
                     onPointerDown={(e) => {
                       e.stopPropagation();
-                      raceAppleQueueRef.current.push({ isP1: false });
+                      raceShieldQueueRef.current.push({ isP1: false });
                     }}
-                    disabled={kartRaceHud.p2Apples <= 0 || kartRaceHud.p2Spinning}
-                    className={`min-h-[38px] px-2 border-2 border-white font-pixel text-[10px] ${
-                      kartRaceHud.p2Apples <= 0
-                        ? 'bg-[#e8cfd4] text-[#8a6d73]'
-                        : 'bg-[#ef3040] text-white'
+                    disabled={kartRaceHud.p2Shields <= 0 || kartRaceHud.p2ShieldActive}
+                    className={`min-h-[38px] px-1.5 border-2 border-white font-pixel text-[10px] ${
+                      kartRaceHud.p2ShieldActive
+                        ? 'bg-[#6ff2ff] text-[#053e4a]'
+                        : kartRaceHud.p2Shields <= 0
+                          ? 'bg-[#d5e4ea] text-[#6d8791]'
+                          : 'bg-[#22b8cf] text-white'
                     }`}
                   >
-                    🍅 {kartRaceHud.p2Apples}/3
+                    🛡️ {kartRaceHud.p2ShieldActive ? 'ON' : kartRaceHud.p2Shields}
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      raceAppleQueueRef.current.push({ isP1: false });
+                    }}
+                    disabled={(!kartRaceHud.p2GiantPurple && kartRaceHud.p2Apples <= 0) || kartRaceHud.p2Spinning}
+                    className={`min-h-[38px] px-2 border-2 border-white font-pixel text-[10px] ${
+                      kartRaceHud.p2GiantPurple
+                        ? 'bg-[#9b30ff] text-white'
+                        : kartRaceHud.p2Apples <= 0
+                          ? 'bg-[#e8cfd4] text-[#8a6d73]'
+                          : 'bg-[#ef3040] text-white'
+                    }`}
+                  >
+                    {kartRaceHud.p2GiantPurple ? '🟣 GIG' : `🍅 ${kartRaceHud.p2Apples}/3`}
                   </button>
                   <button
                     type="button"
@@ -13458,7 +14433,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                       raceTurboQueueRef.current.push({ isP1: false });
                     }}
                     disabled={kartRaceHud.p2TurboCd > 0 || kartRaceHud.p2Spinning}
-                    className="min-h-[38px] px-2.5 bg-[#38c6ff] border-2 border-white font-pixel text-[10px] text-[#05334d]"
+                    className="min-h-[38px] px-2 bg-[#38c6ff] border-2 border-white font-pixel text-[10px] text-[#05334d]"
                   >
                     ⚡ {kartRaceHud.p2TurboCd > 0 ? `${kartRaceHud.p2TurboCd}s` : 'Turbo'}
                   </button>
@@ -14171,7 +15146,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               </button>
               <div className="p-2 bg-[#fff5f6] border-2 border-[#c81f37] space-y-1.5">
                 <div className="grid grid-cols-3 gap-1">
-                  {KART_TRACK_THEMES.map((tOpt) => {
+                  {KART_TRACK_CHOICES.map((tOpt) => {
                     const active = selectedRaceTheme === tOpt.id;
                     return (
                       <button
@@ -14194,9 +15169,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   onClick={handleChallengeKartRace}
                   className="w-full min-h-[44px] px-3 py-1.5 bg-[#ffe3e7] hover:bg-[#ffc9d1] border-2 border-[#c81f37] font-pixel text-xs text-[#8a1123] leading-snug"
                 >
-                  🏎️ Carrera Bocas · 6 Pistas Dobles (3 vueltas)
+                  🏎️ Carrera Bocas · Circuito Aleatorio y 6 Pistas (3v)
                   <span className="block font-body text-[10px] font-semibold text-[#912838] mt-0.5">
-                    Sin tomates al inicio: recoge hasta 3 en pista, Turbo y faros en bosque oscuro.
+                    Escudos de 2s, tomate morado gigante que sigue al 1° lugar y pistas aleatorias.
                   </span>
                 </button>
               </div>

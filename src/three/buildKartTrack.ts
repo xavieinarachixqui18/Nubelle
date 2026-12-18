@@ -9,6 +9,8 @@ export type KartTrackTheme =
   | 'underwater'
   | 'skate';
 
+export type KartTrackChoice = KartTrackTheme | 'random';
+
 export interface KartTrackThemeMeta {
   id: KartTrackTheme;
   label: string;
@@ -16,6 +18,14 @@ export interface KartTrackThemeMeta {
   emoji: string;
   desc: string;
   bannerTitle: string;
+}
+
+export interface KartTrackChoiceMeta {
+  id: KartTrackChoice;
+  label: string;
+  shortLabel: string;
+  emoji: string;
+  desc: string;
 }
 
 export const KART_TRACK_THEMES: KartTrackThemeMeta[] = [
@@ -69,6 +79,34 @@ export const KART_TRACK_THEMES: KartTrackThemeMeta[] = [
   },
 ];
 
+export const KART_TRACK_CHOICES: KartTrackChoiceMeta[] = [
+  {
+    id: 'random',
+    label: 'Circuito Aleatorio',
+    shortLabel: 'Aleatoria',
+    emoji: '🎲',
+    desc: 'Cada vuelta cambia a una pista aleatoria distinta',
+  },
+  ...KART_TRACK_THEMES.map((t) => ({
+    id: t.id,
+    label: t.label,
+    shortLabel: t.shortLabel,
+    emoji: t.emoji,
+    desc: t.desc,
+  })),
+];
+
+export function generateRandomTrackSequence(count = 3): KartTrackTheme[] {
+  const pool: KartTrackTheme[] = KART_TRACK_THEMES.map((t) => t.id);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
+  return pool.slice(0, Math.min(count, pool.length));
+}
+
 export interface KartTrackDeps {
   group: THREE.Group;
   colliders: AABB[];
@@ -87,6 +125,7 @@ export interface MouthKartRig {
   exhaustFlames: THREE.Mesh[];
   mouthJaw: THREE.Group;
   setHeadlights: (on: boolean) => void;
+  setShield: (on: boolean) => void;
   dispose?: () => void;
 }
 
@@ -104,14 +143,34 @@ export interface TomatoPickupSpec {
   tomatoGroup: THREE.Group;
 }
 
+export interface GiantPurplePickupSpec {
+  x: number;
+  z: number;
+  collected: boolean;
+  group: THREE.Group;
+  tomatoGroup: THREE.Group;
+}
+
+export interface ShieldPickupSpec {
+  x: number;
+  z: number;
+  respawnTimer: number;
+  group: THREE.Group;
+  shieldGroup: THREE.Group;
+}
+
 export interface KartTrackSystem {
   curve: THREE.CatmullRomCurve3;
   trackWidth: number;
   turboPads: TurboPadSpec[];
   tomatoPickups: TomatoPickupSpec[];
+  giantPurplePickup: GiantPurplePickupSpec;
+  shieldPickups: ShieldPickupSpec[];
   theme: KartTrackTheme;
   setTheme: (nextTheme: KartTrackTheme) => void;
   tryCollectTomato: (x: number, z: number) => boolean;
+  tryCollectGiantPurple: (x: number, z: number) => boolean;
+  tryCollectShield: (x: number, z: number) => boolean;
   resetTomatoPickups: () => void;
   getStartTransform: (slotIndex: 0 | 1) => { x: number; z: number; yaw: number };
   sampleProgressAt: (x: number, z: number) => {
@@ -543,6 +602,39 @@ export function buildMouthKartRig(
     exhaustFlames.push(flame);
   });
 
+  // Glowing 2-second Energy Shield Bubble Dome
+  const shieldDomeMat = tm(
+    new THREE.MeshBasicMaterial({
+      color: 0x38e8ff,
+      transparent: true,
+      opacity: 0.36,
+      wireframe: true,
+      depthWrite: false,
+    })
+  );
+  const shieldShellMat = tm(
+    new THREE.MeshBasicMaterial({
+      color: 0x62f2ff,
+      transparent: true,
+      opacity: 0.16,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  const shieldDomeGroup = new THREE.Group();
+  shieldDomeGroup.position.set(0, 0.9, 0.05);
+  shieldDomeGroup.visible = false;
+  const shieldWire = new THREE.Mesh(
+    tg(new THREE.SphereGeometry(2.05, 16, 12)),
+    shieldDomeMat
+  );
+  const shieldShell = new THREE.Mesh(
+    tg(new THREE.SphereGeometry(1.98, 16, 12)),
+    shieldShellMat
+  );
+  shieldDomeGroup.add(shieldWire, shieldShell);
+  bodyGroup.add(shieldDomeGroup);
+
   return {
     root,
     bodyGroup,
@@ -557,6 +649,12 @@ export function buildMouthKartRig(
       for (let i = 0; i < headSpotLights.length; i++) {
         headSpotLights[i].visible = on;
         headSpotLights[i].intensity = on ? 6.5 : 0;
+      }
+    },
+    setShield: (on: boolean) => {
+      shieldDomeGroup.visible = on;
+      if (on) {
+        shieldDomeGroup.rotation.y += 0.06;
       }
     },
     dispose: () => {
@@ -788,6 +886,103 @@ export function buildKartTrack({
       respawnTimer: 0,
       group: holder,
       tomatoGroup: tMeshGroup,
+    });
+  }
+
+  // 1 Giant Purple Tomato Pickup (normal size before pickup, appears ONCE per race at t = 0.32)
+  const purpleTomatoMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x9b30ff,
+      emissive: 0x5c10a8,
+      emissiveIntensity: 0.72,
+      roughness: 0.22,
+    })
+  );
+  const purpleRingMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xd980ff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+    })
+  );
+  const gpPt = curve.getPointAt(0.32);
+  const gpHolder = new THREE.Group();
+  gpHolder.position.set(gpPt.x, 0.08, gpPt.z);
+  const gpRing = new THREE.Mesh(tomatoRingGeo, purpleRingMat);
+  gpRing.rotation.x = -Math.PI / 2;
+  gpHolder.add(gpRing);
+  const gpMeshGroup = new THREE.Group();
+  gpMeshGroup.position.y = 0.65;
+  const gpBody = new THREE.Mesh(tomatoSphereGeo, purpleTomatoMat);
+  gpBody.scale.set(1.08, 0.9, 1.08);
+  const gpStem = new THREE.Mesh(tomatoStemGeo, tomatoStemMat);
+  gpStem.rotation.x = Math.PI;
+  gpStem.position.y = 0.42;
+  gpMeshGroup.add(gpBody, gpStem);
+  gpHolder.add(gpMeshGroup);
+  trackGroup.add(gpHolder);
+  const giantPurplePickup: GiantPurplePickupSpec = {
+    x: gpPt.x,
+    z: gpPt.z,
+    collected: false,
+    group: gpHolder,
+    tomatoGroup: gpMeshGroup,
+  };
+
+  // 6 Respawning Track Shields (grant 2s immunity when activated)
+  const shieldPickups: ShieldPickupSpec[] = [];
+  const shieldCoreGeo = trackGeo(new THREE.OctahedronGeometry(0.48, 0));
+  const shieldRimGeo = trackGeo(new THREE.TorusGeometry(0.56, 0.07, 6, 18));
+  const shieldPickupMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x38e8ff,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.78,
+      roughness: 0.18,
+      metalness: 0.35,
+    })
+  );
+  const shieldGoldMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffe066,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.45,
+      roughness: 0.28,
+    })
+  );
+  const SHIELD_COUNT = 6;
+  for (let i = 0; i < SHIELD_COUNT; i++) {
+    const tVal = (i + 0.18) / SHIELD_COUNT;
+    const sp = curve.getPointAt(tVal % 1);
+    const stg = curve.getTangentAt(tVal % 1).normalize();
+    const snx = -stg.z;
+    const snz = stg.x;
+    const laneOffset = i % 2 === 0 ? -2.4 : 2.4;
+    const sx = sp.x + snx * laneOffset;
+    const sz = sp.z + snz * laneOffset;
+
+    const sHolder = new THREE.Group();
+    sHolder.position.set(sx, 0.08, sz);
+    const sRing = new THREE.Mesh(tomatoRingGeo, purpleRingMat);
+    sRing.rotation.x = -Math.PI / 2;
+    sHolder.add(sRing);
+
+    const sMeshGroup = new THREE.Group();
+    sMeshGroup.position.y = 0.75;
+    const core = new THREE.Mesh(shieldCoreGeo, shieldPickupMat);
+    core.scale.set(1.0, 1.25, 0.55);
+    const rim = new THREE.Mesh(shieldRimGeo, shieldGoldMat);
+    sMeshGroup.add(core, rim);
+    sHolder.add(sMeshGroup);
+    trackGroup.add(sHolder);
+
+    shieldPickups.push({
+      x: sx,
+      z: sz,
+      respawnTimer: 0,
+      group: sHolder,
+      shieldGroup: sMeshGroup,
     });
   }
 
@@ -1305,6 +1500,8 @@ export function buildKartTrack({
     trackWidth,
     turboPads,
     tomatoPickups,
+    giantPurplePickup,
+    shieldPickups,
     get theme() {
       return currentTheme;
     },
@@ -1326,10 +1523,41 @@ export function buildKartTrack({
       }
       return false;
     },
+    tryCollectGiantPurple: (x: number, z: number) => {
+      if (giantPurplePickup.collected) return false;
+      const dx = x - giantPurplePickup.x;
+      const dz = z - giantPurplePickup.z;
+      if (dx * dx + dz * dz <= 2.45 * 2.45) {
+        giantPurplePickup.collected = true;
+        giantPurplePickup.group.visible = false;
+        return true;
+      }
+      return false;
+    },
+    tryCollectShield: (x: number, z: number) => {
+      for (let i = 0; i < shieldPickups.length; i++) {
+        const sp = shieldPickups[i];
+        if (sp.respawnTimer > 0) continue;
+        const dx = x - sp.x;
+        const dz = z - sp.z;
+        if (dx * dx + dz * dz <= 2.35 * 2.35) {
+          sp.respawnTimer = 8.0;
+          sp.group.visible = false;
+          return true;
+        }
+      }
+      return false;
+    },
     resetTomatoPickups: () => {
       for (let i = 0; i < tomatoPickups.length; i++) {
         tomatoPickups[i].respawnTimer = 0;
         tomatoPickups[i].group.visible = true;
+      }
+      giantPurplePickup.collected = false;
+      giantPurplePickup.group.visible = true;
+      for (let i = 0; i < shieldPickups.length; i++) {
+        shieldPickups[i].respawnTimer = 0;
+        shieldPickups[i].group.visible = true;
       }
     },
     getStartTransform: (slotIndex: 0 | 1) => {
@@ -1376,6 +1604,22 @@ export function buildKartTrack({
         } else {
           tp.tomatoGroup.rotation.y = elapsed * 2.4 + i;
           tp.tomatoGroup.position.y = 0.62 + Math.sin(elapsed * 3.4 + i) * 0.14;
+        }
+      }
+      if (!giantPurplePickup.collected) {
+        giantPurplePickup.tomatoGroup.rotation.y = elapsed * 3.2;
+        giantPurplePickup.tomatoGroup.position.y = 0.68 + Math.sin(elapsed * 4.2) * 0.18;
+      }
+      for (let i = 0; i < shieldPickups.length; i++) {
+        const sp = shieldPickups[i];
+        if (sp.respawnTimer > 0) {
+          sp.respawnTimer = Math.max(0, sp.respawnTimer - dt);
+          if (sp.respawnTimer <= 0) {
+            sp.group.visible = true;
+          }
+        } else {
+          sp.shieldGroup.rotation.y = elapsed * 2.8 + i;
+          sp.shieldGroup.position.y = 0.75 + Math.sin(elapsed * 3.6 + i) * 0.16;
         }
       }
       for (let i = 0; i < animatedScoldRigs.length; i++) {

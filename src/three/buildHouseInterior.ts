@@ -598,10 +598,15 @@ export function buildHouseInteriorAndPatio(
     rotY: number,
     doorWidth?: number,
     doorHeight?: number
-  ) => void
+  ) => void,
+  sizeScale = 1
 ) {
   const { addDarkEdges, registerInteractive, chromeMat, ceramicMat, glassMat, waterMat, darkTrimMat } = deps;
   const { mats, geos } = assets;
+  const toWorldPosS = (lx: number, lz: number) =>
+    toWorldPos(cx, cz, rotY, lx * sizeScale, lz * sizeScale);
+  const toWorldBoxS = (minLx: number, maxLx: number, minLz: number, maxLz: number) =>
+    toWorldBox(cx, cz, rotY, minLx * sizeScale, maxLx * sizeScale, minLz * sizeScale, maxLz * sizeScale);
 
   // -------------------------------------------------------------------------
   // A. BACK WALL (Split around 4.2m wide Back Patio Door at lx = 0, lz = -houseD)
@@ -625,15 +630,15 @@ export function buildHouseInteriorAndPatio(
   addWallColliderAndFade(-houseW / 2, -2.1, -houseD, -houseD + 0.65, 0, wallH, [backLeftWall]);
   addWallColliderAndFade(2.1, houseW / 2, -houseD, -houseD + 0.65, 0, wallH, [backRightWall]);
 
-  const backDoorWorld = toWorldPos(cx, cz, rotY, 0, -houseD + 0.25);
+  const backDoorWorld = toWorldPosS(0, -houseD + 0.25);
   buildDoorWithPivot(
     `house-${houseIdx}-backdoor`,
     `Puerta Patio Casa ${houseIdx}`,
     backDoorWorld.x,
     backDoorWorld.z,
     rotY,
-    4.0,
-    5.4
+    4.0 * sizeScale,
+    5.4 * sizeScale
   );
 
   // -------------------------------------------------------------------------
@@ -749,9 +754,9 @@ export function buildHouseInteriorAndPatio(
 
   barG.add(barBase, barTop, espresso, grinder, pastryCase, menuBoard, cord, shade);
   hGroup.add(barG);
-  colliders.push(toWorldBox(cx, cz, rotY, -19.4, -17.6, -9.4, -3.0));
+  colliders.push(toWorldBoxS(-19.4, -17.6, -9.4, -3.0));
 
-  const espressoWorld = toWorldPos(cx, cz, rotY, -18.2, -7.4);
+  const espressoWorld = toWorldPosS(-18.2, -7.4);
   registerInteractive(
     {
       id: `house-${houseIdx}-espresso`,
@@ -760,8 +765,8 @@ export function buildHouseInteriorAndPatio(
       label: 'Barra Café Arcoíris',
       actionLabel: 'Preparar Café Arcoíris',
       mesh: barG,
-      worldPos: new THREE.Vector3(espressoWorld.x, 1.2, espressoWorld.z),
-      radius: 2.8,
+      worldPos: new THREE.Vector3(espressoWorld.x, 1.2 * sizeScale, espressoWorld.z),
+      radius: 2.8 * sizeScale,
       propGroup: espresso,
     },
     barG
@@ -795,7 +800,7 @@ export function buildHouseInteriorAndPatio(
     bloom.position.y = 1.38;
     tG.add(vase, bloom);
     hGroup.add(tG);
-    colliders.push(toWorldBox(cx, cz, rotY, tx - 1.05, tx + 1.05, tz - 1.05, tz + 1.05));
+    colliders.push(toWorldBoxS(tx - 1.05, tx + 1.05, tz - 1.05, tz + 1.05));
 
     stoolOffsets.forEach(([ox, oz, colorIdx], idx) => {
       const sG = new THREE.Group();
@@ -809,7 +814,7 @@ export function buildHouseInteriorAndPatio(
       sG.add(base, cush);
       hGroup.add(sG);
 
-      const sWorld = toWorldPos(cx, cz, rotY, tx + ox, tz + oz);
+      const sWorld = toWorldPosS(tx + ox, tz + oz);
       const yawToTable = rotY + Math.atan2(-ox, -oz);
       registerInteractive(
         {
@@ -818,9 +823,9 @@ export function buildHouseInteriorAndPatio(
           label: 'Puff Margarita',
           actionLabel: 'Sentarse en Silla',
           mesh: sG,
-          worldPos: new THREE.Vector3(sWorld.x, 0.56, sWorld.z),
-          radius: 1.9,
-          seatPos: new THREE.Vector3(sWorld.x, 0.62, sWorld.z),
+          worldPos: new THREE.Vector3(sWorld.x, 0.56 * sizeScale, sWorld.z),
+          radius: 1.9 * sizeScale,
+          seatPos: new THREE.Vector3(sWorld.x, 0.62 * sizeScale, sWorld.z),
           seatYaw: yawToTable,
         },
         sG
@@ -874,9 +879,9 @@ export function buildHouseInteriorAndPatio(
   fridgeFlower.position.set(-0.78, 2.35, 0.25);
   fridgeG.add(fridgeBody, fridgeFlower);
   hGroup.add(fridgeG);
-  colliders.push(toWorldBox(cx, cz, rotY, 17.5, 19.3, -11.3, -9.5));
+  colliders.push(toWorldBoxS(17.5, 19.3, -11.3, -9.5));
 
-  const fridgeWorld = toWorldPos(cx, cz, rotY, 18.0, -10.4);
+  const fridgeWorld = toWorldPosS(18.0, -10.4);
   registerInteractive(
     {
       id: `house-${houseIdx}-fridge`,
@@ -885,8 +890,8 @@ export function buildHouseInteriorAndPatio(
       label: 'Refrigerador Pastel',
       actionLabel: 'Abrir Refri / Snack',
       mesh: fridgeG,
-      worldPos: new THREE.Vector3(fridgeWorld.x, 1.4, fridgeWorld.z),
-      radius: 2.5,
+      worldPos: new THREE.Vector3(fridgeWorld.x, 1.4 * sizeScale, fridgeWorld.z),
+      radius: 2.5 * sizeScale,
       propGroup: fridgeG,
     },
     fridgeG
@@ -912,9 +917,9 @@ export function buildHouseInteriorAndPatio(
     stoveG.add(ring);
   });
   hGroup.add(stoveG);
-  colliders.push(toWorldBox(cx, cz, rotY, 17.5, 19.3, -7.8, -5.8));
+  colliders.push(toWorldBoxS(17.5, 19.3, -7.8, -5.8));
 
-  const stoveWorld = toWorldPos(cx, cz, rotY, 18.0, -6.8);
+  const stoveWorld = toWorldPosS(18.0, -6.8);
   registerInteractive(
     {
       id: `house-${houseIdx}-stove`,
@@ -923,8 +928,8 @@ export function buildHouseInteriorAndPatio(
       label: 'Estufa Arcoíris',
       actionLabel: 'Cocinar Pastel Arcoíris',
       mesh: stoveG,
-      worldPos: new THREE.Vector3(stoveWorld.x, 1.25, stoveWorld.z),
-      radius: 2.6,
+      worldPos: new THREE.Vector3(stoveWorld.x, 1.25 * sizeScale, stoveWorld.z),
+      radius: 2.6 * sizeScale,
       propGroup: potMesh,
     },
     stoveG
@@ -952,9 +957,9 @@ export function buildHouseInteriorAndPatio(
   kWater.visible = false;
   kSinkG.add(kCounter, kTop, kBasin, kSpout, kWater);
   hGroup.add(kSinkG);
-  colliders.push(toWorldBox(cx, cz, rotY, 17.5, 19.3, -5.1, -1.8));
+  colliders.push(toWorldBoxS(17.5, 19.3, -5.1, -1.8));
 
-  const kSinkWorld = toWorldPos(cx, cz, rotY, 18.0, -3.4);
+  const kSinkWorld = toWorldPosS(18.0, -3.4);
   registerInteractive(
     {
       id: `house-${houseIdx}-faucet`,
@@ -962,8 +967,8 @@ export function buildHouseInteriorAndPatio(
       label: 'Tarja de Cocina',
       actionLabel: 'Abrir Grifo',
       mesh: kSinkG,
-      worldPos: new THREE.Vector3(kSinkWorld.x, 1.25, kSinkWorld.z),
-      radius: 2.5,
+      worldPos: new THREE.Vector3(kSinkWorld.x, 1.25 * sizeScale, kSinkWorld.z),
+      radius: 2.5 * sizeScale,
       isOpen: false,
       waterMesh: kWater,
     },
@@ -1041,7 +1046,7 @@ export function buildHouseInteriorAndPatio(
   topVine.position.set(-0.75, 5.05, 0.48);
   shelfG.add(potPlant, topVine);
   hGroup.add(shelfG);
-  colliders.push(toWorldBox(cx, cz, rotY, -19.4, -15.8, -24.4, -23.1));
+  colliders.push(toWorldBoxS(-19.4, -15.8, -24.4, -23.1));
 
   // Sheer Left Curtain (lx = -19.65, lz = -17.8)
   const curtain = new THREE.Mesh(geos.curtainPanel, mats.whiteGloss);
@@ -1098,9 +1103,9 @@ export function buildHouseInteriorAndPatio(
 
   bedG.add(bedFrame, headboard, mattress, throwBlanket, pilL, pilR, cushL, cushR, cushMid, daisyPillowG);
   hGroup.add(bedG);
-  colliders.push(toWorldBox(cx, cz, rotY, -12.8, -8.8, -24.1, -19.3));
+  colliders.push(toWorldBoxS(-12.8, -8.8, -24.1, -19.3));
 
-  const bedWorld = toWorldPos(cx, cz, rotY, -10.8, -21.7);
+  const bedWorld = toWorldPosS(-10.8, -21.7);
   registerInteractive(
     {
       id: `house-${houseIdx}-bed`,
@@ -1108,9 +1113,9 @@ export function buildHouseInteriorAndPatio(
       label: 'Cama Arcoíris Nube',
       actionLabel: 'Acostarse en Cama',
       mesh: bedG,
-      worldPos: new THREE.Vector3(bedWorld.x, 0.9, bedWorld.z),
-      radius: 3.3,
-      bedPos: new THREE.Vector3(bedWorld.x, 0.98, bedWorld.z),
+      worldPos: new THREE.Vector3(bedWorld.x, 0.9 * sizeScale, bedWorld.z),
+      radius: 3.3 * sizeScale,
+      bedPos: new THREE.Vector3(bedWorld.x, 0.98 * sizeScale, bedWorld.z),
       bedYaw: rotY,
     },
     bedG
@@ -1154,9 +1159,8 @@ export function buildHouseInteriorAndPatio(
   hGroup.add(neonHeart);
 
   // Register interactive Bedroom Cloud Mirror!
-  // Note: Player stands beside/in front of nightstand or side of bed at (-7.6, -18.8) or (-10.8, -18.5) facing -Z (north wall of room)
-  const mirrorStandWorld = toWorldPos(cx, cz, rotY, -10.8, -18.3);
-  const mirrorSurfaceWorld = toWorldPos(cx, cz, rotY, -10.8, -24.15);
+  const mirrorStandWorld = toWorldPosS(-10.8, -18.3);
+  const mirrorSurfaceWorld = toWorldPosS(-10.8, -24.15);
   const mirrorNormalWorld = toWorldPos(0, 0, rotY, 0, 1); // Points into room (+local Z)
   registerInteractive(
     {
@@ -1165,11 +1169,11 @@ export function buildHouseInteriorAndPatio(
       label: 'Espejo Nube Neón',
       actionLabel: 'Mirarse al Espejo',
       mesh: mirrorG,
-      worldPos: new THREE.Vector3(mirrorStandWorld.x, 1.5, mirrorStandWorld.z),
-      radius: 4.5,
+      worldPos: new THREE.Vector3(mirrorStandWorld.x, 1.5 * sizeScale, mirrorStandWorld.z),
+      radius: 4.5 * sizeScale,
       mirrorLookPos: new THREE.Vector3(mirrorStandWorld.x, 0, mirrorStandWorld.z),
       mirrorYaw: rotY + Math.PI, // Facing back wall (-local Z)
-      mirrorSurfacePos: new THREE.Vector3(mirrorSurfaceWorld.x, 4.1, mirrorSurfaceWorld.z),
+      mirrorSurfacePos: new THREE.Vector3(mirrorSurfaceWorld.x, 4.1 * sizeScale, mirrorSurfaceWorld.z),
       mirrorNormal: new THREE.Vector3(mirrorNormalWorld.x, 0, mirrorNormalWorld.z).normalize(),
     },
     mirrorG
@@ -1188,9 +1192,9 @@ export function buildHouseInteriorAndPatio(
   mCap.position.y = 1.32;
   nsG.add(nsBox, mBase, mCap);
   hGroup.add(nsG);
-  colliders.push(toWorldBox(cx, cz, rotY, -14.7, -13.5, -24.15, -23.0));
+  colliders.push(toWorldBoxS(-14.7, -13.5, -24.15, -23.0));
 
-  const lampWorld = toWorldPos(cx, cz, rotY, -14.1, -23.2);
+  const lampWorld = toWorldPosS(-14.1, -23.2);
   registerInteractive(
     {
       id: `house-${houseIdx}-lamp`,
@@ -1199,8 +1203,8 @@ export function buildHouseInteriorAndPatio(
       label: 'Lámpara Hongo',
       actionLabel: 'Encender / Apagar Lámpara',
       mesh: nsG,
-      worldPos: new THREE.Vector3(lampWorld.x, 1.1, lampWorld.z),
-      radius: 2.3,
+      worldPos: new THREE.Vector3(lampWorld.x, 1.1 * sizeScale, lampWorld.z),
+      radius: 2.3 * sizeScale,
       isOpen: true,
       toggleMats: [mushroomMat],
     },
@@ -1217,7 +1221,7 @@ export function buildHouseInteriorAndPatio(
   orbLamp.position.set(-0.55, 1.28, -0.1);
   deskG.add(deskMesh, orbLamp);
   hGroup.add(deskG);
-  colliders.push(toWorldBox(cx, cz, rotY, -7.1, -4.9, -24.15, -22.9));
+  colliders.push(toWorldBoxS(-7.1, -4.9, -24.15, -22.9));
 
   const vChairG = new THREE.Group();
   vChairG.position.set(-6.0, 0, -21.7);
@@ -1233,7 +1237,7 @@ export function buildHouseInteriorAndPatio(
   vChairG.add(vcPed, vcSeat, vcBack);
   hGroup.add(vChairG);
 
-  const vChairWorld = toWorldPos(cx, cz, rotY, -6.0, -21.7);
+  const vChairWorld = toWorldPosS(-6.0, -21.7);
   registerInteractive(
     {
       id: `house-${houseIdx}-vanity-chair`,
@@ -1241,9 +1245,9 @@ export function buildHouseInteriorAndPatio(
       label: 'Silla Peluche',
       actionLabel: 'Sentarse en Silla',
       mesh: vChairG,
-      worldPos: new THREE.Vector3(vChairWorld.x, 0.56, vChairWorld.z),
-      radius: 2.0,
-      seatPos: new THREE.Vector3(vChairWorld.x, 0.62, vChairWorld.z),
+      worldPos: new THREE.Vector3(vChairWorld.x, 0.56 * sizeScale, vChairWorld.z),
+      radius: 2.0 * sizeScale,
+      seatPos: new THREE.Vector3(vChairWorld.x, 0.62 * sizeScale, vChairWorld.z),
       seatYaw: rotY + Math.PI,
     },
     vChairG
@@ -1274,9 +1278,9 @@ export function buildHouseInteriorAndPatio(
   tubStream.visible = false;
   tubG.add(tubOuter, tubTrim, tubWater, duck, tubSpout, tubStream);
   hGroup.add(tubG);
-  colliders.push(toWorldBox(cx, cz, rotY, 15.6, 18.0, -24.2, -20.2));
+  colliders.push(toWorldBoxS(15.6, 18.0, -24.2, -20.2));
 
-  const tubWorld = toWorldPos(cx, cz, rotY, 15.8, -22.2);
+  const tubWorld = toWorldPosS(15.8, -22.2);
   registerInteractive(
     {
       id: `house-${houseIdx}-tub-faucet`,
@@ -1284,8 +1288,8 @@ export function buildHouseInteriorAndPatio(
       label: 'Tina Arcoíris',
       actionLabel: 'Abrir Grifo de Tina',
       mesh: tubG,
-      worldPos: new THREE.Vector3(tubWorld.x, 1.0, tubWorld.z),
-      radius: 2.8,
+      worldPos: new THREE.Vector3(tubWorld.x, 1.0 * sizeScale, tubWorld.z),
+      radius: 2.8 * sizeScale,
       isOpen: false,
       waterMesh: tubStream,
     },
@@ -1311,9 +1315,9 @@ export function buildHouseInteriorAndPatio(
   tLever.position.set(0.42, 1.05, -0.2);
   toiletG.add(tBase, tTank, tWater, tLever);
   hGroup.add(toiletG);
-  colliders.push(toWorldBox(cx, cz, rotY, 17.1, 18.6, -17.1, -15.7));
+  colliders.push(toWorldBoxS(17.1, 18.6, -17.1, -15.7));
 
-  const toiletWorld = toWorldPos(cx, cz, rotY, 17.8, -16.4);
+  const toiletWorld = toWorldPosS(17.8, -16.4);
   registerInteractive(
     {
       id: `house-${houseIdx}-toilet`,
@@ -1321,8 +1325,8 @@ export function buildHouseInteriorAndPatio(
       label: 'Baño Pastel',
       actionLabel: 'Descargar Baño',
       mesh: toiletG,
-      worldPos: new THREE.Vector3(toiletWorld.x, 0.7, toiletWorld.z),
-      radius: 2.2,
+      worldPos: new THREE.Vector3(toiletWorld.x, 0.7 * sizeScale, toiletWorld.z),
+      radius: 2.2 * sizeScale,
       swirlMesh: tWater,
       leverMesh: tLever,
       flushTimer: 0,
@@ -1349,9 +1353,9 @@ export function buildHouseInteriorAndPatio(
   bWater.visible = false;
   bSinkG.add(bCounter, bBasin, bSpout, bWater);
   hGroup.add(bSinkG);
-  colliders.push(toWorldBox(cx, cz, rotY, 7.1, 9.7, -24.25, -23.1));
+  colliders.push(toWorldBoxS(7.1, 9.7, -24.25, -23.1));
 
-  const bSinkWorld = toWorldPos(cx, cz, rotY, 8.4, -23.2);
+  const bSinkWorld = toWorldPosS(8.4, -23.2);
   registerInteractive(
     {
       id: `house-${houseIdx}-bath-faucet`,
@@ -1359,8 +1363,8 @@ export function buildHouseInteriorAndPatio(
       label: 'Lavabo de Baño',
       actionLabel: 'Abrir Grifo',
       mesh: bSinkG,
-      worldPos: new THREE.Vector3(bSinkWorld.x, 1.0, bSinkWorld.z),
-      radius: 2.3,
+      worldPos: new THREE.Vector3(bSinkWorld.x, 1.0 * sizeScale, bSinkWorld.z),
+      radius: 2.3 * sizeScale,
       isOpen: false,
       waterMesh: bWater,
     },
@@ -1376,8 +1380,8 @@ export function buildHouseInteriorAndPatio(
   bMirrorG.add(bmPane, bmRing);
   hGroup.add(bMirrorG);
 
-  const bMirStand = toWorldPos(cx, cz, rotY, 8.4, -21.2);
-  const bMirSurf = toWorldPos(cx, cz, rotY, 8.4, -24.18);
+  const bMirStand = toWorldPosS(8.4, -21.2);
+  const bMirSurf = toWorldPosS(8.4, -24.18);
   const bMirNorm = toWorldPos(0, 0, rotY, 0, 1);
   registerInteractive(
     {
@@ -1386,11 +1390,11 @@ export function buildHouseInteriorAndPatio(
       label: 'Espejo de Baño',
       actionLabel: 'Mirarse al Espejo',
       mesh: bMirrorG,
-      worldPos: new THREE.Vector3(bMirStand.x, 1.4, bMirStand.z),
-      radius: 2.7,
+      worldPos: new THREE.Vector3(bMirStand.x, 1.4 * sizeScale, bMirStand.z),
+      radius: 2.7 * sizeScale,
       mirrorLookPos: new THREE.Vector3(bMirStand.x, 0, bMirStand.z),
       mirrorYaw: rotY + Math.PI,
-      mirrorSurfacePos: new THREE.Vector3(bMirSurf.x, 3.3, bMirSurf.z),
+      mirrorSurfacePos: new THREE.Vector3(bMirSurf.x, 3.3 * sizeScale, bMirSurf.z),
       mirrorNormal: new THREE.Vector3(bMirNorm.x, 0, bMirNorm.z).normalize(),
     },
     bMirrorG
@@ -1436,9 +1440,9 @@ export function buildHouseInteriorAndPatio(
     });
   });
   // Fence colliders
-  colliders.push(toWorldBox(cx, cz, rotY, -11.6, 11.6, fenceBackZ - 0.35, fenceBackZ + 0.35));
-  colliders.push(toWorldBox(cx, cz, rotY, -11.75, -11.05, -houseD - 9.1, -houseD));
-  colliders.push(toWorldBox(cx, cz, rotY, 11.05, 11.75, -houseD - 9.1, -houseD));
+  colliders.push(toWorldBoxS(-11.6, 11.6, fenceBackZ - 0.35, fenceBackZ + 0.35));
+  colliders.push(toWorldBoxS(-11.75, -11.05, -houseD - 9.1, -houseD));
+  colliders.push(toWorldBoxS(11.05, 11.75, -houseD - 9.1, -houseD));
 
   // 5a. Patio Garden Swing (lx = -6.6, lz = -houseD - 5.2)
   const swingG = new THREE.Group();
@@ -1471,7 +1475,7 @@ export function buildHouseInteriorAndPatio(
   swingG.add(swingPivot);
   hGroup.add(swingG);
 
-  const swingWorld = toWorldPos(cx, cz, rotY, -6.6, -houseD - 5.2);
+  const swingWorld = toWorldPosS(-6.6, -houseD - 5.2);
   registerInteractive(
     {
       id: `house-${houseIdx}-patio-swing`,
@@ -1479,9 +1483,9 @@ export function buildHouseInteriorAndPatio(
       label: 'Columpio de Patio',
       actionLabel: 'Mecerte en Columpio',
       mesh: swingG,
-      worldPos: new THREE.Vector3(swingWorld.x, 0.9, swingWorld.z),
-      radius: 2.6,
-      seatPos: new THREE.Vector3(swingWorld.x, 0.92, swingWorld.z),
+      worldPos: new THREE.Vector3(swingWorld.x, 0.9 * sizeScale, swingWorld.z),
+      radius: 2.6 * sizeScale,
+      seatPos: new THREE.Vector3(swingWorld.x, 0.92 * sizeScale, swingWorld.z),
       seatYaw: rotY,
       swingPivot,
     },
@@ -1520,9 +1524,9 @@ export function buildHouseInteriorAndPatio(
   fJet.visible = true;
   fountG.add(fBasin, fWater, fSpire, fHeart, fJet);
   hGroup.add(fountG);
-  colliders.push(toWorldBox(cx, cz, rotY, -1.65, 1.65, -houseD - 8.45, -houseD - 5.15));
+  colliders.push(toWorldBoxS(-1.65, 1.65, -houseD - 8.45, -houseD - 5.15));
 
-  const fountWorld = toWorldPos(cx, cz, rotY, 0, -houseD - 6.8);
+  const fountWorld = toWorldPosS(0, -houseD - 6.8);
   registerInteractive(
     {
       id: `house-${houseIdx}-fountain`,
@@ -1531,8 +1535,8 @@ export function buildHouseInteriorAndPatio(
       label: 'Fuente Corazón Arcoíris',
       actionLabel: 'Apagar / Encender Fuente',
       mesh: fountG,
-      worldPos: new THREE.Vector3(fountWorld.x, 1.1, fountWorld.z),
-      radius: 2.9,
+      worldPos: new THREE.Vector3(fountWorld.x, 1.1 * sizeScale, fountWorld.z),
+      radius: 2.9 * sizeScale,
       isOpen: true,
       toggleMeshes: [fJet],
     },
@@ -1558,9 +1562,9 @@ export function buildHouseInteriorAndPatio(
   });
   gPlanterG.add(gpBox, gpBushes);
   hGroup.add(gPlanterG);
-  colliders.push(toWorldBox(cx, cz, rotY, 7.8, 10.6, -houseD - 2.65, -houseD - 1.35));
+  colliders.push(toWorldBoxS(7.8, 10.6, -houseD - 2.65, -houseD - 1.35));
 
-  const gPlanterWorld = toWorldPos(cx, cz, rotY, 9.2, -houseD - 2.0);
+  const gPlanterWorld = toWorldPosS(9.2, -houseD - 2.0);
   registerInteractive(
     {
       id: `house-${houseIdx}-patio-lights`,
@@ -1569,8 +1573,8 @@ export function buildHouseInteriorAndPatio(
       label: 'Jardinera con Luces',
       actionLabel: 'Encender / Apagar Luces Patio',
       mesh: gPlanterG,
-      worldPos: new THREE.Vector3(gPlanterWorld.x, 0.8, gPlanterWorld.z),
-      radius: 2.5,
+      worldPos: new THREE.Vector3(gPlanterWorld.x, 0.8 * sizeScale, gPlanterWorld.z),
+      radius: 2.5 * sizeScale,
       isOpen: true,
       toggleMats: [bulbMat],
     },

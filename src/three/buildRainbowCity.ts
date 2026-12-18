@@ -345,11 +345,18 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
     houseIdx: number,
     cx: number,
     cz: number,
-    rotY: number
+    rotY: number,
+    sizeScale = 1,
+    customName?: string
   ) => {
     const hGroup = new THREE.Group();
     hGroup.position.set(cx, 0, cz);
     hGroup.rotation.y = rotY;
+    hGroup.scale.setScalar(sizeScale);
+    const toWorldPosS = (lx: number, lz: number) =>
+      toWorldPos(cx, cz, rotY, lx * sizeScale, lz * sizeScale);
+    const toWorldBoxS = (minLx: number, maxLx: number, minLz: number, maxLz: number) =>
+      toWorldBox(cx, cz, rotY, minLx * sizeScale, maxLx * sizeScale, minLz * sizeScale, maxLz * sizeScale);
     const houseRoofMat = pastelRoofMats[houseIdx % pastelRoofMats.length];
     const houseColorHex = houseRoofMat.color.getHex();
 
@@ -395,13 +402,13 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
     fWinBackRim.position.set(winCx, winCy, -0.72);
     hGroup.add(fWinGlass, fWinBackRim);
 
-    const winWorld = toWorldPos(cx, cz, rotY, winCx, 0.6);
+    const winWorld = toWorldPosS(winCx, 0.6);
     registerBreakable({
       id: `house-${houseIdx}-flower-win`,
       kind: 'window',
-      label: `Ventana Flor Casa ${houseIdx}`,
-      worldPos: new THREE.Vector3(winWorld.x, 1.5, winWorld.z),
-      radius: 4.4,
+      label: customName ? `Ventana ${customName}` : `Ventana Flor Casa ${houseIdx}`,
+      worldPos: new THREE.Vector3(winWorld.x, 1.5 * sizeScale, winWorld.z),
+      radius: 4.4 * sizeScale,
       hp: 1,
       maxHp: 1,
       broken: false,
@@ -549,16 +556,16 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
     addDarkEdges(driveway);
     hGroup.add(driveway);
 
-    // 6. Grand Interactive & Breakable Front Pink Door (4.4m wide x 6.2m tall!)
-    const doorWorld = toWorldPos(cx, cz, rotY, 0, -0.35);
+    // 6. Grand Interactive & Breakable Front Pink Door (scaled cleanly)
+    const doorWorld = toWorldPosS(0, -0.35);
     buildDoorWithPivot(
       `house-${houseIdx}-door`,
-      `Puerta Casa ${houseIdx}`,
+      customName ? `Puerta ${customName}` : `Puerta Casa ${houseIdx}`,
       doorWorld.x,
       doorWorld.z,
       rotY,
-      4.4,
-      6.2
+      4.4 * sizeScale,
+      6.2 * sizeScale
     );
 
     // 7. Wall Colliders & FadeOccluders helper
@@ -571,7 +578,7 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
       maxY: number,
       meshes: THREE.Mesh[]
     ) => {
-      const box = toWorldBox(cx, cz, rotY, minLx, maxLx, minLz, maxLz);
+      const box = toWorldBoxS(minLx, maxLx, minLz, maxLz);
       colliders.push(box);
       const entries: FadeOccluder['entries'] = [];
       meshes.forEach((m) => {
@@ -591,8 +598,8 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
       });
       fadeOccluders.push({
         ...box,
-        minY,
-        maxY,
+        minY: minY * sizeScale,
+        maxY: maxY * sizeScale,
         entries,
       });
     };
@@ -612,7 +619,8 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
       roofGroup,
       colliders,
       addHouseWallColliderAndFade,
-      buildDoorWithPivot
+      buildDoorWithPivot,
+      sizeScale
     );
 
     group.add(hGroup);
@@ -640,28 +648,28 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
     ]);
     // Front planters colliders (well clear of central doorway zone!)
     colliders.push(
-      toWorldBox(cx, cz, rotY, -4.35 * S - 5.9, -4.35 * S + 5.9, 0.05, 1.8)
+      toWorldBoxS(-4.35 * S - 5.9, -4.35 * S + 5.9, 0.05, 1.8)
     );
     colliders.push(
-      toWorldBox(cx, cz, rotY, 2.15 * S - 1.4, 2.15 * S + 1.4, 0.05, 2.2)
+      toWorldBoxS(2.15 * S - 1.4, 2.15 * S + 1.4, 0.05, 2.2)
     );
 
     buildings.push({
       spec: {
         id: `casa-arcoiris-${houseIdx}`,
-        name: `Casa Arcoíris ${houseIdx}`,
+        name: customName || `Casa Arcoíris ${houseIdx}`,
         kind: 'house',
         cx,
         cz,
-        width: houseW,
-        depth: houseD,
-        height: wallH,
+        width: houseW * sizeScale,
+        depth: houseD * sizeScale,
+        height: wallH * sizeScale,
         wallColor: 0xfbf9ff,
         roofColor: houseColorHex,
         doorSide: 'south',
       },
       roofGroup,
-      interiorBounds: toWorldBox(cx, cz, rotY, -houseW / 2 + 0.65, houseW / 2 - 0.65, -houseD + 0.65, -0.8),
+      interiorBounds: toWorldBoxS(-houseW / 2 + 0.65, houseW / 2 - 0.65, -houseD + 0.65, -0.8),
     });
   };
 
@@ -731,4 +739,6 @@ export function buildRainbowCloudCity(deps: RainbowCityBuildDeps) {
   [-60, 0, 60].forEach((hz) => buildRainbowCloudHouse(houseNumber++, -151, hz, Math.PI / 2));
   // East Row across East Avenue
   [-60, 0, 60].forEach((hz) => buildRainbowCloudHouse(houseNumber++, 151, hz, -Math.PI / 2));
+  // 15. Grand Rainbow Mansion (1.5x bigger house at South-East corner facing North toward Diamante Ave)
+  buildRainbowCloudHouse(houseNumber++, 174, 148, Math.PI, 1.5, 'Mansión Arcoíris (Casa Grande)');
 }

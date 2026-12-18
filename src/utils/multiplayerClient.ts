@@ -1,5 +1,9 @@
 import type { CharacterId } from '../three/buildBlackDogModel';
-import type { KartTrackTheme } from '../three/buildKartTrack';
+import {
+  generateRandomTrackSequence,
+  type KartTrackChoice,
+  type KartTrackTheme,
+} from '../three/buildKartTrack';
 import { LOBBY_TOPIC_PREFIX, MqttWsClient } from './mqttWsClient';
 
 export type MultiplayerMode = 'solo' | 'local' | 'online';
@@ -19,7 +23,7 @@ export type MultiplayerGameId =
 export interface GameSessionConfig {
   mode: MultiplayerMode;
   gameMode?: MultiplayerGameId;
-  kartTrackTheme?: KartTrackTheme;
+  kartTrackTheme?: KartTrackChoice;
   p1Name: string;
   p1Character: CharacterId;
   p2Name: string;
@@ -246,7 +250,7 @@ export interface OnlineClientCallbacks {
   onRaceInvite?: (payload: {
     fromId: string;
     fromName: string;
-    trackTheme?: KartTrackTheme;
+    trackTheme?: KartTrackChoice;
   }) => void;
   onRaceStart?: (payload: {
     challengerId: string;
@@ -256,6 +260,7 @@ export interface OnlineClientCallbacks {
     countdownSec: number;
     targetLaps: number;
     trackTheme?: KartTrackTheme;
+    trackSequence?: KartTrackTheme[];
   }) => void;
   onRaceDeclined?: (payload: { fromId: string; fromName: string }) => void;
   onRaceGo?: () => void;
@@ -269,6 +274,9 @@ export interface OnlineClientCallbacks {
     spinTimer: number;
     lap: number;
     applesLeft: number;
+    shieldTimer?: number;
+    shieldsLeft?: number;
+    hasGiantPurple?: boolean;
   }) => void;
   onRaceApple?: (payload: {
     fromId: string;
@@ -279,6 +287,7 @@ export interface OnlineClientCallbacks {
     vx: number;
     vy: number;
     vz: number;
+    isGiantPurple?: boolean;
   }) => void;
   onRaceAppleHit?: (payload: {
     attackerId: string;
@@ -646,6 +655,7 @@ export class OnlineRoomClient {
     phase: 'countdown' | 'racing';
     targetLaps: number;
     trackTheme: KartTrackTheme;
+    trackSequence?: KartTrackTheme[];
     participants: string[];
     names: Record<string, string>;
     laps: Record<string, number>;
@@ -2222,20 +2232,27 @@ export class OnlineRoomClient {
       if (kind === 'race:response') {
         const challengerId = String(msg.targetId || '');
         const accepted = Boolean(msg.accepted);
-        const trackTheme = (
-          ['crimson', 'snow', 'dark_forest', 'rocks', 'underwater', 'skate'].includes(
-            String(msg.trackTheme || '')
+        const rawChoice = String(msg.trackTheme || '');
+        const trackChoice = (
+          ['random', 'crimson', 'snow', 'dark_forest', 'rocks', 'underwater', 'skate'].includes(
+            rawChoice
           )
-            ? String(msg.trackTheme)
+            ? rawChoice
             : 'crimson'
-        ) as KartTrackTheme;
+        ) as KartTrackChoice;
+        const trackSequence =
+          trackChoice === 'random' ? generateRandomTrackSequence(3) : undefined;
+        const initialTheme: KartTrackTheme = trackSequence
+          ? trackSequence[0]
+          : (trackChoice as KartTrackTheme);
         if (accepted && challengerId) {
           this.stopRaceTimers();
           this.raceMatch = {
             active: true,
             phase: 'countdown',
             targetLaps: 3,
-            trackTheme,
+            trackTheme: initialTheme,
+            trackSequence,
             participants: [challengerId, senderUid],
             names: {
               [challengerId]: this.getPlayerName(challengerId),
@@ -2254,7 +2271,8 @@ export class OnlineRoomClient {
             opponentName: senderName,
             countdownSec: 3,
             targetLaps: 3,
-            trackTheme,
+            trackTheme: initialTheme,
+            trackSequence,
           });
           this.raceMatch.timer = setTimeout(() => {
             if (!this.raceMatch || !this.raceMatch.active || this.closedByUser) return;
@@ -2832,10 +2850,16 @@ export class OnlineRoomClient {
         byName: String(msg.byName || senderName),
       });
     } else if (kind === 'race:invite' && fromOther) {
-      const trackTheme = ['crimson', 'snow', 'dark_forest', 'rocks', 'underwater', 'skate'].includes(
-        String(msg.trackTheme || '')
-      )
-        ? (String(msg.trackTheme) as KartTrackTheme)
+      const trackTheme = [
+        'random',
+        'crimson',
+        'snow',
+        'dark_forest',
+        'rocks',
+        'underwater',
+        'skate',
+      ].includes(String(msg.trackTheme || ''))
+        ? (String(msg.trackTheme) as KartTrackChoice)
         : undefined;
       this.callbacks.onRaceInvite?.({
         fromId: senderUid,
@@ -2843,10 +2867,14 @@ export class OnlineRoomClient {
         trackTheme,
       });
     } else if (kind === 'race:start') {
-      const trackTheme = ['crimson', 'snow', 'dark_forest', 'rocks', 'underwater', 'skate'].includes(
-        String(msg.trackTheme || '')
-      )
+      const validThemes = ['crimson', 'snow', 'dark_forest', 'rocks', 'underwater', 'skate'];
+      const trackTheme = validThemes.includes(String(msg.trackTheme || ''))
         ? (String(msg.trackTheme) as KartTrackTheme)
+        : undefined;
+      const trackSequence = Array.isArray(msg.trackSequence)
+        ? (msg.trackSequence
+            .map((t) => String(t))
+            .filter((t) => validThemes.includes(t)) as KartTrackTheme[])
         : undefined;
       this.callbacks.onRaceStart?.({
         challengerId: String(msg.challengerId || ''),
@@ -2856,6 +2884,7 @@ export class OnlineRoomClient {
         countdownSec: Number(msg.countdownSec || 3),
         targetLaps: Number(msg.targetLaps || 3),
         trackTheme,
+        trackSequence: trackSequence && trackSequence.length > 0 ? trackSequence : undefined,
       });
     } else if (kind === 'race:declined' && fromOther) {
       this.callbacks.onRaceDeclined?.({
@@ -2875,6 +2904,9 @@ export class OnlineRoomClient {
         spinTimer: Number(msg.spinTimer || 0),
         lap: Number(msg.lap || 1),
         applesLeft: Number(msg.applesLeft ?? 0),
+        shieldTimer: Number(msg.shieldTimer ?? 0),
+        shieldsLeft: Number(msg.shieldsLeft ?? 0),
+        hasGiantPurple: Boolean(msg.hasGiantPurple),
       });
     } else if (kind === 'race:apple' && fromOther) {
       this.callbacks.onRaceApple?.({
@@ -2886,6 +2918,7 @@ export class OnlineRoomClient {
         vx: Number(msg.vx || 0),
         vy: Number(msg.vy || 4),
         vz: Number(msg.vz || 0),
+        isGiantPurple: Boolean(msg.isGiantPurple),
       });
     } else if (kind === 'race:apple_hit') {
       this.callbacks.onRaceAppleHit?.({
@@ -3514,14 +3547,14 @@ export class OnlineRoomClient {
     this.emitEvent('rope:stop', {});
   }
 
-  public sendRaceInvite(targetId: string, trackTheme?: KartTrackTheme) {
+  public sendRaceInvite(targetId: string, trackTheme?: KartTrackChoice) {
     this.emitEvent('race:invite', { trackTheme: trackTheme || 'crimson' }, targetId);
   }
 
   public sendRaceResponse(
     targetId: string,
     accepted: boolean,
-    trackTheme?: KartTrackTheme
+    trackTheme?: KartTrackChoice
   ) {
     this.emitEvent('race:response', {
       targetId,
@@ -3539,6 +3572,9 @@ export class OnlineRoomClient {
     spinTimer: number;
     lap: number;
     applesLeft: number;
+    shieldTimer?: number;
+    shieldsLeft?: number;
+    hasGiantPurple?: boolean;
   }) {
     const clean = {
       x: clampNum(payload.x, -950, 950),
@@ -3549,6 +3585,9 @@ export class OnlineRoomClient {
       spinTimer: clampNum(payload.spinTimer, 0, 20),
       lap: Math.max(1, Math.min(10, Math.round(payload.lap || 1))),
       applesLeft: Math.max(0, Math.min(3, Math.round(payload.applesLeft ?? 0))),
+      shieldTimer: clampNum(payload.shieldTimer ?? 0, 0, 5),
+      shieldsLeft: Math.max(0, Math.min(2, Math.round(payload.shieldsLeft ?? 0))),
+      hasGiantPurple: Boolean(payload.hasGiantPurple),
     };
     const p2pOk = this.broadcastP2P('race:kart', clean, false);
     if (!p2pOk) {
@@ -3566,7 +3605,8 @@ export class OnlineRoomClient {
     z: number,
     vx: number,
     vy: number,
-    vz: number
+    vz: number,
+    isGiantPurple = false
   ) {
     const clean = {
       x: clampNum(x, -950, 950),
@@ -3575,6 +3615,7 @@ export class OnlineRoomClient {
       vx: clampNum(vx, -120, 120),
       vy: clampNum(vy, -120, 120),
       vz: clampNum(vz, -120, 120),
+      isGiantPurple: Boolean(isGiantPurple),
     };
     if (!this.broadcastP2P('race:apple', clean, true)) {
       this.emitEvent('race:apple', clean);

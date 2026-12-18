@@ -243,13 +243,13 @@ export const CAMPUS_STREETS = [
 export const SOCCER_FIELD = {
   id: 'cancha-arcoiris',
   name: 'Cancha de Fútbol Arcoíris',
-  cx: 218,
+  cx: 244,
   cz: 0,
-  width: 32,
-  depth: 24,
+  width: 64,
+  depth: 48,
   cols: 8,
   rows: 6,
-  tileSize: 4,
+  tileSize: 8,
 };
 
 export interface LavaColorSpec {
