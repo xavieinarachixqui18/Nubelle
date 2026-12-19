@@ -6,8 +6,14 @@ import {
 } from '../utils/mqttWsClient';
 import {
   CharacterId,
+  getCharacterDefaultName,
   PERRITO_FACE_IMAGE_URL,
 } from '../three/buildBlackDogModel';
+import {
+  normalizeTurnoColorMode,
+  TURNO_COLOR_PALETTES,
+  TurnoColorModeId,
+} from '../three/buildTurnoManModel';
 import {
   KART_TRACK_CHOICES,
   KartTrackChoice,
@@ -32,19 +38,23 @@ interface MultiplayerModalProps {
 interface CharacterCardProps {
   label: string;
   selected: CharacterId;
+  turnoColor: TurnoColorModeId;
   onSelect: (id: CharacterId) => void;
+  onSelectTurnoColor: (mode: TurnoColorModeId) => void;
   onSound: () => void;
 }
 
 const CharacterSelector: React.FC<CharacterCardProps> = ({
   label,
   selected,
+  turnoColor,
   onSelect,
+  onSelectTurnoColor,
   onSound,
 }) => (
   <div className="space-y-1.5">
     <span className="block font-pixel text-[11px] text-[#9b446e]">{label}</span>
-    <div className="grid grid-cols-2 gap-2">
+    <div className="grid grid-cols-3 gap-1.5">
       {/* Option 1: Nubelle */}
       <button
         type="button"
@@ -52,23 +62,23 @@ const CharacterSelector: React.FC<CharacterCardProps> = ({
           onSound();
           onSelect('nubelle');
         }}
-        className={`p-2 border-2 flex items-center gap-2 text-left transition-all active:scale-[0.98] ${
+        className={`p-1.5 border-2 flex flex-col items-center gap-1 text-center transition-all active:scale-[0.98] ${
           selected === 'nubelle'
             ? 'bg-[#ffe4f2] border-[#d94884] shadow-[2px_2px_0_#d94884]'
             : 'bg-white border-[#e6b3ca] hover:bg-[#fff5fa]'
         }`}
       >
-        <div className="w-10 h-10 shrink-0 rounded bg-gradient-to-br from-[#ffd6ea] via-[#fff2b8] to-[#b8e2ff] border-2 border-[#24192e] flex flex-col items-center justify-center">
+        <div className="w-9 h-9 shrink-0 rounded bg-gradient-to-br from-[#ffd6ea] via-[#fff2b8] to-[#b8e2ff] border-2 border-[#24192e] flex flex-col items-center justify-center">
           <div className="w-5 h-3.5 rounded-sm bg-[#fff4f8] border border-[#24192e] flex items-center justify-around px-0.5">
             <span className="w-1 h-1 rounded-full bg-[#24192e]" />
             <span className="w-1 h-1 rounded-full bg-[#24192e]" />
           </div>
           <span className="text-[9px] leading-none mt-0.5">★</span>
         </div>
-        <div className="min-w-0">
-          <p className="font-pixel text-xs text-[#9e3366] truncate">Nubelle</p>
-          <p className="font-body text-[10px] text-[#7c5875] leading-tight">
-            Clásica arcoíris
+        <div className="min-w-0 w-full">
+          <p className="font-pixel text-[11px] text-[#9e3366] truncate">Nubelle</p>
+          <p className="font-body text-[9px] text-[#7c5875] leading-tight truncate">
+            Arcoíris
           </p>
         </div>
       </button>
@@ -80,29 +90,84 @@ const CharacterSelector: React.FC<CharacterCardProps> = ({
           onSound();
           onSelect('perrito');
         }}
-        className={`p-2 border-2 flex items-center gap-2 text-left transition-all active:scale-[0.98] ${
+        className={`p-1.5 border-2 flex flex-col items-center gap-1 text-center transition-all active:scale-[0.98] ${
           selected === 'perrito'
             ? 'bg-[#efe8ff] border-[#1f2029] shadow-[2px_2px_0_#1f2029]'
             : 'bg-white border-[#e6b3ca] hover:bg-[#f8f5ff]'
         }`}
       >
-        {/* Black Roblox-style silhouette preview with the Chihuahua photo face */}
-        <div className="w-10 h-10 shrink-0 rounded bg-[#14151c] border-2 border-[#3f4456] flex flex-col items-center justify-center overflow-hidden p-0.5">
+        <div className="w-9 h-9 shrink-0 rounded bg-[#14151c] border-2 border-[#3f4456] flex flex-col items-center justify-center overflow-hidden p-0.5">
           <img
             src={PERRITO_FACE_IMAGE_URL}
             alt="Perrito Negro"
-            className="w-7 h-6 object-cover object-[50%_22%] rounded-sm border border-[#4b5166]"
+            className="w-6 h-5 object-cover object-[50%_22%] rounded-sm border border-[#4b5166]"
           />
-          <div className="w-6 h-2 bg-[#0c0d12] border-t border-[#3a3e4d] mt-0.5" />
+          <div className="w-5 h-1.5 bg-[#0c0d12] border-t border-[#3a3e4d] mt-0.5" />
         </div>
-        <div className="min-w-0">
-          <p className="font-pixel text-xs text-[#1f2029] truncate">Perrito</p>
-          <p className="font-body text-[10px] text-[#55576b] leading-tight">
+        <div className="min-w-0 w-full">
+          <p className="font-pixel text-[11px] text-[#1f2029] truncate">Perrito</p>
+          <p className="font-body text-[9px] text-[#55576b] leading-tight truncate">
             Roblox negro
           </p>
         </div>
       </button>
+
+      {/* Option 3: Turno Man (Black <-> Red continuous color shift) */}
+      <button
+        type="button"
+        onClick={() => {
+          onSound();
+          onSelect('turnoman');
+        }}
+        className={`p-1.5 border-2 flex flex-col items-center gap-1 text-center transition-all active:scale-[0.98] ${
+          selected === 'turnoman'
+            ? 'bg-[#ffe8ec] border-[#cc1225] shadow-[2px_2px_0_#140d12]'
+            : 'bg-white border-[#e6b3ca] hover:bg-[#fff2f4]'
+        }`}
+      >
+        <div className="w-9 h-9 shrink-0 rounded border-2 animate-turno-shift flex flex-col items-center justify-center relative overflow-hidden">
+          <div className="w-6 h-2 rounded-sm bg-[#ff2a3c] border border-white/60 flex items-center justify-around px-0.5">
+            <span className="w-1.5 h-0.5 bg-white" />
+            <span className="w-1.5 h-0.5 bg-white" />
+          </div>
+          <span className="font-pixel text-[8px] leading-none mt-1 text-white">V</span>
+        </div>
+        <div className="min-w-0 w-full">
+          <p className="font-pixel text-[11px] text-[#8f0d1b] truncate">Turno Man</p>
+          <p className="font-body text-[9px] text-[#5e2329] leading-tight truncate">
+            Negro/Rojo
+          </p>
+        </div>
+      </button>
     </div>
+
+    {selected === 'turnoman' && (
+      <div className="p-1.5 bg-[#1a0d12] border-2 border-[#cc1225] space-y-1">
+        <span className="block font-pixel text-[9px] text-[#ffccd3]">
+          🎨 Color cambiante de Turno Man:
+        </span>
+        <div className="flex flex-wrap gap-1">
+          {TURNO_COLOR_PALETTES.map((pal) => (
+            <button
+              key={pal.id}
+              type="button"
+              onClick={() => {
+                onSound();
+                onSelectTurnoColor(pal.id);
+              }}
+              className={`px-1.5 py-0.5 border font-pixel text-[9px] flex items-center gap-1 transition-transform active:scale-95 ${
+                turnoColor === pal.id
+                  ? 'bg-white text-[#1a0d12] border-white'
+                  : 'bg-[#2a141c] text-[#ffe5e9] border-[#66202b] hover:border-[#ff4458]'
+              }`}
+            >
+              <span>{pal.emoji}</span>
+              <span>{pal.label.replace('Negro / ', '')}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    )}
   </div>
 );
 
@@ -126,9 +191,15 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   const [p1Character, setP1Character] = useState<CharacterId>(
     initialConfig.p1Character || 'nubelle'
   );
+  const [p1TurnoColor, setP1TurnoColor] = useState<TurnoColorModeId>(
+    normalizeTurnoColorMode(initialConfig.p1TurnoColor)
+  );
   const [p2Name, setP2Name] = useState(initialConfig.p2Name || 'Perrito');
   const [p2Character, setP2Character] = useState<CharacterId>(
     initialConfig.p2Character || 'perrito'
+  );
+  const [p2TurnoColor, setP2TurnoColor] = useState<TurnoColorModeId>(
+    normalizeTurnoColorMode(initialConfig.p2TurnoColor)
   );
   const [roomCode, setRoomCode] = useState(initialConfig.roomCode || '');
   const [lobbyConnected, setLobbyConnected] = useState(false);
@@ -142,8 +213,10 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
     setTrackTheme(initialConfig.kartTrackTheme || 'crimson');
     setP1Name(initialConfig.p1Name || 'Nubelle');
     setP1Character(initialConfig.p1Character || 'nubelle');
+    setP1TurnoColor(normalizeTurnoColorMode(initialConfig.p1TurnoColor));
     setP2Name(initialConfig.p2Name || 'Perrito');
     setP2Character(initialConfig.p2Character || 'perrito');
+    setP2TurnoColor(normalizeTurnoColorMode(initialConfig.p2TurnoColor));
     setRoomCode(
       initialConfig.roomCode && initialConfig.roomCode !== 'SOL1'
         ? initialConfig.roomCode
@@ -180,10 +253,12 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
       mode,
       gameMode: mode === 'solo' ? 'free' : gameMode,
       kartTrackTheme: trackTheme,
-      p1Name: p1Name.trim() || (p1Character === 'perrito' ? 'Perrito' : 'Nubelle'),
+      p1Name: p1Name.trim() || getCharacterDefaultName(p1Character),
       p1Character,
-      p2Name: p2Name.trim() || (p2Character === 'perrito' ? 'Perrito' : 'Nubelle'),
+      p1TurnoColor,
+      p2Name: p2Name.trim() || getCharacterDefaultName(p2Character),
       p2Character,
+      p2TurnoColor,
       roomCode: createNewRoom ? chosenCode : chosenCode || 'SOL1',
       createNewRoom,
     });
@@ -276,7 +351,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
               }`}
             >
               <Globe className="w-3.5 h-3.5" />
-              <span>En Línea</span>
+              <span>En Línea 4J</span>
             </button>
           </div>
 
@@ -302,7 +377,9 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
             <CharacterSelector
               label={mode === 'local' ? 'Personaje Jugador 1:' : 'Elige tu Personaje:'}
               selected={p1Character}
+              turnoColor={p1TurnoColor}
               onSelect={setP1Character}
+              onSelectTurnoColor={setP1TurnoColor}
               onSound={tapFeedback}
             />
           </div>
@@ -330,7 +407,9 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
               <CharacterSelector
                 label="Personaje Jugador 2:"
                 selected={p2Character}
+                turnoColor={p2TurnoColor}
                 onSelect={setP2Character}
+                onSelectTurnoColor={setP2TurnoColor}
                 onSound={tapFeedback}
               />
 

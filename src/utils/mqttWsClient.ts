@@ -1,5 +1,6 @@
 // Lightweight, zero-dependency MQTT 3.1.1 over WebSocket (WSS) client
 // Enables instant serverless real-time multiplayer & WebRTC signaling across APK, 4G, and Wi-Fi.
+import { CharacterId, normalizeCharacterId } from '../three/buildBlackDogModel';
 
 export const MQTT_BROKERS = [
   'wss://broker.hivemq.com:8884/mqtt',
@@ -319,7 +320,7 @@ export interface OpenLobbyRoom {
   code: string;
   hostId: string;
   hostName: string;
-  hostCharacter: 'nubelle' | 'perrito';
+  hostCharacter: CharacterId;
   gameMode: string;
   playerCount: number;
   ts: number;
@@ -367,7 +368,7 @@ export function subscribeMqttOpenRooms(
           code,
           hostId: String(d.hostId),
           hostName: String(d.hostName || 'Anfitrión'),
-          hostCharacter: d.hostCharacter === 'perrito' ? 'perrito' : 'nubelle',
+          hostCharacter: normalizeCharacterId(d.hostCharacter),
           gameMode: String(d.gameMode || 'free'),
           playerCount: Number(d.playerCount || 1),
           ts: Number(d.ts),

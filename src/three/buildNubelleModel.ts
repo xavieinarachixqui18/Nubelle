@@ -30,6 +30,8 @@ export interface NubelleRig {
   accessories: Record<NubelleAccessoryId, THREE.Group>;
   setAccessories: (equipped: Partial<Record<NubelleAccessoryId, boolean>>) => void;
   setRainbowHue?: (intensity: number, phase: number) => void;
+  setColorMode?: (modeId: string) => void;
+  updateColorShift?: (elapsedSec: number) => void;
   dispose: () => void;
 }
 

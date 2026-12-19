@@ -119,6 +119,23 @@
   animation: heartBob 2.6s ease-in-out infinite;
 }
 
+@keyframes turnoShift {
+  0%, 100% {
+    background-color: #0b0b10;
+    border-color: #ff162c;
+    box-shadow: 0 0 8px rgba(255, 22, 44, 0.55);
+  }
+  50% {
+    background-color: #d90d1f;
+    border-color: #16161e;
+    box-shadow: 0 0 12px rgba(255, 22, 44, 0.85);
+  }
+}
+
+.animate-turno-shift {
+  animation: turnoShift 2.2s ease-in-out infinite;
+}
+
 .animate-rainbow-pop {
   opacity: 0;
   animation: rainbowPop 2.8s ease-in-out infinite;
@@ -129,7 +146,8 @@
   .animate-twinkle-star,
   .animate-cursor-click,
   .animate-heart-bob,
-  .animate-rainbow-pop {
+  .animate-rainbow-pop,
+  .animate-turno-shift {
     animation: none;
   }
 }

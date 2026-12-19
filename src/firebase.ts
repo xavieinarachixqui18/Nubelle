@@ -1,4 +1,5 @@
 import { initializeApp } from 'firebase/app';
+import { CharacterId, normalizeCharacterId } from './three/buildBlackDogModel';
 import {
   getAuth,
   GoogleAuthProvider,
@@ -109,7 +110,7 @@ export function subscribeAuth(
 export interface OpenRoomSummary {
   code: string;
   hostName: string;
-  hostCharacter: 'nubelle' | 'perrito';
+  hostCharacter: CharacterId;
   gameMode: string;
   playerCount: number;
   status: string;
@@ -147,7 +148,7 @@ export function subscribeOpenRooms(
         list.push({
           code: String(d.code || docSnap.id),
           hostName: String(d.hostName || 'Anfitrión'),
-          hostCharacter: d.hostCharacter === 'perrito' ? 'perrito' : 'nubelle',
+          hostCharacter: normalizeCharacterId(d.hostCharacter),
           gameMode: String(d.gameMode || 'free'),
           playerCount: Number(d.playerCount || 1),
           status: String(d.status || 'waiting'),

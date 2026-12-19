@@ -1,4 +1,5 @@
-import type { CharacterId } from '../three/buildBlackDogModel';
+import { normalizeCharacterId, type CharacterId } from '../three/buildBlackDogModel';
+import { normalizeTurnoColorMode } from '../three/buildTurnoManModel';
 import {
   generateRandomTrackSequence,
   type KartTrackChoice,
@@ -26,8 +27,10 @@ export interface GameSessionConfig {
   kartTrackTheme?: KartTrackChoice;
   p1Name: string;
   p1Character: CharacterId;
+  p1TurnoColor?: string;
   p2Name: string;
   p2Character: CharacterId;
+  p2TurnoColor?: string;
   roomCode: string;
   createNewRoom?: boolean;
   serverUrl?: string;
@@ -73,6 +76,7 @@ export interface RemotePlayerState {
   id: string;
   name: string;
   character: CharacterId;
+  turnoColor?: string;
   x: number;
   y: number;
   z: number;
@@ -257,6 +261,8 @@ export interface OnlineClientCallbacks {
     challengerName: string;
     opponentId: string;
     opponentName: string;
+    participantIds?: string[];
+    participantNames?: Record<string, string>;
     countdownSec: number;
     targetLaps: number;
     trackTheme?: KartTrackTheme;
@@ -550,6 +556,7 @@ export class OnlineRoomClient {
     gameMode?: MultiplayerGameId;
     name: string;
     character: CharacterId;
+    turnoColor?: string;
     x: number;
     y: number;
     z: number;
@@ -725,10 +732,11 @@ export class OnlineRoomClient {
     this.posPrefix = `pixelheart/v2/rooms/${this.roomCode}/pos/`;
     this.lobbyTopic = `${LOBBY_TOPIC_PREFIX}${this.roomCode}`;
 
-    this.lastCharacter = joinPayload.character;
+    this.lastCharacter = normalizeCharacterId(joinPayload.character);
     this.lastSelfState = {
       name: sanitizeName(joinPayload.name),
-      character: joinPayload.character === 'perrito' ? 'perrito' : 'nubelle',
+      character: normalizeCharacterId(joinPayload.character),
+      turnoColor: normalizeTurnoColorMode(joinPayload.turnoColor),
       x: clampNum(joinPayload.x, -950, 950),
       y: clampNum(joinPayload.y, -90, 450),
       z: clampNum(joinPayload.z, -950, 950),
@@ -891,7 +899,8 @@ export class OnlineRoomClient {
       const rp: RemotePlayerState = {
         id: senderId,
         name: String(msg.name || existing?.name || 'Jugador'),
-        character: msg.character === 'perrito' ? 'perrito' : 'nubelle',
+        character: normalizeCharacterId(msg.character),
+        turnoColor: normalizeTurnoColorMode(msg.turnoColor ?? existing?.turnoColor),
         x: Number(msg.x ?? existing?.x ?? -19),
         y: Number(msg.y ?? existing?.y ?? 0),
         z: Number(msg.z ?? existing?.z ?? 4.2),
@@ -1659,19 +1668,20 @@ export class OnlineRoomClient {
       payload,
       fid: `${this.selfId}-${this.seqCounter++}`,
     });
-    let sentToAny = false;
+    let sentCount = 0;
     this.peers.forEach((entry) => {
       const ch = useReliable ? entry.reliableChannel : entry.fastChannel;
       if (ch && ch.readyState === 'open') {
         try {
           ch.send(packet);
-          sentToAny = true;
+          sentCount += 1;
         } catch {
           // Ignore send failure
         }
       }
     });
-    return sentToAny;
+    // Only skip MQTT fallback when ALL connected players (up to 4) have an open P2P channel
+    return this.knownPlayers.size > 0 && sentCount >= this.knownPlayers.size;
   }
 
   // --- Host-Authoritative Minigame Helpers ---
@@ -1809,7 +1819,8 @@ export class OnlineRoomClient {
       const rp: RemotePlayerState = {
         id: senderUid,
         name: String(st.name || 'Jugador'),
-        character: st.character === 'perrito' ? 'perrito' : 'nubelle',
+        character: normalizeCharacterId(st.character),
+        turnoColor: normalizeTurnoColorMode(st.turnoColor),
         x: Number(st.x ?? -19),
         y: Number(st.y ?? 0),
         z: Number(st.z ?? 4.2),
@@ -1878,7 +1889,8 @@ export class OnlineRoomClient {
       const rp: RemotePlayerState = {
         id: senderUid,
         name: String(st.name || 'Jugador'),
-        character: st.character === 'perrito' ? 'perrito' : 'nubelle',
+        character: normalizeCharacterId(st.character),
+        turnoColor: normalizeTurnoColorMode(st.turnoColor),
         x: Number(st.x ?? -19),
         y: Number(st.y ?? 0),
         z: Number(st.z ?? 4.2),
@@ -1946,7 +1958,8 @@ export class OnlineRoomClient {
       const rp: RemotePlayerState = {
         id: senderUid,
         name: String(msg.name || existing?.name || 'Jugador'),
-        character: msg.character === 'perrito' ? 'perrito' : 'nubelle',
+        character: normalizeCharacterId(msg.character),
+        turnoColor: normalizeTurnoColorMode(msg.turnoColor ?? existing?.turnoColor),
         x: Number(msg.x ?? existing?.x ?? -19),
         y: Number(msg.y ?? existing?.y ?? 0),
         z: Number(msg.z ?? existing?.z ?? 4.2),
@@ -2247,21 +2260,30 @@ export class OnlineRoomClient {
           : (trackChoice as KartTrackTheme);
         if (accepted && challengerId) {
           this.stopRaceTimers();
+          const participantIds = Array.from(
+            new Set<string>([
+              challengerId,
+              senderUid,
+              this.selfId,
+              ...Array.from(this.knownPlayers.keys()),
+            ])
+          ).slice(0, 4);
+          const participantNames: Record<string, string> = {};
+          const participantLaps: Record<string, number> = {};
+          participantIds.forEach((pid) => {
+            participantNames[pid] =
+              pid === senderUid ? senderName : this.getPlayerName(pid);
+            participantLaps[pid] = 1;
+          });
           this.raceMatch = {
             active: true,
             phase: 'countdown',
             targetLaps: 3,
             trackTheme: initialTheme,
             trackSequence,
-            participants: [challengerId, senderUid],
-            names: {
-              [challengerId]: this.getPlayerName(challengerId),
-              [senderUid]: senderName,
-            },
-            laps: {
-              [challengerId]: 1,
-              [senderUid]: 1,
-            },
+            participants: participantIds,
+            names: participantNames,
+            laps: participantLaps,
             timer: null,
           };
           this.emitEvent('race:start', {
@@ -2269,6 +2291,8 @@ export class OnlineRoomClient {
             challengerName: this.getPlayerName(challengerId),
             opponentId: senderUid,
             opponentName: senderName,
+            participantIds,
+            participantNames,
             countdownSec: 3,
             targetLaps: 3,
             trackTheme: initialTheme,
@@ -2571,13 +2595,14 @@ export class OnlineRoomClient {
         const challengerId = String(msg.targetId || '');
         if (msg.accepted && challengerId) {
           this.stopSoccerMatch();
-          const allIds: string[] = [
-            challengerId,
-            senderUid,
-            ...Array.from(this.knownPlayers.keys()).filter(
-              (id) => id !== challengerId && id !== senderUid
-            ),
-          ].slice(0, 4);
+          const allIds: string[] = Array.from(
+            new Set<string>([
+              challengerId,
+              senderUid,
+              this.selfId,
+              ...Array.from(this.knownPlayers.keys()),
+            ])
+          ).slice(0, 4);
           const teamAIds: string[] = [];
           const teamBIds: string[] = [];
           const names: Record<string, string> = {};
@@ -2876,11 +2901,22 @@ export class OnlineRoomClient {
             .map((t) => String(t))
             .filter((t) => validThemes.includes(t)) as KartTrackTheme[])
         : undefined;
+      const participantIds = Array.isArray(msg.participantIds)
+        ? msg.participantIds.map((id) => String(id)).filter(Boolean).slice(0, 4)
+        : undefined;
+      const participantNames: Record<string, string> = {};
+      if (msg.participantNames && typeof msg.participantNames === 'object') {
+        Object.entries(msg.participantNames as Record<string, unknown>).forEach(([k, v]) => {
+          participantNames[String(k)] = String(v || 'Jugador');
+        });
+      }
       this.callbacks.onRaceStart?.({
         challengerId: String(msg.challengerId || ''),
         challengerName: String(msg.challengerName || 'Jugador'),
         opponentId: String(msg.opponentId || ''),
         opponentName: String(msg.opponentName || 'Jugador'),
+        participantIds,
+        participantNames: Object.keys(participantNames).length > 0 ? participantNames : undefined,
         countdownSec: Number(msg.countdownSec || 3),
         targetLaps: Number(msg.targetLaps || 3),
         trackTheme,
@@ -3364,7 +3400,8 @@ export class OnlineRoomClient {
 
     const cleanPayload: Omit<RemotePlayerState, 'id'> = {
       name: sanitizeName(state.name),
-      character: (state.character === 'perrito' ? 'perrito' : 'nubelle') as CharacterId,
+      character: normalizeCharacterId(state.character),
+      turnoColor: normalizeTurnoColorMode(state.turnoColor),
       x: clampNum(state.x, -950, 950),
       y: clampNum(state.y, -90, 450),
       z: clampNum(state.z, -950, 950),

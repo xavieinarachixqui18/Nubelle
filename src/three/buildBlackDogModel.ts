@@ -6,8 +6,21 @@ import {
   NubelleAccessoryId,
   NubelleRig,
 } from './buildNubelleModel';
+import { buildTurnoManModel } from './buildTurnoManModel';
 
-export type CharacterId = 'nubelle' | 'perrito';
+export type CharacterId = 'nubelle' | 'perrito' | 'turnoman';
+
+export function normalizeCharacterId(val: unknown): CharacterId {
+  if (val === 'perrito') return 'perrito';
+  if (val === 'turnoman') return 'turnoman';
+  return 'nubelle';
+}
+
+export function getCharacterDefaultName(id: CharacterId): string {
+  if (id === 'perrito') return 'Perrito';
+  if (id === 'turnoman') return 'Turno Man';
+  return 'Nubelle';
+}
 
 export const PERRITO_FACE_IMAGE_URL = '/assets/aistudio/IMG_20250823_234523_84e1b40f.jpg';
 
@@ -473,6 +486,9 @@ export function createCharacterRig(
 ): NubelleRig {
   if (characterId === 'perrito') {
     return buildBlackDogModel(maxAnisotropy);
+  }
+  if (characterId === 'turnoman') {
+    return buildTurnoManModel(maxAnisotropy);
   }
   return buildNubelleModel(maxAnisotropy);
 }

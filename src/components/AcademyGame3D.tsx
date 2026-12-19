@@ -32,6 +32,12 @@ import {
   CharacterId,
   createCharacterRig,
 } from '../three/buildBlackDogModel';
+import {
+  getTurnoPalette,
+  normalizeTurnoColorMode,
+  TURNO_COLOR_PALETTES,
+  TurnoColorModeId,
+} from '../three/buildTurnoManModel';
 import { PowerUpQuestKind, SHOP_POSITION } from '../three/buildCollectiblesAndShop';
 import {
   buildMouthKartRig,
@@ -535,6 +541,7 @@ function animateCharacterRig(
   rig.floatingHandGroup.position.y = 0.86 + Math.sin(t * 2.8) * 0.055;
   rig.tailGroup.rotation.y = Math.sin(t * (state.isMoving ? 6 : 2.6)) * 0.16;
   rig.starAccessory.rotation.z = Math.sin(t * 2.1) * 0.06;
+  rig.updateColorShift?.(t);
 
   if (state.isLying) {
     rig.bodyGroup.rotation.x = THREE.MathUtils.damp(
@@ -1035,6 +1042,29 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     selectedRaceThemeRef.current = theme;
   };
 
+  // Turno Man live color-shift palette state (default Negro / Rojo)
+  const [p1TurnoColor, setP1TurnoColor] = useState<TurnoColorModeId>(
+    normalizeTurnoColorMode(sessionConfig.p1TurnoColor)
+  );
+  const p1TurnoColorRef = useRef<TurnoColorModeId>(
+    normalizeTurnoColorMode(sessionConfig.p1TurnoColor)
+  );
+  const [p2TurnoColor, setP2TurnoColor] = useState<TurnoColorModeId>(
+    normalizeTurnoColorMode(sessionConfig.p2TurnoColor)
+  );
+  const p2TurnoColorRef = useRef<TurnoColorModeId>(
+    normalizeTurnoColorMode(sessionConfig.p2TurnoColor)
+  );
+  useEffect(() => {
+    const c1 = normalizeTurnoColorMode(sessionConfig.p1TurnoColor);
+    const c2 = normalizeTurnoColorMode(sessionConfig.p2TurnoColor);
+    setP1TurnoColor(c1);
+    p1TurnoColorRef.current = c1;
+    setP2TurnoColor(c2);
+    p2TurnoColorRef.current = c2;
+    nubelleRigRef.current?.setColorMode?.(c1);
+  }, [sessionConfig.p1TurnoColor, sessionConfig.p2TurnoColor]);
+
   // 3 Day Cycles (Mañana / Tarde / Noche) & 4 Weathers (Soleado / Lluvia / Nieve / Tierra y Polvo)
   const [dayCycleHud, setDayCycleHud] = useState<{
     cycle: DayCycleId;
@@ -1420,6 +1450,27 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     trackTheme: KartTrackTheme;
     trackChoice: KartTrackChoice;
     trackSequence: KartTrackTheme[];
+    participantIds: string[];
+    remoteKarts: Record<
+      string,
+      {
+        x: number;
+        z: number;
+        yaw: number;
+        speed: number;
+        turboTimer: number;
+        turboCd: number;
+        spinTimer: number;
+        spinAccum: number;
+        lap: number;
+        maxCheckT: number;
+        applesLeft: number;
+        hasGiantPurple: boolean;
+        shieldsLeft: number;
+        shieldTimer: number;
+        appleCd: number;
+      }
+    >;
     p1: {
       x: number;
       z: number;
@@ -1466,6 +1517,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     trackTheme: 'crimson',
     trackChoice: 'crimson',
     trackSequence: ['crimson'],
+    participantIds: [],
+    remoteKarts: {},
     p1: {
       x: 0,
       z: 0,
@@ -1509,6 +1562,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     alreadyCountdown?: boolean;
     trackTheme?: KartTrackChoice;
     trackSequence?: KartTrackTheme[];
+    participantIds?: string[];
   } | null>(null);
   const raceTurboQueueRef = useRef<Array<{ isP1: boolean }>>([]);
   const raceAppleQueueRef = useRef<Array<{ isP1: boolean }>>([]);
@@ -2496,13 +2550,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       roughness: 0.5,
     });
 
-    // Pre-allocated 3D Mario-Kart-style Mouth Karts for Kart Racing minigame
+    // Pre-allocated 3D Mario-Kart-style Mouth Karts (up to 4 racers simultaneously)
     const p1KartRig: MouthKartRig = buildMouthKartRig('crimson');
     p1KartRig.root.visible = false;
     scene.add(p1KartRig.root);
     const p2KartRig: MouthKartRig = buildMouthKartRig('pink');
     p2KartRig.root.visible = false;
     scene.add(p2KartRig.root);
+    const p3KartRig: MouthKartRig = buildMouthKartRig('purple');
+    p3KartRig.root.visible = false;
+    scene.add(p3KartRig.root);
+    const p4KartRig: MouthKartRig = buildMouthKartRig('teal');
+    p4KartRig.root.visible = false;
+    scene.add(p4KartRig.root);
+    const extraKartRigs = [p3KartRig, p4KartRig];
 
     // Pre-allocated Scream Giant Rig & Tomato Juice Puddle Pool for Míniminijuego
     const screamGiant: ScreamGiantRig = createScreamGiantRig(maxAniso);
@@ -3074,6 +3135,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       chapulinAntennas: Boolean(economyRef.current.equipped.chapulinAntennas),
       chavoHat: Boolean(economyRef.current.equipped.chavoHat),
     });
+    nubelle.setColorMode?.(p1TurnoColorRef.current);
     nubelleRigRef.current = nubelle;
     scene.add(nubelle.root);
 
@@ -3081,8 +3143,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       isLocalSplit || isOnline
         ? createNameTagSprite(
             isLocalSplit ? `J1 · ${sessionConfig.p1Name}` : sessionConfig.p1Name,
-            '#fff7fb',
-            '#d94884'
+            sessionConfig.p1Character === 'turnoman' ? '#240b12' : '#fff7fb',
+            sessionConfig.p1Character === 'turnoman' ? '#ff162c' : '#d94884'
           )
         : null;
     if (p1Tag) nubelle.root.add(p1Tag.sprite);
@@ -3120,7 +3182,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       p2Rig.root.scale.setScalar(0.84);
       p2Rig.root.position.set(-15.8, 0, 4.2);
       p2Rig.root.rotation.y = Math.PI / 2;
-      p2Tag = createNameTagSprite(`J2 · ${sessionConfig.p2Name}`, '#effff5', '#1d8a4b');
+      p2Rig.setColorMode?.(p2TurnoColorRef.current);
+      p2Tag = createNameTagSprite(
+        `J2 · ${sessionConfig.p2Name}`,
+        sessionConfig.p2Character === 'turnoman' ? '#240b12' : '#effff5',
+        sessionConfig.p2Character === 'turnoman' ? '#ff162c' : '#1d8a4b'
+      );
       p2Rig.root.add(p2Tag.sprite);
       p2SleepZzz = createSleepZzzSprite();
       p2EmoteBubble = createEmoteBubbleSprite();
@@ -3281,12 +3348,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         rig.root.scale.setScalar(0.84);
         rig.root.position.set(rp.x, rp.y, rp.z);
         rig.root.rotation.y = rp.yaw;
+        rig.setColorMode?.(rp.turnoColor || 'red_black');
         rig.setAccessories(rp.equipped || {});
-        const tag = createNameTagSprite(
-          rp.name,
-          rp.character === 'perrito' ? '#f1ecff' : '#eef8ff',
-          rp.character === 'perrito' ? '#1f2029' : '#2e7ec2'
-        );
+        const tagBg =
+          rp.character === 'turnoman'
+            ? '#240b12'
+            : rp.character === 'perrito'
+              ? '#f1ecff'
+              : '#eef8ff';
+        const tagFg =
+          rp.character === 'turnoman'
+            ? '#ff162c'
+            : rp.character === 'perrito'
+              ? '#1f2029'
+              : '#2e7ec2';
+        const tag = createNameTagSprite(rp.name, tagBg, tagFg);
         const sleepZzz = createSleepZzzSprite();
         const emoteBubble = createEmoteBubbleSprite();
         const initEmote = rp.emote && EMOTE_META_MAP[rp.emote] ? rp.emote : null;
@@ -3324,11 +3400,19 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           newRig.root.scale.setScalar(0.84);
           newRig.root.position.set(entry.renderX, entry.renderY, entry.renderZ);
           newRig.root.rotation.y = entry.renderYaw;
-          const newTag = createNameTagSprite(
-            rp.name,
-            rp.character === 'perrito' ? '#f1ecff' : '#eef8ff',
-            rp.character === 'perrito' ? '#1f2029' : '#2e7ec2'
-          );
+          const tagBg2 =
+            rp.character === 'turnoman'
+              ? '#240b12'
+              : rp.character === 'perrito'
+                ? '#f1ecff'
+                : '#eef8ff';
+          const tagFg2 =
+            rp.character === 'turnoman'
+              ? '#ff162c'
+              : rp.character === 'perrito'
+                ? '#1f2029'
+                : '#2e7ec2';
+          const newTag = createNameTagSprite(rp.name, tagBg2, tagFg2);
           const newSleepZzz = createSleepZzzSprite();
           const newEmoteBubble = createEmoteBubbleSprite();
           newRig.root.add(newTag.sprite, newSleepZzz.sprite, newEmoteBubble.sprite);
@@ -3348,6 +3432,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           entry.emote = null;
         }
         entry.state = { ...rp };
+        entry.rig.setColorMode?.(rp.turnoColor || 'red_black');
         entry.rig.setAccessories(rp.equipped || {});
       }
       setOnlinePlayerCount(1 + remotePlayers.size);
@@ -3604,8 +3689,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 !kartRaceRef.current.autoInvitedOnline
               ) {
                 kartRaceRef.current.autoInvitedOnline = true;
-                onlineClient?.sendRaceInvite(firstOpp.id, selectedRaceThemeRef.current);
-                showToast(`🏎️ Invitación de Carrera Bocas enviada a ${firstOpp.name}`);
+                payload.players.forEach((pl) => {
+                  onlineClient?.sendRaceInvite(pl.id, selectedRaceThemeRef.current);
+                });
+                showToast(
+                  payload.players.length > 1
+                    ? `🏎️ Invitación de Carrera enviada a ${payload.players.length} jugadores`
+                    : `🏎️ Invitación de Carrera Bocas enviada a ${firstOpp.name}`
+                );
               } else if (
                 sessionConfig.gameMode === 'find_rabbit' &&
                 !findRabbitRef.current.active &&
@@ -3644,8 +3735,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 !tomatoSoccerRef.current.autoInvitedOnline
               ) {
                 tomatoSoccerRef.current.autoInvitedOnline = true;
-                onlineClient?.sendSoccerInvite(firstOpp.id);
-                showToast(`🍅 Invitación de Fútbol Tomate 2v2 enviada a ${firstOpp.name}`);
+                payload.players.forEach((pl) => {
+                  onlineClient?.sendSoccerInvite(pl.id);
+                });
+                showToast(
+                  payload.players.length > 1
+                    ? `🍅 Invitación de Fútbol 2v2 enviada a ${payload.players.length} jugadores`
+                    : `🍅 Invitación de Fútbol Tomate 2v2 enviada a ${firstOpp.name}`
+                );
               }
             }
           },
@@ -4181,6 +4278,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               alreadyCountdown: true,
               trackTheme: payload.trackTheme || 'crimson',
               trackSequence: payload.trackSequence,
+              participantIds: payload.participantIds,
             };
           },
           onRaceGo: () => {
@@ -4196,19 +4294,39 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             showToast('🏎️ ¡ARRANCAN! 3 vueltas para ganar');
           },
           onRaceKart: (payload) => {
-            if (!kartRaceRef.current.active) return;
-            const k2 = kartRaceRef.current.p2;
-            k2.x = payload.x;
-            k2.z = payload.z;
-            k2.yaw = payload.yaw;
-            k2.speed = payload.speed;
-            k2.turboTimer = payload.turboTimer;
-            k2.spinTimer = payload.spinTimer;
-            k2.lap = payload.lap;
-            k2.applesLeft = payload.applesLeft;
-            if (payload.shieldTimer !== undefined) k2.shieldTimer = payload.shieldTimer;
-            if (payload.shieldsLeft !== undefined) k2.shieldsLeft = payload.shieldsLeft;
-            if (payload.hasGiantPurple !== undefined) k2.hasGiantPurple = payload.hasGiantPurple;
+            const kr = kartRaceRef.current;
+            if (!kr.active) return;
+            const target =
+              payload.fromId === kr.opponentId
+                ? kr.p2
+                : (kr.remoteKarts[payload.fromId] ||= {
+                    x: payload.x,
+                    z: payload.z,
+                    yaw: payload.yaw,
+                    speed: 0,
+                    turboTimer: 0,
+                    turboCd: 0,
+                    spinTimer: 0,
+                    spinAccum: 0,
+                    lap: 1,
+                    maxCheckT: 0,
+                    applesLeft: 0,
+                    hasGiantPurple: false,
+                    shieldsLeft: 0,
+                    shieldTimer: 0,
+                    appleCd: 0,
+                  });
+            target.x = payload.x;
+            target.z = payload.z;
+            target.yaw = payload.yaw;
+            target.speed = payload.speed;
+            target.turboTimer = payload.turboTimer;
+            target.spinTimer = payload.spinTimer;
+            target.lap = payload.lap;
+            target.applesLeft = payload.applesLeft;
+            if (payload.shieldTimer !== undefined) target.shieldTimer = payload.shieldTimer;
+            if (payload.shieldsLeft !== undefined) target.shieldsLeft = payload.shieldsLeft;
+            if (payload.hasGiantPurple !== undefined) target.hasGiantPurple = payload.hasGiantPurple;
           },
           onRaceApple: (payload) => {
             spawnTomatoProjectile(
@@ -5007,6 +5125,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             gameMode: sessionConfig.gameMode,
             name: sessionConfig.p1Name,
             character: sessionConfig.p1Character,
+            turnoColor: p1TurnoColorRef.current,
             x: player.x,
             y: player.y,
             z: player.z,
@@ -7450,6 +7569,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           trackTheme: initialTheme,
           trackChoice: chosenChoice,
           trackSequence,
+          participantIds: info.participantIds || [],
+          remoteKarts: {},
           p1: {
             x: st1.x,
             z: st1.z,
@@ -10251,9 +10372,25 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         syncKartVisual(p1KartRig, kr.p1, nubelle, player);
         if (kr.isLocal && p2Rig) {
           syncKartVisual(p2KartRig, kr.p2, p2Rig, player2);
+          p3KartRig.root.visible = false;
+          p4KartRig.root.visible = false;
         } else {
           const oppEntry = remotePlayers.get(kr.opponentId);
           syncKartVisual(p2KartRig, kr.p2, oppEntry ? oppEntry.rig : null, null);
+          const extraEntries = Object.entries(kr.remoteKarts);
+          for (let ei = 0; ei < extraKartRigs.length; ei++) {
+            const extraRig = extraKartRigs[ei];
+            const pair = extraEntries[ei];
+            if (pair) {
+              extraRig.root.visible = true;
+              extraRig.setHeadlights(useKartLights);
+              const remEnt = remotePlayers.get(pair[0]);
+              syncKartVisual(extraRig, pair[1], remEnt ? remEnt.rig : null, null);
+            } else {
+              extraRig.root.visible = false;
+              extraRig.setHeadlights(false);
+            }
+          }
         }
 
         // Consume queued jumps/punches cleanly without leaking after race
@@ -10264,8 +10401,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       } else {
         p1KartRig.root.visible = false;
         p2KartRig.root.visible = false;
+        p3KartRig.root.visible = false;
+        p4KartRig.root.visible = false;
         p1KartRig.setHeadlights(false);
         p2KartRig.setHeadlights(false);
+        p3KartRig.setHeadlights(false);
+        p4KartRig.setHeadlights(false);
 
         while (emoteQueueRef.current.length > 0) {
           const eq = emoteQueueRef.current.shift()!;
@@ -10340,9 +10481,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
-      // 2. Interpolate & Animate Remote Online Players (skip active kart opponent whose driver sits in p2KartRig)
+      // 2. Interpolate & Animate Remote Online Players (skip active kart drivers seated in karts)
       remotePlayers.forEach((rp) => {
-        if (kartRaceRef.current.active && rp.state.id === kartRaceRef.current.opponentId) {
+        if (
+          kartRaceRef.current.active &&
+          (rp.state.id === kartRaceRef.current.opponentId ||
+            Boolean(kartRaceRef.current.remoteKarts[rp.state.id]))
+        ) {
           return;
         }
         rp.rig.root.scale.setScalar(miniScreamRef.current.active ? 0.26 : 0.84);
@@ -11338,6 +11483,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             onlineClient.sendPlayerUpdate({
               name: sessionConfig.p1Name,
               character: sessionConfig.p1Character,
+              turnoColor: p1TurnoColorRef.current,
               x: Number(player.x.toFixed(3)),
               y: Number(player.y.toFixed(3)),
               z: Number(player.z.toFixed(3)),
@@ -11805,6 +11951,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       slashArcRimMat.dispose();
       p1KartRig.dispose?.();
       p2KartRig.dispose?.();
+      p3KartRig.dispose?.();
+      p4KartRig.dispose?.();
       screamGiant.dispose();
       tomatoPuddleGeo.dispose();
       tomatoPuddleMat.dispose();
@@ -12715,6 +12863,26 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           <span>{WEATHER_META[dayCycleHud.weather].emoji}</span>
           <span>{WEATHER_META[dayCycleHud.weather].label}</span>
         </button>
+        {sessionConfig.p1Character === 'turnoman' && (
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.playClick(sfxEnabled, volume);
+              triggerAndroidHaptic(hapticsEnabled, 12);
+              const idx = TURNO_COLOR_PALETTES.findIndex((p) => p.id === p1TurnoColorRef.current);
+              const nextPal = TURNO_COLOR_PALETTES[(idx + 1) % TURNO_COLOR_PALETTES.length];
+              setP1TurnoColor(nextPal.id);
+              p1TurnoColorRef.current = nextPal.id;
+              nubelleRigRef.current?.setColorMode?.(nextPal.id);
+              showToast(`🎨 Turno Man: ${nextPal.emoji} ${nextPal.label}`);
+            }}
+            title="Cambiar color de Turno Man"
+            className="pointer-events-auto px-2 py-1 bg-[#1b0b10]/95 hover:bg-[#30101a] border-2 border-[#ff162c] shadow-[2px_2px_0_rgba(255,22,44,0.45)] font-pixel text-[10px] text-[#ffe8ec] flex items-center gap-1 active:scale-95 transition-transform"
+          >
+            <span>{getTurnoPalette(p1TurnoColor).emoji}</span>
+            <span>Color</span>
+          </button>
+        )}
       </div>
 
       {/* Day Cycle Directive Banner (hidden during active minigames) */}

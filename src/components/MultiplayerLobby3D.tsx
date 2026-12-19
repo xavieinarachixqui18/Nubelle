@@ -40,6 +40,7 @@ interface LobbyParticipant {
   id: string;
   name: string;
   character: CharacterId;
+  turnoColor?: string;
   equipped: Record<string, boolean>;
   isLocal: boolean;
   ready: boolean;
@@ -214,6 +215,7 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
           id: 'local-p1',
           name: sessionConfig.p1Name || 'Nubelle',
           character: sessionConfig.p1Character,
+          turnoColor: sessionConfig.p1TurnoColor,
           equipped: localEquipped,
           isLocal: true,
           ready: myReady,
@@ -222,6 +224,7 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
           id: 'local-p2',
           name: sessionConfig.p2Name || 'Perrito',
           character: sessionConfig.p2Character,
+          turnoColor: sessionConfig.p2TurnoColor,
           equipped: {},
           isLocal: true,
           ready: myReady,
@@ -234,6 +237,7 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
         id: selfId,
         name: sessionConfig.p1Name || 'Nubelle',
         character: sessionConfig.p1Character,
+        turnoColor: sessionConfig.p1TurnoColor,
         equipped: localEquipped,
         isLocal: true,
         ready: myReady,
@@ -247,6 +251,7 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
         id: rp.id,
         name: rp.name || 'Jugador',
         character: rp.character || 'nubelle',
+        turnoColor: rp.turnoColor,
         equipped: rp.equipped || {},
         isLocal: false,
         ready: Boolean(readyMap[rp.id]),
@@ -257,8 +262,10 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
     sessionConfig.mode,
     sessionConfig.p1Name,
     sessionConfig.p1Character,
+    sessionConfig.p1TurnoColor,
     sessionConfig.p2Name,
     sessionConfig.p2Character,
+    sessionConfig.p2TurnoColor,
     localEquipped,
     selfId,
     remotePlayers,
@@ -292,6 +299,7 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
         gameMode: sessionConfig.gameMode,
         name: sessionConfig.p1Name,
         character: sessionConfig.p1Character,
+        turnoColor: sessionConfig.p1TurnoColor,
         x: 0,
         y: 0,
         z: 0,
@@ -388,6 +396,7 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
     sessionConfig.gameMode,
     sessionConfig.p1Name,
     sessionConfig.p1Character,
+    sessionConfig.p1TurnoColor,
     localEquipped,
   ]);
 
@@ -679,6 +688,7 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
 
         entry.participant = p;
         entry.targetX = targetX;
+        entry.rig.setColorMode?.(p.turnoColor || 'red_black');
         entry.rig.setAccessories(
           p.equipped as Partial<Record<NubelleAccessoryId, boolean>>
         );
@@ -830,6 +840,7 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
           entry.rig.headGroup.rotation.z =
             Math.sin(elapsed * 1.4 + phase) * 0.03;
         }
+        entry.rig.updateColorShift?.(elapsed + idx * 0.4);
 
         idx += 1;
       });
