@@ -241,6 +241,7 @@ interface EconomyState {
   equipped: Partial<Record<ShopItemId, boolean>>;
   classesPassed: number;
   classesFailed: number;
+  rainbowHeartCups: number;
 }
 
 const ECONOMY_STORAGE_KEY = 'pixel-heart-economy-v1';
@@ -254,6 +255,7 @@ function loadEconomyState(): EconomyState {
       equipped: {},
       classesPassed: 0,
       classesFailed: 0,
+      rainbowHeartCups: 0,
     };
   }
   try {
@@ -266,6 +268,7 @@ function loadEconomyState(): EconomyState {
         equipped: {},
         classesPassed: 0,
         classesFailed: 0,
+        rainbowHeartCups: 0,
       };
     }
     const parsed = JSON.parse(raw) as Partial<EconomyState>;
@@ -279,6 +282,10 @@ function loadEconomyState(): EconomyState {
         typeof parsed.classesPassed === 'number' ? Math.max(0, parsed.classesPassed) : 0,
       classesFailed:
         typeof parsed.classesFailed === 'number' ? Math.max(0, parsed.classesFailed) : 0,
+      rainbowHeartCups:
+        typeof parsed.rainbowHeartCups === 'number'
+          ? Math.max(0, parsed.rainbowHeartCups)
+          : 0,
     };
   } catch {
     return {
@@ -288,6 +295,7 @@ function loadEconomyState(): EconomyState {
       equipped: {},
       classesPassed: 0,
       classesFailed: 0,
+      rainbowHeartCups: 0,
     };
   }
 }
@@ -1373,7 +1381,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   });
   const ropeStartQueueRef = useRef<{ opponentName: string } | null>(null);
 
-  // 2. Juego de Carreras (Circuito Aleatorio + Tomate Morado Gigante + Escudos)
+  // 2. Juego de Carreras (Copa Corazón Arcoíris · 3 Pistas Seguidas)
   const [kartRaceHud, setKartRaceHud] = useState<{
     active: boolean;
     phase: 'countdown' | 'racing';
@@ -1398,6 +1406,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     opponentName: string;
     trackTheme: KartTrackTheme;
     trackChoice: KartTrackChoice;
+    seriesIndex: number;
+    totalTracks: number;
+    p1Wins: number;
+    p2Wins: number;
   }>({
     active: false,
     phase: 'countdown',
@@ -1422,11 +1434,31 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     opponentName: '',
     trackTheme: 'crimson',
     trackChoice: 'crimson',
+    seriesIndex: 0,
+    totalTracks: 3,
+    p1Wins: 0,
+    p2Wins: 0,
   });
   const [incomingRaceInvite, setIncomingRaceInvite] = useState<{
     fromId: string;
     fromName: string;
     trackTheme: KartTrackChoice;
+  } | null>(null);
+  const [kartTrackBreakModal, setKartTrackBreakModal] = useState<{
+    trackWinnerName: string;
+    finishedTrack: KartTrackTheme;
+    nextTrackTheme: KartTrackTheme;
+    seriesIndex: number;
+    totalTracks: number;
+    seriesWins: Record<string, number>;
+    seriesHistory: Array<{
+      track: KartTrackTheme;
+      winnerId: string;
+      winnerName: string;
+    }>;
+    participantNames: Record<string, string>;
+    countdown: number;
+    isLocal: boolean;
   } | null>(null);
   const [kartRaceWinner, setKartRaceWinner] = useState<{
     winnerName: string;
@@ -1437,6 +1469,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     opponentName: string;
     isLocal: boolean;
     trackTheme: KartTrackChoice;
+    seriesWins?: Record<string, number>;
+    seriesHistory?: Array<{
+      track: KartTrackTheme;
+      winnerId: string;
+      winnerName: string;
+    }>;
+    isGrandPrixCup?: boolean;
+    totalTracks?: number;
+    participantNames?: Record<string, string>;
+    p1Wins?: number;
+    p2Wins?: number;
   } | null>(null);
   const kartRaceRef = useRef<{
     active: boolean;
@@ -1450,7 +1493,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     trackTheme: KartTrackTheme;
     trackChoice: KartTrackChoice;
     trackSequence: KartTrackTheme[];
+    seriesIndex: number;
+    totalTracks: number;
+    seriesWins: Record<string, number>;
+    seriesHistory: Array<{
+      track: KartTrackTheme;
+      winnerId: string;
+      winnerName: string;
+    }>;
     participantIds: string[];
+    participantNames: Record<string, string>;
     remoteKarts: Record<
       string,
       {
@@ -1516,8 +1568,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     autoInvitedOnline: false,
     trackTheme: 'crimson',
     trackChoice: 'crimson',
-    trackSequence: ['crimson'],
+    trackSequence: ['crimson', 'snow', 'dark_forest'],
+    seriesIndex: 0,
+    totalTracks: 3,
+    seriesWins: {},
+    seriesHistory: [],
     participantIds: [],
+    participantNames: {},
     remoteKarts: {},
     p1: {
       x: 0,
@@ -1563,6 +1620,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     trackTheme?: KartTrackChoice;
     trackSequence?: KartTrackTheme[];
     participantIds?: string[];
+    participantNames?: Record<string, string>;
+  } | null>(null);
+  const kartNextTrackQueueRef = useRef<{
+    nextTrackTheme: KartTrackTheme;
+    seriesIndex: number;
+    countdownSec: number;
+    seriesWins: Record<string, number>;
+    seriesHistory: Array<{
+      track: KartTrackTheme;
+      winnerId: string;
+      winnerName: string;
+    }>;
   } | null>(null);
   const raceTurboQueueRef = useRef<Array<{ isP1: boolean }>>([]);
   const raceAppleQueueRef = useRef<Array<{ isP1: boolean }>>([]);
@@ -2172,6 +2241,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     kartRaceRef.current.active = false;
     kartRaceRef.current.autoInvitedOnline = false;
     setKartRaceHud((prev) => ({ ...prev, active: false }));
+    setKartTrackBreakModal(null);
     setKartRaceWinner(null);
     findRabbitRef.current = {
       active: false,
@@ -4268,6 +4338,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             const oppId = isChallenger ? payload.opponentId : payload.challengerId;
             const oppName = isChallenger ? payload.opponentName : payload.challengerName;
             setKartRaceWinner(null);
+            setKartTrackBreakModal(null);
             setTalkModalTarget(null);
             setIncomingRaceInvite(null);
             raceStartQueueRef.current = {
@@ -4279,19 +4350,56 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               trackTheme: payload.trackTheme || 'crimson',
               trackSequence: payload.trackSequence,
               participantIds: payload.participantIds,
+              participantNames: payload.participantNames,
             };
+          },
+          onRaceNextTrack: (payload) => {
+            const kr = kartRaceRef.current;
+            if (!kr.active) return;
+            kartNextTrackQueueRef.current = {
+              nextTrackTheme: payload.nextTrackTheme,
+              seriesIndex: payload.seriesIndex,
+              countdownSec: payload.countdownSec || 4,
+              seriesWins: payload.seriesWins,
+              seriesHistory: payload.seriesHistory,
+            };
+            const nextMeta =
+              KART_TRACK_THEMES.find((m) => m.id === payload.nextTrackTheme) ||
+              KART_TRACK_THEMES[0];
+            setKartTrackBreakModal({
+              trackWinnerName: payload.trackWinnerName,
+              finishedTrack: payload.finishedTrack,
+              nextTrackTheme: payload.nextTrackTheme,
+              seriesIndex: payload.seriesIndex,
+              totalTracks: payload.totalTracks,
+              seriesWins: payload.seriesWins,
+              seriesHistory: payload.seriesHistory,
+              participantNames: kr.participantNames,
+              countdown: payload.countdownSec || 4,
+              isLocal: false,
+            });
+            retroAudio.playSuccess(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast(
+              `🏁 ¡${payload.trackWinnerName} ganó la pista! Siguiente: ${nextMeta.emoji} ${nextMeta.label} (${payload.seriesIndex + 1}/${payload.totalTracks})`
+            );
           },
           onRaceGo: () => {
             if (!kartRaceRef.current.active) return;
             kartRaceRef.current.phase = 'racing';
             kartRaceRef.current.countdown = 0;
+            setKartTrackBreakModal(null);
             setKartRaceHud((prev) => ({ ...prev, phase: 'racing', countdown: 0 }));
             retroAudio.playCountdownBeep(
               true,
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
-            showToast('🏎️ ¡ARRANCAN! 3 vueltas para ganar');
+            showToast(
+              `🏎️ ¡ARRANCAN! Pista ${kartRaceRef.current.seriesIndex + 1}/${kartRaceRef.current.totalTracks} · 3 vueltas`
+            );
           },
           onRaceKart: (payload) => {
             const kr = kartRaceRef.current;
@@ -4380,8 +4488,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             const oppId = kartRaceRef.current.opponentId;
             const oppName = kartRaceRef.current.opponentName;
             const usedTheme = kartRaceRef.current.trackChoice;
+            const sWins = payload.seriesWins || kartRaceRef.current.seriesWins;
+            const p1Wins = sWins[selfId] || 0;
+            const p2Wins = sWins[oppId] || 0;
+            const pNames =
+              payload.participantNames || kartRaceRef.current.participantNames;
             kartRaceRef.current.active = false;
             kartRaceRef.current.phase = 'idle';
+            setKartTrackBreakModal(null);
             setKartRaceHud((prev) => ({ ...prev, active: false }));
             setKartRaceWinner({
               winnerName: payload.winnerName,
@@ -4392,25 +4506,39 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               opponentName: oppName,
               isLocal: false,
               trackTheme: usedTheme,
+              seriesWins: sWins,
+              seriesHistory: payload.seriesHistory || kartRaceRef.current.seriesHistory,
+              isGrandPrixCup: true,
+              totalTracks: payload.totalTracks || 3,
+              participantNames: pNames,
+              p1Wins,
+              p2Wins,
             });
             if (iWon) {
-              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              setEconomy((prev) => ({
+                ...prev,
+                coins: prev.coins + 50,
+                rainbowHeartCups: (prev.rainbowHeartCups || 0) + 1,
+              }));
               retroAudio.playSuccess(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
               );
-              showToast('🏆 ¡Ganaste la Carrera de Bocas! +25 monedas');
+              showToast('🏆💖 ¡Ganaste la Copa Corazón Arcoíris! (+1 copa, +50 monedas)');
             } else {
               retroAudio.playFail(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
               );
-              showToast(`🏁 ¡${payload.winnerName} ganó la carrera!`);
+              showToast(
+                `🏆💖 ¡${payload.winnerName} ganó la Copa Corazón Arcoíris!`
+              );
             }
           },
           onRaceEnded: (payload) => {
             kartRaceRef.current.active = false;
             kartRaceRef.current.phase = 'idle';
+            setKartTrackBreakModal(null);
             setKartRaceHud((prev) => ({ ...prev, active: false }));
             showToast(`Carrera terminada por ${payload.byName}`);
           },
@@ -7255,21 +7383,24 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         showToast('☁️ Se acabó el tiempo de la Nube Voladora');
       }
 
-      // Rainbow Parkour Checkpoint, Finish Cloud Reward (1m30s) & Fall Respawn
+      // Rainbow Parkour 10x Multi-Checkpoint, Finish Cloud Reward (1m30s) & Fall Respawn
       if (
         !tomatoSoccerRef.current.active &&
         !kartRaceRef.current.active &&
         !miniScreamRef.current.active
       ) {
-        const progIdx = world.parkour.getPlatformProgress(player.x, player.y, player.z);
-        if (progIdx >= 5 && parkourCheckpointRef.current.maxIdx < 5) {
-          parkourCheckpointRef.current.maxIdx = 5;
+        const cpIdx = world.parkour.getCheckpointReached(player.x, player.y, player.z);
+        if (cpIdx > parkourCheckpointRef.current.maxIdx) {
+          parkourCheckpointRef.current.maxIdx = cpIdx;
+          const totalCps = world.parkour.getTotalCheckpoints();
           retroAudio.playCoin(
             settingsRef.current.sfxEnabled,
             settingsRef.current.volume
           );
           triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 16);
-          showToast('🚩 ¡Checkpoint del Parkour Arcoíris alcanzado!');
+          showToast(
+            `🚩 ¡Checkpoint ${cpIdx + 1}/${totalCps} del Parkour Arcoíris 10x alcanzado!`
+          );
         }
         const finishCloudPos = world.parkour.getFinishCloudPos();
         const distToFinishCloud = Math.hypot(
@@ -7309,14 +7440,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           player.grounded
         ) {
           const respawn =
-            parkourCheckpointRef.current.maxIdx >= 5
-              ? world.parkour.getCheckpointPos()
+            parkourCheckpointRef.current.maxIdx >= 0
+              ? world.parkour.getCheckpointPos(parkourCheckpointRef.current.maxIdx)
               : world.parkour.getStartPos();
           player.x = respawn.x;
           player.y = respawn.y;
           player.z = respawn.z;
           player.vy = 0;
-          showToast('🌈 ¡Caíste! Volviendo al Parkour');
+          showToast('🌈 ¡Caíste! Volviendo al último checkpoint');
         }
         if (
           isLocalSplit &&
@@ -7327,8 +7458,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           player2.grounded
         ) {
           const respawn =
-            parkourCheckpointRef.current.maxIdx >= 5
-              ? world.parkour.getCheckpointPos()
+            parkourCheckpointRef.current.maxIdx >= 0
+              ? world.parkour.getCheckpointPos(parkourCheckpointRef.current.maxIdx)
               : world.parkour.getStartPos();
           player2.x = respawn.x + 1.2;
           player2.y = respawn.y;
@@ -7521,16 +7652,23 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         findRabbitRef.current.active = false;
         const chosenChoice: KartTrackChoice =
           info.trackTheme || selectedRaceThemeRef.current || 'crimson';
+        const allShuffled = generateRandomTrackSequence(6);
         const trackSequence: KartTrackTheme[] =
-          info.trackSequence && info.trackSequence.length > 0
-            ? info.trackSequence
+          info.trackSequence && info.trackSequence.length >= 3
+            ? info.trackSequence.slice(0, 3)
             : chosenChoice === 'random'
-              ? generateRandomTrackSequence(3)
-              : [chosenChoice as KartTrackTheme];
+              ? allShuffled.slice(0, 3)
+              : [
+                  chosenChoice as KartTrackTheme,
+                  ...allShuffled.filter((t) => t !== chosenChoice).slice(0, 2),
+                ];
         const initialTheme: KartTrackTheme = trackSequence[0] || 'crimson';
         world.kartTrack.setTheme(initialTheme);
         world.kartTrack.resetTomatoPickups();
         raceShieldQueueRef.current = [];
+        raceTurboQueueRef.current = [];
+        raceAppleQueueRef.current = [];
+        kartNextTrackQueueRef.current = null;
         const themeMeta =
           KART_TRACK_THEMES.find((tMeta) => tMeta.id === initialTheme) || KART_TRACK_THEMES[0];
 
@@ -7557,19 +7695,39 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           player2.vy = 0;
           player2.yaw = st2.yaw;
         }
+        const initialP1Id = info.isLocal ? 'local-p1' : onlineClient?.selfId || 'self';
+        const initialP2Id = info.opponentId || 'local-p2';
+        const initNames: Record<string, string> = info.participantNames
+          ? { ...info.participantNames }
+          : {
+              [initialP1Id]: sessionConfig.p1Name,
+              [initialP2Id]: info.opponentName,
+            };
+        const initWins: Record<string, number> = {
+          [initialP1Id]: 0,
+          [initialP2Id]: 0,
+        };
+        (info.participantIds || []).forEach((pid) => {
+          if (initWins[pid] === undefined) initWins[pid] = 0;
+        });
         kartRaceRef.current = {
           active: true,
           phase: 'countdown',
           countdown: 3,
           targetLaps: 3,
-          opponentId: info.opponentId || 'local-p2',
+          opponentId: initialP2Id,
           opponentName: info.opponentName,
           isLocal: info.isLocal,
           autoInvitedOnline: !info.isLocal,
           trackTheme: initialTheme,
           trackChoice: chosenChoice,
           trackSequence,
-          participantIds: info.participantIds || [],
+          seriesIndex: 0,
+          totalTracks: 3,
+          seriesWins: initWins,
+          seriesHistory: [],
+          participantIds: info.participantIds || [initialP1Id, initialP2Id],
+          participantNames: initNames,
           remoteKarts: {},
           p1: {
             x: st1.x,
@@ -7606,6 +7764,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             appleCd: 0,
           },
         };
+        setKartTrackBreakModal(null);
         setKartRaceWinner(null);
         setTalkModalTarget(null);
         setKartRaceHud({
@@ -7632,6 +7791,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           opponentName: info.opponentName,
           trackTheme: initialTheme,
           trackChoice: chosenChoice,
+          seriesIndex: 0,
+          totalTracks: 3,
+          p1Wins: 0,
+          p2Wins: 0,
         });
         retroAudio.playCountdownBeep(
           false,
@@ -7639,9 +7802,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           settingsRef.current.volume
         );
         showToast(
-          chosenChoice === 'random'
-            ? `🎲 ¡Circuito Aleatorio vs ${info.opponentName}! Escudos, Tomate Morado y Turbo`
-            : `${themeMeta.emoji} ¡${themeMeta.label} vs ${info.opponentName}! Escudos y Tomate Morado activos`
+          `🏆💖 ¡Copa Corazón Arcoíris (Pista 1/3): ${themeMeta.emoji} ${themeMeta.label} vs ${info.opponentName}!`
         );
       }
 
@@ -9994,6 +10155,85 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       const k = keysRef.current;
       if (kartRaceRef.current.active) {
         const kr = kartRaceRef.current;
+
+        // Handle smooth transition to next track in the 3-track Copa Corazón Arcoíris series
+        if (kartNextTrackQueueRef.current) {
+          const nt = kartNextTrackQueueRef.current;
+          kartNextTrackQueueRef.current = null;
+          world.kartTrack.setTheme(nt.nextTrackTheme);
+          world.kartTrack.resetTomatoPickups();
+          raceShieldQueueRef.current = [];
+          raceTurboQueueRef.current = [];
+          raceAppleQueueRef.current = [];
+
+          const st1 = world.kartTrack.getStartTransform(0);
+          const st2 = world.kartTrack.getStartTransform(1);
+          kr.trackTheme = nt.nextTrackTheme;
+          kr.seriesIndex = nt.seriesIndex;
+          kr.seriesWins = { ...nt.seriesWins };
+          kr.seriesHistory = [...nt.seriesHistory];
+          kr.phase = 'countdown';
+          kr.countdown = nt.countdownSec;
+
+          Object.assign(kr.p1, {
+            x: st1.x,
+            z: st1.z,
+            yaw: st1.yaw,
+            speed: 0,
+            turboTimer: 0,
+            turboCd: 0,
+            spinTimer: 0,
+            spinAccum: 0,
+            lap: 1,
+            maxCheckT: 0,
+            applesLeft: 0,
+            hasGiantPurple: false,
+            shieldsLeft: 0,
+            shieldTimer: 0,
+            appleCd: 0,
+          });
+          Object.assign(kr.p2, {
+            x: st2.x,
+            z: st2.z,
+            yaw: st2.yaw,
+            speed: 0,
+            turboTimer: 0,
+            turboCd: 0,
+            spinTimer: 0,
+            spinAccum: 0,
+            lap: 1,
+            maxCheckT: 0,
+            applesLeft: 0,
+            hasGiantPurple: false,
+            shieldsLeft: 0,
+            shieldTimer: 0,
+            appleCd: 0,
+          });
+          Object.values(kr.remoteKarts).forEach((rk) => {
+            rk.speed = 0;
+            rk.lap = 1;
+            rk.maxCheckT = 0;
+            rk.turboTimer = 0;
+            rk.spinTimer = 0;
+            rk.shieldTimer = 0;
+            rk.applesLeft = 0;
+            rk.shieldsLeft = 0;
+            rk.hasGiantPurple = false;
+          });
+          player.x = st1.x;
+          player.z = st1.z;
+          player.yaw = st1.yaw;
+          player.y = 0;
+          player.vy = 0;
+          if (isLocalSplit && p2Rig) {
+            player2.x = st2.x;
+            player2.z = st2.z;
+            player2.yaw = st2.yaw;
+            player2.y = 0;
+            player2.vy = 0;
+          }
+        }
+
         p1KartRig.root.visible = true;
         p2KartRig.root.visible = true;
         const useKartLights = kr.trackTheme === 'dark_forest';
@@ -10013,12 +10253,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }
           if (kr.countdown <= 0 && kr.isLocal) {
             kr.phase = 'racing';
+            setKartTrackBreakModal(null);
             retroAudio.playCountdownBeep(
               true,
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
-            showToast('🏎️ ¡ARRANCAN! 3 vueltas para ganar');
+            showToast(
+              `🏎️ ¡ARRANCAN! Pista ${kr.seriesIndex + 1}/${kr.totalTracks} · 3 vueltas`
+            );
           }
         }
 
@@ -10038,9 +10281,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 22);
             for (let s = 0; s < 5; s++) {
               spawnRainbowTrail(
-                kState.x + (Math.random() - 0.5) * 0.7,
+                kState.x + (Math.random() - 0.5) * 0.9,
                 0.7,
-                kState.z + (Math.random() - 0.5) * 0.7,
+                kState.z + (Math.random() - 0.5) * 0.9,
                 s,
                 0,
                 1.6,
@@ -10048,19 +10291,6 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 0.38
               );
             }
-          }
-        }
-
-        // Random Circuit ("Circuito Aleatorio") theme transition as lead racer enters new lap
-        if (kr.trackChoice === 'random' && kr.trackSequence.length > 0 && kr.phase === 'racing') {
-          const leadLap = Math.min(kr.trackSequence.length, Math.max(kr.p1.lap, kr.p2.lap));
-          const desiredTheme = kr.trackSequence[leadLap - 1];
-          if (desiredTheme && desiredTheme !== kr.trackTheme) {
-            kr.trackTheme = desiredTheme;
-            world.kartTrack.setTheme(desiredTheme);
-            const tMeta =
-              KART_TRACK_THEMES.find((m) => m.id === desiredTheme) || KART_TRACK_THEMES[0];
-            showToast(`🎲 ¡Vuelta ${leadLap}: Pista ${tMeta.emoji} ${tMeta.label}!`);
           }
         }
 
@@ -10262,35 +10492,101 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               }
             } else if (kr.isLocal) {
               if (kState.lap > kr.targetLaps) {
-                const p1Won = isP1;
-                const wName = p1Won ? sessionConfig.p1Name : sessionConfig.p2Name;
-                const usedTheme = kr.trackChoice;
-                kr.active = false;
-                kr.phase = 'idle';
-                setKartRaceHud((prev) => ({
-                  ...prev,
-                  active: false,
-                  p1Lap: Math.min(3, kr.p1.lap),
-                  p2Lap: Math.min(3, kr.p2.lap),
-                }));
-                setKartRaceWinner({
+                const winId = isP1 ? 'local-p1' : 'local-p2';
+                const wName = isP1 ? sessionConfig.p1Name : sessionConfig.p2Name;
+                const finishedTrack = kr.trackTheme;
+                kr.seriesWins[winId] = (kr.seriesWins[winId] || 0) + 1;
+                kr.seriesHistory.push({
+                  track: finishedTrack,
+                  winnerId: winId,
                   winnerName: wName,
-                  iWon: p1Won,
-                  p1Lap: Math.min(3, kr.p1.lap),
-                  p2Lap: Math.min(3, kr.p2.lap),
-                  opponentId: 'local-p2',
-                  opponentName: kr.opponentName,
-                  isLocal: true,
-                  trackTheme: usedTheme,
                 });
-                if (p1Won) {
-                  setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+                if (kr.seriesIndex + 1 < kr.totalTracks) {
+                  const nextIdx = kr.seriesIndex + 1;
+                  const nextTheme = kr.trackSequence[nextIdx] || 'crimson';
+                  const nextMeta =
+                    KART_TRACK_THEMES.find((m) => m.id === nextTheme) ||
+                    KART_TRACK_THEMES[0];
+                  kartNextTrackQueueRef.current = {
+                    nextTrackTheme: nextTheme,
+                    seriesIndex: nextIdx,
+                    countdownSec: 4,
+                    seriesWins: { ...kr.seriesWins },
+                    seriesHistory: [...kr.seriesHistory],
+                  };
+                  setKartTrackBreakModal({
+                    trackWinnerName: wName,
+                    finishedTrack,
+                    nextTrackTheme: nextTheme,
+                    seriesIndex: nextIdx,
+                    totalTracks: kr.totalTracks,
+                    seriesWins: { ...kr.seriesWins },
+                    seriesHistory: [...kr.seriesHistory],
+                    participantNames: { ...kr.participantNames },
+                    countdown: 4,
+                    isLocal: true,
+                  });
+                  retroAudio.playSuccess(
+                    settingsRef.current.sfxEnabled,
+                    settingsRef.current.volume
+                  );
+                  showToast(
+                    `🏁 ¡${wName} ganó la pista ${kr.seriesIndex + 1}/3! Siguiente: ${nextMeta.emoji} ${nextMeta.label}`
+                  );
+                } else {
+                  const p1Wins = kr.seriesWins['local-p1'] || 0;
+                  const p2Wins = kr.seriesWins['local-p2'] || 0;
+                  const p1WonCup = p1Wins > p2Wins || (p1Wins === p2Wins && isP1);
+                  const cupWinnerName = p1WonCup
+                    ? sessionConfig.p1Name
+                    : sessionConfig.p2Name;
+                  const usedTheme = kr.trackChoice;
+                  const finalWins = { ...kr.seriesWins };
+                  const finalHistory = [...kr.seriesHistory];
+                  const finalNames = { ...kr.participantNames };
+                  kr.active = false;
+                  kr.phase = 'idle';
+                  setKartTrackBreakModal(null);
+                  setKartRaceHud((prev) => ({
+                    ...prev,
+                    active: false,
+                    p1Lap: Math.min(3, kr.p1.lap),
+                    p2Lap: Math.min(3, kr.p2.lap),
+                    p1Wins,
+                    p2Wins,
+                  }));
+                  setKartRaceWinner({
+                    winnerName: cupWinnerName,
+                    iWon: p1WonCup,
+                    p1Lap: Math.min(3, kr.p1.lap),
+                    p2Lap: Math.min(3, kr.p2.lap),
+                    opponentId: 'local-p2',
+                    opponentName: kr.opponentName,
+                    isLocal: true,
+                    trackTheme: usedTheme,
+                    seriesWins: finalWins,
+                    seriesHistory: finalHistory,
+                    isGrandPrixCup: true,
+                    totalTracks: kr.totalTracks,
+                    participantNames: finalNames,
+                    p1Wins,
+                    p2Wins,
+                  });
+                  if (p1WonCup) {
+                    setEconomy((prev) => ({
+                      ...prev,
+                      coins: prev.coins + 50,
+                      rainbowHeartCups: (prev.rainbowHeartCups || 0) + 1,
+                    }));
+                  }
+                  retroAudio.playSuccess(
+                    settingsRef.current.sfxEnabled,
+                    settingsRef.current.volume
+                  );
+                  showToast(
+                    `🏆💖 ¡${cupWinnerName} ganó la Copa Corazón Arcoíris!`
+                  );
                 }
-                retroAudio.playSuccess(
-                  settingsRef.current.sfxEnabled,
-                  settingsRef.current.volume
-                );
-                showToast(`🏆 ¡${wName} ganó la Carrera de Bocas!`);
               } else {
                 showToast(
                   `🏁 ¡${isP1 ? sessionConfig.p1Name : sessionConfig.p2Name} va en Vuelta ${kState.lap}/${kr.targetLaps}!`
@@ -11671,6 +11967,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
         if (kartRaceRef.current.active) {
           const krNow = kartRaceRef.current;
+          const selfIdForHud = krNow.isLocal
+            ? 'local-p1'
+            : onlineClient?.selfId || 'self';
+          const p1WinsNow = krNow.seriesWins[selfIdForHud] || 0;
+          const p2WinsNow = krNow.seriesWins[krNow.opponentId] || 0;
           setKartRaceHud((prev) => ({
             ...prev,
             active: true,
@@ -11694,7 +11995,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             p2Spinning: krNow.p2.spinTimer > 0,
             trackTheme: krNow.trackTheme,
             trackChoice: krNow.trackChoice,
+            seriesIndex: krNow.seriesIndex,
+            totalTracks: krNow.totalTracks,
+            p1Wins: p1WinsNow,
+            p2Wins: p2WinsNow,
           }));
+          if (krNow.phase === 'countdown') {
+            setKartTrackBreakModal((prev) =>
+              prev ? { ...prev, countdown: Math.ceil(krNow.countdown) } : null
+            );
+          }
         }
 
         if (findRabbitRef.current.active) {
@@ -12255,6 +12565,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     retroAudio.playBack(sfxEnabled, volume);
     kartRaceRef.current.active = false;
     kartRaceRef.current.phase = 'idle';
+    setKartTrackBreakModal(null);
     setKartRaceHud((prev) => ({ ...prev, active: false }));
     if (sessionConfig.mode === 'online') {
       onlineClientRef.current?.sendRaceStop();
@@ -12796,6 +13107,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           <span title="Materias aprobadas">✅ {economy.classesPassed}</span>
           <span className="text-[#d6a3bc]">|</span>
           <span title="Materias reprobadas">❌ {economy.classesFailed}</span>
+          <span className="text-[#d6a3bc]">|</span>
+          <span title="Copas Corazón Arcoíris ganadas">
+            🏆💖 {economy.rainbowHeartCups || 0}
+          </span>
         </div>
         {onChangeResolution && (
           <button
@@ -13041,8 +13356,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#6e0d1c]/95 border-2 border-[#ffd54f] shadow-[3px_3px_0_rgba(60,5,14,0.55)] flex items-center gap-2 max-w-[95%]">
             <p className="font-pixel text-[10px] text-[#fff8e1] whitespace-nowrap">
               {kartRaceHud.phase === 'countdown'
-                ? `${kartRaceHud.trackChoice === 'random' ? '🎲 ' : ''}${raceMeta.emoji} ${raceMeta.label} · ¡Listos! ${kartRaceHud.countdown}...`
-                : `${kartRaceHud.trackChoice === 'random' ? '🎲 ' : ''}${raceMeta.emoji} V${kartRaceHud.p1Lap}/${kartRaceHud.targetLaps} (${kartRaceHud.p1GiantPurple ? '🟣GIG' : `🍅${kartRaceHud.p1Apples}/3`} · 🛡️${kartRaceHud.p1Shields}) vs ${kartRaceHud.opponentName}: V${kartRaceHud.p2Lap}/${kartRaceHud.targetLaps}`}
+                ? `🏆 P${kartRaceHud.seriesIndex + 1}/${kartRaceHud.totalTracks} · ${raceMeta.emoji} ${raceMeta.label} · ${kartRaceHud.countdown}...`
+                : `🏆 P${kartRaceHud.seriesIndex + 1}/${kartRaceHud.totalTracks} (${kartRaceHud.p1Wins}-${kartRaceHud.p2Wins}) · ${raceMeta.emoji} V${kartRaceHud.p1Lap}/${kartRaceHud.targetLaps} (${kartRaceHud.p1GiantPurple ? '🟣GIG' : `🍅${kartRaceHud.p1Apples}/3`} · 🛡️${kartRaceHud.p1Shields}) vs V${kartRaceHud.p2Lap}`}
             </p>
             <button
               type="button"
@@ -15337,9 +15652,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   onClick={handleChallengeKartRace}
                   className="w-full min-h-[44px] px-3 py-1.5 bg-[#ffe3e7] hover:bg-[#ffc9d1] border-2 border-[#c81f37] font-pixel text-xs text-[#8a1123] leading-snug"
                 >
-                  🏎️ Carrera Bocas · Circuito Aleatorio y 6 Pistas (3v)
+                  🏆💖 Carrera Bocas · Copa Corazón Arcoíris (3 Pistas)
                   <span className="block font-body text-[10px] font-semibold text-[#912838] mt-0.5">
-                    Escudos de 2s, tomate morado gigante que sigue al 1° lugar y pistas aleatorias.
+                    3 pistas seguidas por copa. Quien más pistas gane se lleva la Copa Corazón Arcoíris.
                   </span>
                 </button>
               </div>
@@ -15391,6 +15706,32 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 🍅 Fútbol Tomate 2v2 (10 Goles)
                 <span className="block font-body text-[10px] font-semibold text-[#ffc89c] mt-0.5">
                   Atardecer, porteros IA si falta gente y Ultimate Arcoíris x2 a los 6 goles.
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (lockedClassRoom) {
+                    showToast('Aprueba la clase primero para salir del salón');
+                    return;
+                  }
+                  if (detentionHud.active && detentionHud.secondsLeft > 0) {
+                    showToast('No puedes teletransportarte en detención');
+                    return;
+                  }
+                  retroAudio.playStart(sfxEnabled, volume);
+                  teleportQueueRef.current = {
+                    x: RAINBOW_PARKOUR_ARENA.startX,
+                    z: RAINBOW_PARKOUR_ARENA.startZ,
+                  };
+                  setTalkModalTarget(null);
+                  showToast('☁️ ¡Llegaste al Parkour Arcoíris 10x!');
+                }}
+                className="w-full min-h-[48px] px-3 py-2 bg-[#213366] hover:bg-[#2f4991] border-2 border-[#7ad7ff] font-pixel text-xs text-white leading-snug"
+              >
+                ☁️ Ir al Parkour Arcoíris (10x Largo)
+                <span className="block font-body text-[10px] font-semibold text-[#c5ecff] mt-0.5">
+                  Más de 100 plataformas móviles, checkpoints y nube voladora por 1m30s.
                 </span>
               </button>
             </div>
@@ -15504,62 +15845,247 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
-      {/* Carrera de Bocas Winner Modal */}
-      {kartRaceWinner && (
-        <div
-          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/75 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Resultado de Carrera de Bocas"
-        >
-          <div className="w-full max-w-[330px] bg-[#fff5f6] border-[3px] border-[#c81f37] shadow-[6px_6px_0_rgba(140,18,35,0.45)] p-4 space-y-3 text-center">
-            <h3 className="font-pixel text-sm text-[#9e1429]">
-              🏎️ ¡{kartRaceWinner.winnerName} ganó la carrera!
-            </h3>
-            <p className="font-pixel text-xs text-[#5e2932]">
-              {sessionConfig.p1Name}: {kartRaceWinner.p1Lap}/3 vueltas vs {kartRaceWinner.opponentName}: {kartRaceWinner.p2Lap}/3
-            </p>
-            {kartRaceWinner.iWon && (
-              <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
-                +25 monedas corazón de premio
+      {/* Between-Track Grand Prix Summary Banner */}
+      {kartTrackBreakModal && (() => {
+        const finMeta =
+          KART_TRACK_THEMES.find((m) => m.id === kartTrackBreakModal.finishedTrack) ||
+          KART_TRACK_THEMES[0];
+        const nextMeta =
+          KART_TRACK_THEMES.find((m) => m.id === kartTrackBreakModal.nextTrackTheme) ||
+          KART_TRACK_THEMES[0];
+        return (
+          <div
+            className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/72 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Resumen entre pistas de la Copa Corazón Arcoíris"
+          >
+            <div className="w-full max-w-[330px] bg-[#fff5fa] border-[3px] border-[#e0569a] shadow-[6px_6px_0_rgba(120,25,75,0.45)] p-4 space-y-2.5 text-center">
+              <p className="font-pixel text-[10px] text-[#b83276] uppercase tracking-wide">
+                🏆💖 Copa Corazón Arcoíris · Pista {kartTrackBreakModal.seriesIndex}/
+                {kartTrackBreakModal.totalTracks} Completada
               </p>
-            )}
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  retroAudio.playClick(sfxEnabled, volume);
-                  if (kartRaceWinner.isLocal) {
-                    raceStartQueueRef.current = {
-                      opponentName: kartRaceWinner.opponentName,
-                      isLocal: true,
-                      challengerSlot: true,
-                      trackTheme: kartRaceWinner.trackTheme,
-                    };
-                  } else if (kartRaceWinner.opponentId) {
-                    onlineClientRef.current?.sendRaceInvite(
-                      kartRaceWinner.opponentId,
-                      kartRaceWinner.trackTheme
+              <h3 className="font-pixel text-sm text-[#6b1443]">
+                {finMeta.emoji} ¡{kartTrackBreakModal.trackWinnerName} ganó {finMeta.label}!
+              </h3>
+              <div className="bg-white border-2 border-[#f2b3d1] p-2 space-y-1">
+                {Object.entries(kartTrackBreakModal.seriesWins)
+                  .sort(([, a], [, b]) => b - a)
+                  .map(([pid, wins]) => (
+                    <div
+                      key={pid}
+                      className="flex items-center justify-between font-pixel text-[11px] text-[#5e1d40]"
+                    >
+                      <span>{kartTrackBreakModal.participantNames[pid] || pid}</span>
+                      <span>
+                        {wins} {wins === 1 ? 'pista' : 'pistas'}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+              <p className="font-body text-xs font-semibold text-[#274c77] bg-[#e8f4ff] border border-[#72aee6] py-1.5 px-2">
+                Siguiente pista ({kartTrackBreakModal.seriesIndex + 1}/
+                {kartTrackBreakModal.totalTracks}): {nextMeta.emoji} {nextMeta.label}
+              </p>
+              {kartTrackBreakModal.isLocal ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    kartRaceRef.current.countdown = 0;
+                    kartRaceRef.current.phase = 'racing';
+                    setKartTrackBreakModal(null);
+                    retroAudio.playCountdownBeep(true, sfxEnabled, volume);
+                    showToast(
+                      `🏎️ ¡ARRANCAN! Pista ${kartTrackBreakModal.seriesIndex + 1}/${kartTrackBreakModal.totalTracks}`
                     );
-                    showToast(`🏎️ Revancha enviada a ${kartRaceWinner.opponentName}`);
-                  }
-                  setKartRaceWinner(null);
-                }}
-                className="flex-1 min-h-[40px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
-              >
-                Revancha
-              </button>
-              <button
-                type="button"
-                onClick={() => setKartRaceWinner(null)}
-                className="flex-1 min-h-[40px] bg-[#ffe8f2] hover:bg-[#ffd6e8] border-2 border-[#e68cb0] font-pixel text-xs text-[#b84479]"
-              >
-                Cerrar
-              </button>
+                  }}
+                  className="w-full min-h-[40px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+                >
+                  ¡Siguiente Pista! ({Math.max(1, kartTrackBreakModal.countdown)}s)
+                </button>
+              ) : (
+                <p className="font-pixel text-[11px] text-[#b83276]">
+                  Iniciando en {Math.max(1, kartTrackBreakModal.countdown)}s...
+                </p>
+              )}
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
+
+      {/* Copa Corazón Arcoíris Winner Modal */}
+      {kartRaceWinner && (() => {
+        const winEntries = Object.entries(kartRaceWinner.seriesWins || {}).sort(
+          ([, a], [, b]) => b - a
+        );
+        const history = kartRaceWinner.seriesHistory || [];
+        const namesMap = kartRaceWinner.participantNames || {};
+        return (
+          <div
+            className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/78 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Campeón de la Copa Corazón Arcoíris"
+          >
+            <div className="w-full max-w-[350px] bg-[#fff7fc] border-[3px] border-[#e04894] shadow-[6px_6px_0_rgba(128,20,76,0.48)] p-4 space-y-2.5 text-center max-h-[90vh] overflow-y-auto">
+              {/* Custom Rainbow Heart Cup SVG Trophy */}
+              <div className="flex justify-center">
+                <svg
+                  width="92"
+                  height="92"
+                  viewBox="0 0 120 120"
+                  aria-label="Copa Corazón Arcoíris"
+                  className="drop-shadow-[0_4px_10px_rgba(230,72,148,0.45)]"
+                >
+                  <defs>
+                    <linearGradient id="rainbowCupGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#ff4d6d" />
+                      <stop offset="22%" stopColor="#ff9f1c" />
+                      <stop offset="44%" stopColor="#ffe66d" />
+                      <stop offset="65%" stopColor="#4ade80" />
+                      <stop offset="82%" stopColor="#38bdf8" />
+                      <stop offset="100%" stopColor="#c084fc" />
+                    </linearGradient>
+                    <linearGradient id="goldBaseGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                      <stop offset="0%" stopColor="#fff3b0" />
+                      <stop offset="50%" stopColor="#f5c542" />
+                      <stop offset="100%" stopColor="#c98a1c" />
+                    </linearGradient>
+                  </defs>
+                  {/* Trophy Handles */}
+                  <path
+                    d="M32 32 C12 32 12 62 34 62"
+                    fill="none"
+                    stroke="url(#goldBaseGrad)"
+                    strokeWidth="7"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M88 32 C108 32 108 62 86 62"
+                    fill="none"
+                    stroke="url(#goldBaseGrad)"
+                    strokeWidth="7"
+                    strokeLinecap="round"
+                  />
+                  {/* Rainbow Heart Cup Bowl */}
+                  <path
+                    d="M60 88 C60 88 22 66 22 40 C22 25 34 16 46 16 C53 16 58 21 60 27 C62 21 67 16 74 16 C86 16 98 25 98 40 C98 66 60 88 60 88 Z"
+                    fill="url(#rainbowCupGrad)"
+                    stroke="#ffffff"
+                    strokeWidth="3.5"
+                  />
+                  {/* Inner Gloss */}
+                  <path
+                    d="M35 37 C35 28 42 24 47 25"
+                    fill="none"
+                    stroke="rgba(255,255,255,0.75)"
+                    strokeWidth="4"
+                    strokeLinecap="round"
+                  />
+                  {/* Star Sparkle */}
+                  <path
+                    d="M60 40 L63 48 L71 51 L63 54 L60 62 L57 54 L49 51 L57 48 Z"
+                    fill="#ffffff"
+                  />
+                  {/* Stem & Pedestal */}
+                  <rect x="52" y="84" width="16" height="14" rx="2" fill="url(#goldBaseGrad)" stroke="#9a6710" strokeWidth="2" />
+                  <rect x="34" y="97" width="52" height="11" rx="3" fill="url(#goldBaseGrad)" stroke="#9a6710" strokeWidth="2" />
+                  <rect x="28" y="106" width="64" height="7" rx="2" fill="#8d5a10" />
+                </svg>
+              </div>
+              <p className="font-pixel text-[10px] text-[#c2307a] uppercase tracking-wide">
+                🏆💖 Copa Corazón Arcoíris ({kartRaceWinner.totalTracks || 3} Pistas)
+              </p>
+              <h3 className="font-pixel text-sm text-[#6b1443]">
+                ¡{kartRaceWinner.winnerName} es Campeón!
+              </h3>
+              {winEntries.length > 0 ? (
+                <div className="bg-white border-2 border-[#f2b3d1] p-2 space-y-1">
+                  {winEntries.map(([pid, wins], idx) => (
+                    <div
+                      key={pid}
+                      className="flex items-center justify-between font-pixel text-[11px] text-[#5e1d40]"
+                    >
+                      <span>
+                        {idx === 0 ? '👑 ' : `${idx + 1}. `}
+                        {namesMap[pid] || pid}
+                      </span>
+                      <span>
+                        {wins} {wins === 1 ? 'pista' : 'pistas'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="font-pixel text-xs text-[#5e2932]">
+                  {sessionConfig.p1Name}: {kartRaceWinner.p1Wins ?? 0} vs{' '}
+                  {kartRaceWinner.opponentName}: {kartRaceWinner.p2Wins ?? 0}
+                </p>
+              )}
+              {history.length > 0 && (
+                <div className="bg-[#fef2f8] border border-[#eab6d0] p-2 space-y-1 text-left">
+                  {history.map((entry, idx) => {
+                    const meta =
+                      KART_TRACK_THEMES.find((m) => m.id === entry.track) ||
+                      KART_TRACK_THEMES[0];
+                    return (
+                      <div
+                        key={`${entry.track}-${idx}`}
+                        className="flex items-center justify-between font-body text-[11px] text-[#5e1d40]"
+                      >
+                        <span className="font-semibold">
+                          Pista {idx + 1}: {meta.emoji} {meta.label}
+                        </span>
+                        <span>🏅 {entry.winnerName}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {kartRaceWinner.iWon && (
+                <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1.5 px-2">
+                  +1 Copa Corazón Arcoíris · +50 monedas corazón
+                </p>
+              )}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.playClick(sfxEnabled, volume);
+                    if (kartRaceWinner.isLocal) {
+                      raceStartQueueRef.current = {
+                        opponentName: kartRaceWinner.opponentName,
+                        isLocal: true,
+                        challengerSlot: true,
+                        trackTheme: kartRaceWinner.trackTheme,
+                      };
+                    } else if (kartRaceWinner.opponentId) {
+                      onlineClientRef.current?.sendRaceInvite(
+                        kartRaceWinner.opponentId,
+                        kartRaceWinner.trackTheme
+                      );
+                      showToast(
+                        `🏆 Revancha de Copa (3 Pistas) enviada a ${kartRaceWinner.opponentName}`
+                      );
+                    }
+                    setKartRaceWinner(null);
+                  }}
+                  className="flex-1 min-h-[40px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-[10px] text-[#114a28]"
+                >
+                  ¡Nueva Copa (3 Pistas)!
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setKartRaceWinner(null)}
+                  className="flex-1 min-h-[40px] bg-[#ffe8f2] hover:bg-[#ffd6e8] border-2 border-[#e68cb0] font-pixel text-xs text-[#b84479]"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Encontrar el Conejo Winner Modal */}
       {findRabbitWinner && (

@@ -454,8 +454,8 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                   },
                   {
                     id: 'kart_race' as MultiplayerGameId,
-                    title: '🏎️ Carrera Bocas (Circuito y Escudos)',
-                    desc: 'Circuito aleatorio o elige entre 6 pistas. Recoge tomates, el tomate morado gigante que persigue al 1.º y escudos inmunes 2 s.',
+                    title: '🏆 Carrera Bocas · Copa Corazón Arcoíris (3 Pistas)',
+                    desc: '3 pistas seguidas por copa. Gana quien más pistas gane para recibir la Copa Corazón Arcoíris. Con escudos 2s y tomate morado gigante.',
                   },
                   {
                     id: 'find_rabbit' as MultiplayerGameId,
@@ -474,8 +474,8 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                   },
                   {
                     id: 'parkour' as MultiplayerGameId,
-                    title: '☁️ Parkour Arcoíris (Estilo Roblox)',
-                    desc: 'Plataformas móviles de colores vivos que suben y bajan. ¡Toca la nube al final para flotar 1 min 30 s por toda la sala!',
+                    title: '☁️ Parkour Arcoíris 10x (Estilo Roblox)',
+                    desc: 'Recorrido 10 veces más largo con más de 100 plataformas móviles, múltiples checkpoints y nube voladora por 1 min 30 s al final.',
                   },
                   {
                     id: 'tomato_soccer' as MultiplayerGameId,

@@ -267,6 +267,29 @@ export interface OnlineClientCallbacks {
     targetLaps: number;
     trackTheme?: KartTrackTheme;
     trackSequence?: KartTrackTheme[];
+    seriesIndex?: number;
+    totalTracks?: number;
+    seriesWins?: Record<string, number>;
+    seriesHistory?: Array<{
+      track: KartTrackTheme;
+      winnerId: string;
+      winnerName: string;
+    }>;
+  }) => void;
+  onRaceNextTrack?: (payload: {
+    trackWinnerId: string;
+    trackWinnerName: string;
+    finishedTrack: KartTrackTheme;
+    nextTrackTheme: KartTrackTheme;
+    seriesIndex: number;
+    totalTracks: number;
+    seriesWins: Record<string, number>;
+    seriesHistory: Array<{
+      track: KartTrackTheme;
+      winnerId: string;
+      winnerName: string;
+    }>;
+    countdownSec: number;
   }) => void;
   onRaceDeclined?: (payload: { fromId: string; fromName: string }) => void;
   onRaceGo?: () => void;
@@ -310,6 +333,15 @@ export interface OnlineClientCallbacks {
     winnerId: string;
     winnerName: string;
     laps: Record<string, number>;
+    seriesWins?: Record<string, number>;
+    seriesHistory?: Array<{
+      track: KartTrackTheme;
+      winnerId: string;
+      winnerName: string;
+    }>;
+    isGrandPrixCup?: boolean;
+    totalTracks?: number;
+    participantNames?: Record<string, string>;
   }) => void;
   onRaceEnded?: (payload: { byName: string }) => void;
   onRabbitInvite?: (payload: { fromId: string; fromName: string }) => void;
@@ -662,7 +694,15 @@ export class OnlineRoomClient {
     phase: 'countdown' | 'racing';
     targetLaps: number;
     trackTheme: KartTrackTheme;
-    trackSequence?: KartTrackTheme[];
+    trackSequence: KartTrackTheme[];
+    seriesIndex: number;
+    totalTracks: number;
+    seriesWins: Record<string, number>;
+    seriesHistory: Array<{
+      track: KartTrackTheme;
+      winnerId: string;
+      winnerName: string;
+    }>;
     participants: string[];
     names: Record<string, string>;
     laps: Record<string, number>;
@@ -2253,11 +2293,15 @@ export class OnlineRoomClient {
             ? rawChoice
             : 'crimson'
         ) as KartTrackChoice;
-        const trackSequence =
-          trackChoice === 'random' ? generateRandomTrackSequence(3) : undefined;
-        const initialTheme: KartTrackTheme = trackSequence
-          ? trackSequence[0]
-          : (trackChoice as KartTrackTheme);
+        const allShuffled = generateRandomTrackSequence(6);
+        const trackSequence: KartTrackTheme[] =
+          trackChoice === 'random'
+            ? allShuffled.slice(0, 3)
+            : [
+                trackChoice as KartTrackTheme,
+                ...allShuffled.filter((t) => t !== trackChoice).slice(0, 2),
+              ];
+        const initialTheme: KartTrackTheme = trackSequence[0] || 'crimson';
         if (accepted && challengerId) {
           this.stopRaceTimers();
           const participantIds = Array.from(
@@ -2270,10 +2314,12 @@ export class OnlineRoomClient {
           ).slice(0, 4);
           const participantNames: Record<string, string> = {};
           const participantLaps: Record<string, number> = {};
+          const seriesWins: Record<string, number> = {};
           participantIds.forEach((pid) => {
             participantNames[pid] =
               pid === senderUid ? senderName : this.getPlayerName(pid);
             participantLaps[pid] = 1;
+            seriesWins[pid] = 0;
           });
           this.raceMatch = {
             active: true,
@@ -2281,6 +2327,10 @@ export class OnlineRoomClient {
             targetLaps: 3,
             trackTheme: initialTheme,
             trackSequence,
+            seriesIndex: 0,
+            totalTracks: 3,
+            seriesWins,
+            seriesHistory: [],
             participants: participantIds,
             names: participantNames,
             laps: participantLaps,
@@ -2297,6 +2347,10 @@ export class OnlineRoomClient {
             targetLaps: 3,
             trackTheme: initialTheme,
             trackSequence,
+            seriesIndex: 0,
+            totalTracks: 3,
+            seriesWins: { ...seriesWins },
+            seriesHistory: [],
           });
           this.raceMatch.timer = setTimeout(() => {
             if (!this.raceMatch || !this.raceMatch.active || this.closedByUser) return;
@@ -2322,13 +2376,70 @@ export class OnlineRoomClient {
         );
         m.laps[senderUid] = nextLap;
         if (nextLap > m.targetLaps) {
-          const finalLaps = { ...m.laps };
-          this.stopRaceTimers();
-          this.emitEvent('race:win', {
+          const finishedTrack = m.trackTheme;
+          const winnerName = m.names[senderUid] || senderName;
+          m.seriesWins[senderUid] = (m.seriesWins[senderUid] || 0) + 1;
+          m.seriesHistory.push({
+            track: finishedTrack,
             winnerId: senderUid,
-            winnerName: senderName,
-            laps: finalLaps,
+            winnerName,
           });
+          if (m.seriesIndex + 1 < m.totalTracks) {
+            m.seriesIndex += 1;
+            const nextTheme = m.trackSequence[m.seriesIndex] || 'crimson';
+            m.trackTheme = nextTheme;
+            m.phase = 'countdown';
+            m.participants.forEach((pid) => {
+              m.laps[pid] = 1;
+            });
+            if (m.timer) {
+              clearTimeout(m.timer);
+              m.timer = null;
+            }
+            this.emitEvent('race:next_track', {
+              trackWinnerId: senderUid,
+              trackWinnerName: winnerName,
+              finishedTrack,
+              nextTrackTheme: nextTheme,
+              seriesIndex: m.seriesIndex,
+              totalTracks: m.totalTracks,
+              seriesWins: { ...m.seriesWins },
+              seriesHistory: [...m.seriesHistory],
+              countdownSec: 4,
+            });
+            m.timer = setTimeout(() => {
+              if (!this.raceMatch || !this.raceMatch.active || this.closedByUser) return;
+              this.raceMatch.phase = 'racing';
+              this.emitEvent('race:go', {});
+            }, 4000);
+          } else {
+            const finalLaps = { ...m.laps };
+            const finalWins = { ...m.seriesWins };
+            const finalHistory = [...m.seriesHistory];
+            const finalNames = { ...m.names };
+            const totalTracks = m.totalTracks;
+            let cupWinnerId = senderUid;
+            let bestWins = finalWins[senderUid] || 0;
+            m.participants.forEach((pid) => {
+              const w = finalWins[pid] || 0;
+              if (w > bestWins) {
+                bestWins = w;
+                cupWinnerId = pid;
+              }
+            });
+            const cupWinnerName = finalNames[cupWinnerId] || winnerName;
+            this.stopRaceTimers();
+            this.emitEvent('race:win', {
+              winnerId: cupWinnerId,
+              winnerName: cupWinnerName,
+              laps: finalLaps,
+              seriesWins: finalWins,
+              seriesHistory: finalHistory,
+              isGrandPrixCup: true,
+              totalTracks,
+              participantNames: finalNames,
+            });
+          }
         } else {
           this.emitEvent('race:lap_sync', {
             playerId: senderUid,
@@ -2910,6 +3021,15 @@ export class OnlineRoomClient {
           participantNames[String(k)] = String(v || 'Jugador');
         });
       }
+      const seriesWins: Record<string, number> = {};
+      if (msg.seriesWins && typeof msg.seriesWins === 'object') {
+        Object.entries(msg.seriesWins as Record<string, unknown>).forEach(([k, v]) => {
+          seriesWins[String(k)] = Number(v || 0);
+        });
+      }
+      const seriesHistory = Array.isArray(msg.seriesHistory)
+        ? (msg.seriesHistory as Array<{ track: KartTrackTheme; winnerId: string; winnerName: string }>)
+        : [];
       this.callbacks.onRaceStart?.({
         challengerId: String(msg.challengerId || ''),
         challengerName: String(msg.challengerName || 'Jugador'),
@@ -2921,6 +3041,10 @@ export class OnlineRoomClient {
         targetLaps: Number(msg.targetLaps || 3),
         trackTheme,
         trackSequence: trackSequence && trackSequence.length > 0 ? trackSequence : undefined,
+        seriesIndex: Number(msg.seriesIndex || 0),
+        totalTracks: Number(msg.totalTracks || 3),
+        seriesWins: Object.keys(seriesWins).length > 0 ? seriesWins : undefined,
+        seriesHistory,
       });
     } else if (kind === 'race:declined' && fromOther) {
       this.callbacks.onRaceDeclined?.({
@@ -2969,11 +3093,59 @@ export class OnlineRoomClient {
         lap: Number(msg.lap || 1),
         laps: (msg.laps as Record<string, number>) || {},
       });
+    } else if (kind === 'race:next_track') {
+      const validThemes = ['crimson', 'snow', 'dark_forest', 'rocks', 'underwater', 'skate'];
+      const finishedTrack = validThemes.includes(String(msg.finishedTrack || ''))
+        ? (String(msg.finishedTrack) as KartTrackTheme)
+        : 'crimson';
+      const nextTrackTheme = validThemes.includes(String(msg.nextTrackTheme || ''))
+        ? (String(msg.nextTrackTheme) as KartTrackTheme)
+        : 'crimson';
+      const seriesWins: Record<string, number> = {};
+      if (msg.seriesWins && typeof msg.seriesWins === 'object') {
+        Object.entries(msg.seriesWins as Record<string, unknown>).forEach(([k, v]) => {
+          seriesWins[String(k)] = Number(v || 0);
+        });
+      }
+      const seriesHistory = Array.isArray(msg.seriesHistory)
+        ? (msg.seriesHistory as Array<{ track: KartTrackTheme; winnerId: string; winnerName: string }>)
+        : [];
+      this.callbacks.onRaceNextTrack?.({
+        trackWinnerId: String(msg.trackWinnerId || ''),
+        trackWinnerName: String(msg.trackWinnerName || 'Jugador'),
+        finishedTrack,
+        nextTrackTheme,
+        seriesIndex: Number(msg.seriesIndex || 0),
+        totalTracks: Number(msg.totalTracks || 3),
+        seriesWins,
+        seriesHistory,
+        countdownSec: Number(msg.countdownSec || 4),
+      });
     } else if (kind === 'race:win') {
+      const seriesWins: Record<string, number> = {};
+      if (msg.seriesWins && typeof msg.seriesWins === 'object') {
+        Object.entries(msg.seriesWins as Record<string, unknown>).forEach(([k, v]) => {
+          seriesWins[String(k)] = Number(v || 0);
+        });
+      }
+      const seriesHistory = Array.isArray(msg.seriesHistory)
+        ? (msg.seriesHistory as Array<{ track: KartTrackTheme; winnerId: string; winnerName: string }>)
+        : [];
+      const participantNames: Record<string, string> = {};
+      if (msg.participantNames && typeof msg.participantNames === 'object') {
+        Object.entries(msg.participantNames as Record<string, unknown>).forEach(([k, v]) => {
+          participantNames[String(k)] = String(v || 'Jugador');
+        });
+      }
       this.callbacks.onRaceWin?.({
         winnerId: String(msg.winnerId || ''),
         winnerName: String(msg.winnerName || 'Jugador'),
         laps: (msg.laps as Record<string, number>) || {},
+        seriesWins: Object.keys(seriesWins).length > 0 ? seriesWins : undefined,
+        seriesHistory,
+        isGrandPrixCup: Boolean(msg.isGrandPrixCup),
+        totalTracks: Number(msg.totalTracks || 3),
+        participantNames: Object.keys(participantNames).length > 0 ? participantNames : undefined,
       });
     } else if (kind === 'race:ended') {
       this.callbacks.onRaceEnded?.({
