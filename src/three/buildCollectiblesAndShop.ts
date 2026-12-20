@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { AABB } from './schoolMapData';
-import type { ElevatedSurface, InteractiveObject } from './buildSchoolWorld';
+import type { BuildingRuntime, ElevatedSurface, InteractiveObject } from './buildSchoolWorld';
 
 export type PowerUpQuestKind = 'highJump' | 'superSpeed' | 'tinyMode';
 
@@ -30,6 +30,7 @@ export interface CollectiblesAndShopDeps {
   group: THREE.Group;
   colliders: AABB[];
   elevatedSurfaces: ElevatedSurface[];
+  buildings: BuildingRuntime[];
   registerInteractive: (item: InteractiveObject, targetMesh: THREE.Object3D) => void;
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T;
   trackMat: <T extends THREE.Material>(m: T) => T;
@@ -49,7 +50,7 @@ export interface CollectiblesAndShopRuntime {
   update: (dt: number, elapsed: number) => void;
 }
 
-export const SHOP_POSITION = { x: -49.0, z: -0.4 };
+export const SHOP_POSITION = { x: 185.0, z: -48.0 };
 
 function createRainbowHeartCoinTexture(maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -121,6 +122,135 @@ function createShopBannerTexture(maxAniso: number): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(1, maxAniso);
+  return tex;
+}
+
+function createOxxoSignTexture(maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+
+  // Iconic bold crimson red & golden yellow stripes
+  ctx.fillStyle = '#d91e2b';
+  ctx.fillRect(0, 0, 512, 192);
+  ctx.fillStyle = '#ffcb05';
+  ctx.fillRect(0, 0, 512, 22);
+  ctx.fillRect(0, 170, 512, 22);
+
+  // White inner rounded plaque behind OXXO letters
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.roundRect(74, 34, 364, 124, 24);
+  ctx.fill();
+  ctx.strokeStyle = '#ffcb05';
+  ctx.lineWidth = 8;
+  ctx.stroke();
+
+  // Bold iconic red OXXO text
+  ctx.fillStyle = '#d91e2b';
+  ctx.font = '900 108px "Arial Black", Impact, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('OXXO', 256, 102);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(1, maxAniso);
+  return tex;
+}
+
+function createClosedRegisterSignTexture(maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 384;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, 384, 192);
+  ctx.fillStyle = '#d91e2b';
+  ctx.fillRect(0, 0, 384, 72);
+  ctx.strokeStyle = '#d91e2b';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 374, 182);
+
+  ctx.fillStyle = '#ffeb3b';
+  ctx.font = '900 44px "Arial Black", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('CERRADA', 192, 39);
+
+  ctx.fillStyle = '#222222';
+  ctx.font = 'bold 28px sans-serif';
+  ctx.fillText('CAJA 2 NO DISPONIBLE', 192, 114);
+  ctx.fillStyle = '#b91c1c';
+  ctx.font = 'bold 24px sans-serif';
+  ctx.fillText('Pase a Caja 1  →', 192, 152);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(1, maxAniso);
+  return tex;
+}
+
+function createOpenRegisterSignTexture(maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#15803d';
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.strokeStyle = '#ffcb05';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 248, 120);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 34px "Arial Black", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('CAJA 1', 128, 46);
+  ctx.fillStyle = '#ffe033';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.fillText('ABIERTA', 128, 88);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(1, maxAniso);
+  return tex;
+}
+
+function createOxxoTileFloorTexture(maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#f5f1e6';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 4; y++) {
+    for (let x = 0; x < 4; x++) {
+      ctx.fillStyle = (x + y) % 2 === 0 ? '#fcf9f2' : '#eae2d0';
+      ctx.fillRect(x * 64 + 1, y * 64 + 1, 62, 62);
+    }
+  }
+  ctx.strokeStyle = '#d3cbb8';
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= 256; i += 64) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, 256);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(256, i);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(5, 4);
   tex.anisotropy = Math.max(1, maxAniso);
   return tex;
 }
@@ -241,12 +371,13 @@ export function buildCollectiblesAndShop(
     group,
     colliders,
     elevatedSurfaces,
+    buildings,
     registerInteractive,
     trackGeo,
     trackMat,
     trackTex,
     addDarkEdges,
-    darkTrimMat,
+    darkTrimMat: _darkTrimMat,
     woodMat,
     maxAnisotropy,
   } = deps;
@@ -328,173 +459,523 @@ export function buildCollectiblesAndShop(
   });
 
   // =========================================================================
-  // 2. TIENDITA ARCOÍRIS BOOTH + VENDEDORA MOCHI (Comercio / Shop)
+  // 2. GRAND MEXICAN OXXO STORE OUTSIDE THE SCHOOL (22m x 16m walk-in!)
   // =========================================================================
   const sx = SHOP_POSITION.x;
   const sz = SHOP_POSITION.z;
+  const W = 22.0;
+  const D = 16.0;
+  const H = 6.8;
   const shopG = new THREE.Group();
   shopG.position.set(sx, 0, sz);
 
-  const boothPinkMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xffd7ea, roughness: 0.55 })
+  const oxxoRedMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xd91e2b, roughness: 0.36, metalness: 0.08 })
   );
-  const boothCreamMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xfffaf4, roughness: 0.65 })
+  const oxxoYellowMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xffcb05, roughness: 0.34, metalness: 0.1 })
+  );
+  const oxxoWhiteMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xf9fafb, roughness: 0.62 })
+  );
+  const tileFloorTex = trackTex(createOxxoTileFloorTexture(maxAnisotropy));
+  const tileFloorMat = trackMat(
+    new THREE.MeshStandardMaterial({ map: tileFloorTex, roughness: 0.38, metalness: 0.05 })
+  );
+  const oxxoSignTex = trackTex(createOxxoSignTexture(maxAnisotropy));
+  const oxxoSignMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: oxxoSignTex,
+      emissive: 0xffffff,
+      emissiveMap: oxxoSignTex,
+      emissiveIntensity: 0.36,
+      roughness: 0.28,
+    })
+  );
+  const closedSignTex = trackTex(createClosedRegisterSignTexture(maxAnisotropy));
+  const closedSignMat = trackMat(
+    new THREE.MeshStandardMaterial({ map: closedSignTex, roughness: 0.3 })
+  );
+  const openSignTex = trackTex(createOpenRegisterSignTexture(maxAnisotropy));
+  const openSignMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: openSignTex,
+      emissive: 0x16a34a,
+      emissiveIntensity: 0.25,
+      roughness: 0.3,
+    })
   );
   const awningTex = trackTex(createRainbowAwningTexture(maxAnisotropy));
   const awningMat = trackMat(
     new THREE.MeshStandardMaterial({ map: awningTex, roughness: 0.42 })
   );
-  const bannerTex = trackTex(createShopBannerTexture(maxAnisotropy));
-  const bannerMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.4 })
+  const glassFrontMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xdff4ff,
+      transparent: true,
+      opacity: 0.32,
+      roughness: 0.08,
+      metalness: 0.1,
+      clearcoat: 1.0,
+      depthWrite: false,
+    })
+  );
+  const darkMetalMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x262934, roughness: 0.38, metalness: 0.65 })
+  );
+  const coolerLightMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xdaf4ff,
+      emissive: 0xb7ebff,
+      emissiveIntensity: 0.85,
+      roughness: 0.2,
+    })
+  );
+  const parkingAsphaltMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x424a59, roughness: 0.9 })
   );
 
-  // Base platform (enlarged grand shop kiosk ~7.2m x 4.0m x 5.2m tall)
-  const deck = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(7.2, 0.2, 4.0)),
-    boothCreamMat
+  // Parking apron & walkway linking OXXO cleanly to East Avenue (x = 121)
+  const parkingApron = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(34, 20)),
+    parkingAsphaltMat
   );
-  deck.position.y = 0.1;
-  deck.receiveShadow = true;
-  addDarkEdges(deck);
-  shopG.add(deck);
+  parkingApron.rotation.x = -Math.PI / 2;
+  parkingApron.position.set(-2, 0.015, D / 2 + 8.5);
+  parkingApron.receiveShadow = true;
+  shopG.add(parkingApron);
 
-  // Front wooden & pink pastel counter (comfortable counter height 1.18m for Nubelle)
-  const counterBase = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(6.6, 1.06, 0.96)),
-    boothPinkMat
+  // Connector asphalt path west to East Avenue (dx from store center -11 to -52)
+  const roadLink = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(42, 10)),
+    parkingAsphaltMat
   );
-  counterBase.position.set(0, 0.62, 1.05);
-  counterBase.castShadow = true;
-  addDarkEdges(counterBase);
-  const counterTop = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(6.9, 0.14, 1.24)),
-    woodMat
-  );
-  counterTop.position.set(0, 1.2, 1.05);
-  counterTop.castShadow = true;
-  addDarkEdges(counterTop);
-  shopG.add(counterBase, counterTop);
+  roadLink.rotation.x = -Math.PI / 2;
+  roadLink.position.set(-32, 0.015, D / 2 + 7.5);
+  roadLink.receiveShadow = true;
+  shopG.add(roadLink);
 
-  // Tall back wall & corner support posts
-  const backWall = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(6.6, 4.4, 0.3)),
-    boothCreamMat
-  );
-  backWall.position.set(0, 2.3, -1.65);
-  backWall.castShadow = true;
-  addDarkEdges(backWall);
-  shopG.add(backWall);
+  // Painted parking stripes + iconic yellow curb wheel-stops
+  const stripeMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  for (let i = 0; i < 4; i++) {
+    const px = -8 + i * 5.2;
+    const stripe = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(0.28, 6.2)),
+      stripeMat
+    );
+    stripe.rotation.x = -Math.PI / 2;
+    stripe.position.set(px, 0.025, D / 2 + 4.4);
+    shopG.add(stripe);
+    const curb = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(2.6, 0.18, 0.34)),
+      oxxoYellowMat
+    );
+    curb.position.set(px + 2.4, 0.09, D / 2 + 1.55);
+    shopG.add(curb);
+  }
 
-  const postGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 4.65, 10));
-  [
-    [-3.15, 1.5],
-    [3.15, 1.5],
-    [-3.15, -1.6],
-    [3.15, -1.6],
-  ].forEach(([px, pz]) => {
-    const post = new THREE.Mesh(postGeo, boothPinkMat);
-    post.position.set(px, 2.45, pz);
-    addDarkEdges(post);
-    shopG.add(post);
+  // Interior ceramic tile floor (slightly raised to avoid Z-fighting)
+  const floor = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(W, 0.16, D)),
+    tileFloorMat
+  );
+  floor.position.y = 0.08;
+  floor.receiveShadow = true;
+  shopG.add(floor);
+
+  // Side & back solid walls with OXXO red/yellow exterior banding
+  const addWallSeg = (lx: number, ly: number, lz: number, lw: number, lh: number, ld: number, mat: THREE.Material, col = true) => {
+    const wMesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(lw, lh, ld)), mat);
+    wMesh.position.set(lx, ly, lz);
+    wMesh.castShadow = true;
+    wMesh.receiveShadow = true;
+    addDarkEdges(wMesh);
+    shopG.add(wMesh);
+    if (col) {
+      colliders.push({
+        minX: sx + lx - lw / 2,
+        maxX: sx + lx + lw / 2,
+        minZ: sz + lz - ld / 2,
+        maxZ: sz + lz + ld / 2,
+      });
+    }
+  };
+  // Back wall (-Z)
+  addWallSeg(0, H / 2, -D / 2, W, H, 0.5, oxxoWhiteMat);
+  // Left wall (-X) & Right wall (+X)
+  addWallSeg(-W / 2, H / 2, 0, 0.5, H, D, oxxoWhiteMat);
+  addWallSeg(W / 2, H / 2, 0, 0.5, H, D, oxxoWhiteMat);
+  // Front wall split around wide 4.8m open walk-in doorway!
+  addWallSeg(-W / 4 - 1.2, 0.55, D / 2, W / 2 - 2.4, 1.1, 0.48, oxxoRedMat);
+  addWallSeg(W / 4 + 1.2, 0.55, D / 2, W / 2 - 2.4, 1.1, 0.48, oxxoRedMat);
+  // Big glass storefront windows flanking the entrance
+  addWallSeg(-W / 4 - 1.2, 3.0, D / 2, W / 2 - 2.6, 3.8, 0.14, glassFrontMat, false);
+  addWallSeg(W / 4 + 1.2, 3.0, D / 2, W / 2 - 2.6, 3.8, 0.14, glassFrontMat, false);
+  // Front door columns & open frame
+  addWallSeg(-2.55, 2.5, D / 2, 0.42, 5.0, 0.55, darkMetalMat, false);
+  addWallSeg(2.55, 2.5, D / 2, 0.42, 5.0, 0.55, darkMetalMat, false);
+
+  // Exterior iconic OXXO red & yellow wraparound fascia stripes
+  const frontRedBand = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(W + 0.6, 1.55, 0.35)),
+    oxxoRedMat
+  );
+  frontRedBand.position.set(0, H - 0.55, D / 2 + 0.15);
+  const frontYellowBand = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(W + 0.65, 0.45, 0.38)),
+    oxxoYellowMat
+  );
+  frontYellowBand.position.set(0, H - 1.48, D / 2 + 0.17);
+  const sideBandL = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.3, 1.1, D + 0.5)),
+    oxxoRedMat
+  );
+  sideBandL.position.set(-W / 2 - 0.15, H - 0.6, 0);
+  const sideBandR = sideBandL.clone();
+  sideBandR.position.x = W / 2 + 0.15;
+  const sideYellowL = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.32, 0.38, D + 0.55)),
+    oxxoYellowMat
+  );
+  sideYellowL.position.set(-W / 2 - 0.16, H - 1.32, 0);
+  const sideYellowR = sideYellowL.clone();
+  sideYellowR.position.x = W / 2 + 0.16;
+  shopG.add(frontRedBand, frontYellowBand, sideBandL, sideBandR, sideYellowL, sideYellowR);
+
+  // Huge Glowing OXXO Front Signboard
+  const mainSign = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(8.6, 2.9, 0.45)),
+    oxxoSignMat
+  );
+  mainSign.position.set(0, H + 0.9, D / 2 + 0.25);
+  addDarkEdges(mainSign);
+  shopG.add(mainSign);
+
+  // Side tall totem pole outside parking lot with OXXO logo
+  const poleMesh = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.28, 0.34, 10.5, 10)),
+    darkMetalMat
+  );
+  poleMesh.position.set(-W / 2 - 3.2, 5.25, D / 2 + 5.0);
+  const totemSign = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(4.6, 2.2, 0.6)),
+    oxxoSignMat
+  );
+  totemSign.position.set(-W / 2 - 3.2, 10.2, D / 2 + 5.0);
+  shopG.add(poleMesh, totemSign);
+  colliders.push({
+    minX: sx - W / 2 - 3.6,
+    maxX: sx - W / 2 - 2.8,
+    minZ: sz + D / 2 + 4.6,
+    maxZ: sz + D / 2 + 5.4,
   });
 
-  // Sloped rainbow striped awning roof
-  const awning = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(7.8, 0.28, 4.8)),
-    awningMat
+  // Hideable Roof Group (automatically hides when player walks inside OXXO!)
+  const roofGroup = new THREE.Group();
+  const roofSlab = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(W + 1.4, 0.45, D + 1.4)),
+    oxxoWhiteMat
   );
-  awning.position.set(0, 4.82, 0.1);
-  awning.rotation.x = 0.14;
-  awning.castShadow = true;
-  addDarkEdges(awning);
-  shopG.add(awning);
-
-  // Front signboard above awning
-  const signBoard = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(6.4, 1.65, 0.2)),
-    bannerMat
+  roofSlab.position.set(0, H + 0.22, 0);
+  roofSlab.castShadow = true;
+  addDarkEdges(roofSlab);
+  const frontOverhang = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(W + 1.4, 0.28, 2.8)),
+    oxxoRedMat
   );
-  signBoard.position.set(0, 5.75, 1.4);
-  addDarkEdges(signBoard);
-  shopG.add(signBoard);
+  frontOverhang.position.set(0, 5.15, D / 2 + 1.4);
+  frontOverhang.castShadow = true;
+  roofGroup.add(roofSlab, frontOverhang);
+  shopG.add(roofGroup);
 
-  // Display heart coin + mini star on counter top
+  buildings.push({
+    spec: {
+      id: 'tiendita-oxxo',
+      name: 'OXXO Arcoíris',
+      kind: 'shop',
+      cx: sx,
+      cz: sz,
+      width: W,
+      depth: D,
+      height: H,
+      wallColor: 0xffffff,
+      roofColor: 0xd91e2b,
+      doorSide: 'south',
+      signText: 'OXXO',
+    },
+    roofGroup,
+    interiorBounds: {
+      minX: sx - W / 2 - 0.6,
+      maxX: sx + W / 2 + 0.6,
+      minZ: sz - D / 2 - 0.6,
+      maxZ: sz + D / 2 + 0.6,
+    },
+  });
+
+  // --- Back Wall Beverage Refrigerators (Glowing Coolers!) ---
+  const productColors = [0xff3b5c, 0xffa62b, 0xffe033, 0x2fd654, 0x29a9ff, 0x9b5de5, 0xff70a6];
+  const prodGeo = trackGeo(new THREE.BoxGeometry(0.46, 0.56, 0.34));
+  const bottleGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.12, 0.42, 8));
+  const prodMats = productColors.map((col) =>
+    trackMat(new THREE.MeshStandardMaterial({ color: col, roughness: 0.35 }))
+  );
+
+  for (let c = 0; c < 4; c++) {
+    const cx = -3.8 + c * 3.6;
+    const coolerBox = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(3.2, 4.1, 1.35)),
+      darkMetalMat
+    );
+    coolerBox.position.set(cx, 2.2, -D / 2 + 1.1);
+    const coolerBack = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(2.85, 3.5, 0.12)),
+      coolerLightMat
+    );
+    coolerBack.position.set(cx, 2.25, -D / 2 + 0.56);
+    shopG.add(coolerBox, coolerBack);
+    for (let row = 0; row < 4; row++) {
+      const shelfY = 1.05 + row * 0.8;
+      for (let b = 0; b < 5; b++) {
+        const bottle = new THREE.Mesh(
+          bottleGeo,
+          prodMats[(c + row + b) % prodMats.length]
+        );
+        bottle.position.set(cx - 1.05 + b * 0.52, shelfY, -D / 2 + 1.15);
+        shopG.add(bottle);
+      }
+    }
+    const glassDoor = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(2.9, 3.55, 0.08)),
+      glassFrontMat
+    );
+    glassDoor.position.set(cx, 2.22, -D / 2 + 1.78);
+    shopG.add(glassDoor);
+  }
+
+  // --- Left Corner: Coffee / Andatti Station ---
+  const coffeeCounter = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(4.4, 1.1, 1.4)),
+    oxxoRedMat
+  );
+  coffeeCounter.position.set(-W / 2 + 2.6, 0.65, -D / 2 + 1.4);
+  const coffeeMach = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(1.4, 1.25, 0.9)),
+    darkMetalMat
+  );
+  coffeeMach.position.set(-W / 2 + 2.6, 1.82, -D / 2 + 1.3);
+  shopG.add(coffeeCounter, coffeeMach);
+  colliders.push({
+    minX: sx - W / 2 + 0.4,
+    maxX: sx - W / 2 + 4.8,
+    minZ: sz - D / 2 + 0.6,
+    maxZ: sz - D / 2 + 2.2,
+  });
+
+  // --- 3 Wide Product Gondola Aisles (chips, snacks, tomato cans, cookies!) ---
+  const shelfFrameGeo = trackGeo(new THREE.BoxGeometry(1.2, 2.45, 5.4));
+  [
+    [-1.2, -0.4],
+    [4.0, -0.4],
+    [8.2, -0.4],
+  ].forEach(([gx, gz], gIdx) => {
+    const rack = new THREE.Mesh(shelfFrameGeo, oxxoWhiteMat);
+    rack.position.set(gx, 1.38, gz);
+    rack.castShadow = true;
+    addDarkEdges(rack);
+    shopG.add(rack);
+    const cap = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(1.26, 0.25, 5.5)),
+      oxxoRedMat
+    );
+    cap.position.set(gx, 2.66, gz);
+    shopG.add(cap);
+    // Colorful stocked products on both sides & 3 tiers!
+    [-0.68, 0.68].forEach((sideX) => {
+      for (let tier = 0; tier < 3; tier++) {
+        for (let k = 0; k < 7; k++) {
+          const item = new THREE.Mesh(
+            prodGeo,
+            prodMats[(gIdx * 3 + tier * 2 + k) % prodMats.length]
+          );
+          item.position.set(gx + sideX, 0.72 + tier * 0.72, gz - 2.1 + k * 0.7);
+          shopG.add(item);
+        }
+      }
+    });
+    colliders.push({
+      minX: sx + gx - 0.75,
+      maxX: sx + gx + 0.75,
+      minZ: sz + gz - 2.8,
+      maxZ: sz + gz + 2.8,
+    });
+  });
+
+  // --- 2 CHECKOUT REGISTERS ("CAJA 1 ABIERTA" + "CAJA 2 CERRADA" ALWAYS!) ---
+  const buildRegisterCounter = (lx: number, lz: number, isOpen: boolean) => {
+    const cg = new THREE.Group();
+    cg.position.set(lx, 0, lz);
+    const base = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(3.8, 1.15, 1.35)),
+      oxxoRedMat
+    );
+    base.position.y = 0.72;
+    base.castShadow = true;
+    addDarkEdges(base);
+    const top = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(4.0, 0.14, 1.55)),
+      woodMat
+    );
+    top.position.y = 1.34;
+    addDarkEdges(top);
+    const registerBody = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.9, 0.45, 0.75)),
+      darkMetalMat
+    );
+    registerBody.position.set(0.8, 1.62, 0.1);
+    const monitor = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.75, 0.56, 0.12)),
+      darkMetalMat
+    );
+    monitor.position.set(0.8, 2.02, -0.1);
+    const signPole = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 2.1, 8)),
+      darkMetalMat
+    );
+    signPole.position.set(-1.35, 2.35, -0.3);
+    const overheadSign = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(1.7, 0.85, 0.14)),
+      isOpen ? openSignMat : closedSignMat
+    );
+    overheadSign.position.set(-1.35, 3.4, -0.3);
+    cg.add(base, top, registerBody, monitor, signPole, overheadSign);
+
+    if (!isOpen) {
+      // PERMANENT large counter placard screaming "CERRADA - PASE A CAJA 1"
+      const placardStand = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(2.0, 1.0, 0.16)),
+        closedSignMat
+      );
+      placardStand.position.set(0, 1.9, 0.35);
+      placardStand.rotation.x = -0.18;
+      cg.add(placardStand);
+    }
+
+    shopG.add(cg);
+    colliders.push({
+      minX: sx + lx - 2.0,
+      maxX: sx + lx + 2.0,
+      minZ: sz + lz - 0.85,
+      maxZ: sz + lz + 0.85,
+    });
+  };
+
+  // Caja 1 (ABIERTA) on West front side, Caja 2 (SIEMPRE CERRADA) next to it!
+  buildRegisterCounter(-7.2, 4.1, true);
+  buildRegisterCounter(-7.2, 0.7, false);
+
+  // Display glowing heart coin + tomato on Caja 1
   const displayHeart = new THREE.Mesh(heartGeo, coinMat);
-  displayHeart.scale.setScalar(0.8);
-  displayHeart.position.set(-2.1, 1.72, 1.05);
+  displayHeart.scale.setScalar(0.82);
+  displayHeart.position.set(-8.3, 1.9, 4.1);
   const displayGem = new THREE.Mesh(
     trackGeo(new THREE.OctahedronGeometry(0.24, 0)),
     coinGoldMat
   );
-  displayGem.position.set(2.1, 1.55, 1.05);
+  displayGem.position.set(-5.8, 1.75, 4.1);
   shopG.add(displayHeart, displayGem);
 
-  // Shopkeeper NPC: Vendedora Mochi standing behind the counter!
+  // --- OXXO-UNIFORMED TENDERO / CAJERO standing behind Caja 1 ---
   const mochiG = new THREE.Group();
-  mochiG.position.set(0, 0.2, -0.25);
-  const mochiSkinMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xfff2f6, roughness: 0.5 })
+  mochiG.position.set(-7.2, 0.16, 2.75);
+  const clerkSkinMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xf4c7a8, roughness: 0.52 })
   );
-  const mochiApronMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xff94c2, roughness: 0.6 })
+  const clerkShirtMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xd91e2b, roughness: 0.55 })
   );
-  const mochiHairMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xfff099, roughness: 0.6 })
+  const clerkCollarMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xffcb05, roughness: 0.45 })
   );
+  const clerkPantsMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x1d2c4d, roughness: 0.7 })
+  );
+  const mLegs = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.46, 0.62, 0.3)),
+    clerkPantsMat
+  );
+  mLegs.position.y = 0.31;
   const mBody = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.28, 0.38, 0.85, 12)),
-    mochiApronMat
+    trackGeo(new THREE.BoxGeometry(0.62, 0.78, 0.36)),
+    clerkShirtMat
   );
-  mBody.position.y = 0.68;
+  mBody.position.y = 0.96;
   addDarkEdges(mBody);
+  // Iconic yellow OXXO polo stripe & badge
+  const mStripe = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.65, 0.12, 0.38)),
+    clerkCollarMat
+  );
+  mStripe.position.y = 1.08;
+  const mBadge = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.16, 0.1, 0.04)),
+    oxxoWhiteMat
+  );
+  mBadge.position.set(-0.16, 1.18, 0.19);
   const mHead = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(0.66, 0.54, 0.54)),
-    mochiSkinMat
+    trackGeo(new THREE.BoxGeometry(0.56, 0.54, 0.52)),
+    clerkSkinMat
   );
-  mHead.position.y = 1.42;
+  mHead.position.y = 1.62;
   addDarkEdges(mHead);
-  const mHair = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(0.7, 0.24, 0.58)),
-    mochiHairMat
+  const mCap = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.6, 0.2, 0.62)),
+    clerkShirtMat
   );
-  mHair.position.set(0, 1.66, -0.02);
-  addDarkEdges(mHair);
+  mCap.position.set(0, 1.9, 0.05);
+  const mCapBrim = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.54, 0.06, 0.32)),
+    clerkCollarMat
+  );
+  mCapBrim.position.set(0, 1.82, 0.36);
   const mWaveArm = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.08, 0.09, 0.45, 10)),
-    mochiApronMat
+    trackGeo(new THREE.CylinderGeometry(0.08, 0.09, 0.5, 10)),
+    clerkShirtMat
   );
-  mWaveArm.position.set(0.38, 1.08, 0.1);
-  mWaveArm.rotation.z = -0.65;
+  mWaveArm.position.set(0.42, 1.24, 0.12);
+  mWaveArm.rotation.z = -0.7;
   addDarkEdges(mWaveArm);
-  const mEyeMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x221730 }));
-  [-0.14, 0.14].forEach((ex) => {
+  const mEyeMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x1e1621 }));
+  [-0.13, 0.13].forEach((ex) => {
     const eye = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.045, 8, 8)), mEyeMat);
-    eye.position.set(ex, 1.44, 0.28);
+    eye.position.set(ex, 1.64, 0.27);
     mochiG.add(eye);
   });
-  mochiG.add(mBody, mHead, mHair, mWaveArm);
+  mochiG.add(mLegs, mBody, mStripe, mBadge, mHead, mCap, mCapBrim, mWaveArm);
   shopG.add(mochiG);
 
   group.add(shopG);
-
-  colliders.push({
-    minX: sx - 3.4,
-    maxX: sx + 3.4,
-    minZ: sz - 1.85,
-    maxZ: sz + 1.65,
-  });
 
   registerInteractive(
     {
       id: 'tiendita-arcoiris',
       kind: 'shop',
-      label: 'Tiendita Arcoíris',
-      actionLabel: 'Comerciar en Tiendita',
+      label: 'OXXO Arcoíris (Caja 1)',
+      actionLabel: 'Comprar en OXXO',
       mesh: shopG,
-      worldPos: new THREE.Vector3(sx, 1.3, sz + 1.9),
-      radius: 4.5,
+      worldPos: new THREE.Vector3(sx - 7.2, 1.3, sz + 5.6),
+      radius: 5.5,
+    },
+    shopG
+  );
+  registerInteractive(
+    {
+      id: 'oxxo-entrada',
+      kind: 'shop',
+      label: 'Entrada OXXO',
+      actionLabel: 'Entrar y comprar en OXXO',
+      mesh: shopG,
+      worldPos: new THREE.Vector3(sx, 1.3, sz + D / 2 + 1.5),
+      radius: 5.2,
     },
     shopG
   );

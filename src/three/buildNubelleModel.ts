@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { createNubelleTextures, NubelleTextureSet } from './nubelleTextures';
+import { buildRainbowTomatoBackpack } from './buildPetsAndBackpack';
 
 export type NubelleAccessoryId =
   | 'starWand'
   | 'heartGlasses'
   | 'cloudBackpack'
+  | 'tomatoRainbowBackpack'
   | 'rainbowWings'
   | 'starCrown'
   | 'starHeadband'
@@ -1379,10 +1381,21 @@ export function buildNubelleModel(maxAnisotropy = 4): NubelleRig {
     addOutline: (m, sx = 1.08, sy = sx, sz = sx) => addBlackOutline(m, sx, sy, sz),
   });
 
+  const tomatoRainbowBackpack = buildRainbowTomatoBackpack(
+    trackGeo,
+    trackMat,
+    trackExtraTex,
+    maxAnisotropy
+  );
+  tomatoRainbowBackpack.position.set(0, 1.14, -0.36);
+  tomatoRainbowBackpack.visible = false;
+  bodyGroup.add(tomatoRainbowBackpack);
+
   const accessories: Record<NubelleAccessoryId, THREE.Group> = {
     starWand,
     heartGlasses,
     cloudBackpack,
+    tomatoRainbowBackpack,
     rainbowWings,
     starCrown,
     ...themedHeadAccessories,

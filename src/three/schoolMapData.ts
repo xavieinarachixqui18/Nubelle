@@ -18,7 +18,8 @@ export type BuildingKind =
   | 'restroom'
   | 'booth'
   | 'house'
-  | 'detention';
+  | 'detention'
+  | 'shop';
 
 export type ClassSubject = 'math' | 'drawing' | 'english';
 

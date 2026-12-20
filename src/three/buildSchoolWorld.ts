@@ -2248,6 +2248,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     group,
     colliders,
     elevatedSurfaces,
+    buildings,
     registerInteractive,
     trackGeo,
     trackMat,

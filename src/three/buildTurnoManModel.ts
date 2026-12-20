@@ -5,6 +5,7 @@ import {
   NubelleAccessoryId,
   NubelleRig,
 } from './buildNubelleModel';
+import { buildRainbowTomatoBackpack } from './buildPetsAndBackpack';
 
 export type TurnoColorModeId =
   | 'red_black'
@@ -635,10 +636,24 @@ export function buildTurnoManModel(maxAnisotropy = 4): NubelleRig {
     },
   });
 
+  const tomatoRainbowBackpack = buildRainbowTomatoBackpack(
+    trackGeo,
+    trackMat,
+    (t) => {
+      textures.push(t);
+      return t;
+    },
+    maxAnisotropy
+  );
+  tomatoRainbowBackpack.position.set(0, 1.24, -0.46);
+  tomatoRainbowBackpack.visible = false;
+  bodyGroup.add(tomatoRainbowBackpack);
+
   const accessories: Record<NubelleAccessoryId, THREE.Group> = {
     starWand,
     heartGlasses,
     cloudBackpack,
+    tomatoRainbowBackpack,
     rainbowWings,
     starCrown,
     ...themedHeadAccessories,

@@ -4,8 +4,12 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import {
   ArrowLeft,
+  Backpack,
   Check,
+  Cloud,
+  Gamepad2,
   Hammer,
+  Heart,
   Map as MapIcon,
   MessageCircle,
   Mic,
@@ -15,6 +19,7 @@ import {
   PhoneOff,
   RotateCcw,
   Send,
+  Settings,
   ShoppingBag,
   Smile,
   Sparkles,
@@ -39,6 +44,12 @@ import {
   TurnoColorModeId,
 } from '../three/buildTurnoManModel';
 import { PowerUpQuestKind, SHOP_POSITION } from '../three/buildCollectiblesAndShop';
+import {
+  buildFluffyDogPet,
+  buildSphynxCatPet,
+  PetKind,
+  PetRig,
+} from '../three/buildPetsAndBackpack';
 import {
   buildMouthKartRig,
   buildRottenTomatoHazardMesh,
@@ -110,7 +121,7 @@ const DAY_CYCLE_META: Record<
   night: {
     emoji: '🌙',
     label: 'Noche',
-    directive: '🌙 ¡Es de noche! Ve a dormir o saldrán los muertos',
+    directive: '🌙 ¡Es de noche! Ve a casa a dormir para descansar',
   },
 };
 
@@ -233,7 +244,96 @@ const SHOP_CATALOG: ShopCatalogItem[] = [
     price: 9,
     emoji: '🧢',
   },
+  {
+    id: 'tomatoRainbowBackpack',
+    name: 'Mochila Arcoíris Tomate',
+    desc: '¡Super llamativa con arcoíris y tomates 3D! Guarda tu mascota y comida.',
+    price: 150,
+    emoji: '🎒',
+  },
 ];
+
+interface FoodCatalogItem {
+  id: string;
+  name: string;
+  desc: string;
+  price: number;
+  healHp: number;
+  emoji: string;
+}
+
+const OXXO_FOOD_CATALOG: FoodCatalogItem[] = [
+  {
+    id: 'botana',
+    name: 'Galletas / Botana',
+    desc: 'Snack rápido del OXXO. Recupera +20 de salud.',
+    price: 100,
+    healHp: 20,
+    emoji: '🍪',
+  },
+  {
+    id: 'refresco_papas',
+    name: 'Refresco y Papas',
+    desc: 'Clásico de la tienda. Recupera +35 de salud.',
+    price: 150,
+    healHp: 35,
+    emoji: '🍟',
+  },
+  {
+    id: 'torta_oxxo',
+    name: 'Torta / Burrito OXXO',
+    desc: 'Comida calientita. Recupera +55 de salud.',
+    price: 220,
+    healHp: 55,
+    emoji: '🌯',
+  },
+  {
+    id: 'combo_tomate',
+    name: 'Combo Tomate Arcoíris',
+    desc: 'Súper nutritivo. Recupera +80 de salud.',
+    price: 320,
+    healHp: 80,
+    emoji: '🍅',
+  },
+  {
+    id: 'banquete_oxxo',
+    name: 'Banquete Especial',
+    desc: '¡Salud al máximo! Recupera +100 de salud.',
+    price: 400,
+    healHp: 100,
+    emoji: '🍱',
+  },
+];
+
+interface PetCatalogItem {
+  id: PetKind;
+  name: string;
+  desc: string;
+  price: number;
+  emoji: string;
+}
+
+const PET_CATALOG: PetCatalogItem[] = [
+  {
+    id: 'fluffyDog',
+    name: 'Perro Peludo',
+    desc: '¡Muy esponjoso con física en su pelo! Te sigue, puedes acariciarlo y jugar.',
+    price: 1000,
+    emoji: '🐶',
+  },
+  {
+    id: 'sphynxCat',
+    name: 'Gato Sin Pelo',
+    desc: 'Piel brillante con enormes ojos saltones súper detallados y expresivos.',
+    price: 1000,
+    emoji: '🐱',
+  },
+];
+
+const SHOP_CLOUD_PRICE = 500;
+const SHOP_CLOUD_DURATION_SEC = 180; // 3 minutos (solo descuenta mientras se usa)
+
+type ShopTabId = 'food' | 'pets' | 'cloud' | 'accessories' | 'powerups';
 
 interface EconomyState {
   coins: number;
@@ -243,36 +343,55 @@ interface EconomyState {
   classesPassed: number;
   classesFailed: number;
   rainbowHeartCups: number;
+  ownedPets: PetKind[];
+  activePet: PetKind | null;
+  petHiddenInBackpack: boolean;
+  foodInventory: Record<string, number>;
+  playerHealth: number;
+  petHealth: number;
+  cloudFuelSec: number;
+  cloudActive: boolean;
 }
 
 const ECONOMY_STORAGE_KEY = 'pixel-heart-economy-v1';
 
+const DEFAULT_ECONOMY: EconomyState = {
+  coins: 0,
+  collectedIds: [],
+  owned: [],
+  equipped: {},
+  classesPassed: 0,
+  classesFailed: 0,
+  rainbowHeartCups: 0,
+  ownedPets: [],
+  activePet: null,
+  petHiddenInBackpack: false,
+  foodInventory: {},
+  playerHealth: 100,
+  petHealth: 100,
+  cloudFuelSec: 0,
+  cloudActive: false,
+};
+
 function loadEconomyState(): EconomyState {
   if (typeof window === 'undefined') {
-    return {
-      coins: 0,
-      collectedIds: [],
-      owned: [],
-      equipped: {},
-      classesPassed: 0,
-      classesFailed: 0,
-      rainbowHeartCups: 0,
-    };
+    return { ...DEFAULT_ECONOMY };
   }
   try {
     const raw = window.localStorage.getItem(ECONOMY_STORAGE_KEY);
     if (!raw) {
-      return {
-        coins: 0,
-        collectedIds: [],
-        owned: [],
-        equipped: {},
-        classesPassed: 0,
-        classesFailed: 0,
-        rainbowHeartCups: 0,
-      };
+      return { ...DEFAULT_ECONOMY };
     }
     const parsed = JSON.parse(raw) as Partial<EconomyState>;
+    const ownedPets: PetKind[] = Array.isArray(parsed.ownedPets)
+      ? parsed.ownedPets.filter((p): p is PetKind => p === 'fluffyDog' || p === 'sphynxCat')
+      : [];
+    const activePet: PetKind | null =
+      parsed.activePet === 'fluffyDog' || parsed.activePet === 'sphynxCat'
+        ? parsed.activePet
+        : ownedPets[0] ?? null;
+    const fuel =
+      typeof parsed.cloudFuelSec === 'number' ? Math.max(0, parsed.cloudFuelSec) : 0;
     return {
       coins: typeof parsed.coins === 'number' ? Math.max(0, parsed.coins) : 0,
       collectedIds: Array.isArray(parsed.collectedIds) ? parsed.collectedIds : [],
@@ -287,17 +406,26 @@ function loadEconomyState(): EconomyState {
         typeof parsed.rainbowHeartCups === 'number'
           ? Math.max(0, parsed.rainbowHeartCups)
           : 0,
+      ownedPets,
+      activePet,
+      petHiddenInBackpack: Boolean(parsed.petHiddenInBackpack),
+      foodInventory:
+        parsed.foodInventory && typeof parsed.foodInventory === 'object'
+          ? parsed.foodInventory
+          : {},
+      playerHealth:
+        typeof parsed.playerHealth === 'number'
+          ? Math.max(0, Math.min(100, parsed.playerHealth))
+          : 100,
+      petHealth:
+        typeof parsed.petHealth === 'number'
+          ? Math.max(0, Math.min(100, parsed.petHealth))
+          : 100,
+      cloudFuelSec: fuel,
+      cloudActive: Boolean(parsed.cloudActive) && fuel > 0,
     };
   } catch {
-    return {
-      coins: 0,
-      collectedIds: [],
-      owned: [],
-      equipped: {},
-      classesPassed: 0,
-      classesFailed: 0,
-      rainbowHeartCups: 0,
-    };
+    return { ...DEFAULT_ECONOMY };
   }
 }
 
@@ -1081,14 +1209,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     inSchool: boolean;
     inHouse: boolean;
     isSleeping: boolean;
-    undeadNear: number;
   }>({
     cycle: 'morning',
     weather: 'sunny',
     inSchool: false,
     inHouse: false,
     isSleeping: false,
-    undeadNear: 0,
   });
   const dayCycleRef = useRef<{
     cycle: DayCycleId;
@@ -1116,7 +1242,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
+  const [shopTab, setShopTab] = useState<ShopTabId>('food');
+  const [backpackOpen, setBackpackOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [minigamesOpen, setMinigamesOpen] = useState(false);
   const [mpModalOpen, setMpModalOpen] = useState(false);
+  const [healthHud, setHealthHud] = useState({ player: 100, pet: 100, cloudFuel: 0, cloudActive: false });
+  const petActionQueueRef = useRef<Array<'pet' | 'play'>>([]);
+  const soloAiActiveRef = useRef(false);
+  const playerHealthRef = useRef(100);
+  const petHealthRef = useRef(100);
+  const cloudFuelSecRef = useRef(0);
+  const cloudActiveRef = useRef(false);
   const [playerMapPos, setPlayerMapPos] = useState({ x: -19.0, z: 4.2 });
   const [isSitting, setIsSitting] = useState(false);
   const [isLying, setIsLying] = useState(false);
@@ -2196,6 +2333,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   // Sync equipped 3D accessories on P1 character whenever economy state changes
   useEffect(() => {
     saveEconomyState(economy);
+    playerHealthRef.current = economy.playerHealth;
+    petHealthRef.current = economy.petHealth;
+    cloudFuelSecRef.current = economy.cloudFuelSec;
+    cloudActiveRef.current = economy.cloudActive && economy.cloudFuelSec > 0;
     if (nubelleRigRef.current) {
       nubelleRigRef.current.setAccessories({
         starWand: Boolean(economy.equipped.starWand),
@@ -2208,6 +2349,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         heartHeadband: Boolean(economy.equipped.heartHeadband),
         chapulinAntennas: Boolean(economy.equipped.chapulinAntennas),
         chavoHat: Boolean(economy.equipped.chavoHat),
+        tomatoRainbowBackpack: Boolean(economy.equipped.tomatoRainbowBackpack),
       });
     }
   }, [economy]);
@@ -3341,10 +3483,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       scene.add(mirrorReflector);
     }
 
-    // Spawn Player 2 for Local Split-Screen
-    const p2Rig: NubelleRig | null = isLocalSplit
-      ? createCharacterRig(sessionConfig.p2Character, maxAniso)
-      : null;
+    // Spawn Player 2 for Local Split-Screen (or pooled Solo AI Rival for single-player minigames)
+    const p2Rig: NubelleRig | null =
+      isLocalSplit || !isOnline
+        ? createCharacterRig(
+            isLocalSplit ? sessionConfig.p2Character : 'perrito',
+            maxAniso
+          )
+        : null;
     let p2Tag: NameTagRuntime | null = null;
     let p2SleepZzz: NameTagRuntime | null = null;
     let p2EmoteBubble: EmoteBubbleRuntime | null = null;
@@ -3353,11 +3499,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       p2Rig.root.scale.setScalar(0.84);
       p2Rig.root.position.set(-15.8, 0, 4.2);
       p2Rig.root.rotation.y = Math.PI / 2;
+      p2Rig.root.visible = isLocalSplit;
       p2Rig.setColorMode?.(p2TurnoColorRef.current);
       p2Tag = createNameTagSprite(
-        `J2 · ${sessionConfig.p2Name}`,
-        sessionConfig.p2Character === 'turnoman' ? '#240b12' : '#effff5',
-        sessionConfig.p2Character === 'turnoman' ? '#ff162c' : '#1d8a4b'
+        isLocalSplit ? `J2 · ${sessionConfig.p2Name}` : '🤖 Rival IA',
+        isLocalSplit && sessionConfig.p2Character === 'turnoman' ? '#240b12' : '#effff5',
+        isLocalSplit && sessionConfig.p2Character === 'turnoman' ? '#ff162c' : '#1d8a4b'
       );
       p2Rig.root.add(p2Tag.sprite);
       p2SleepZzz = createSleepZzzSprite();
@@ -3366,6 +3513,27 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       p2Rig.root.add(p2SleepZzz.sprite, p2EmoteBubble.sprite, p2CloudMount);
       scene.add(p2Rig.root);
     }
+
+    // Companion Pets (Fluffy Dog with fur physics & Glossy Hairless Sphynx Cat with giant detailed eyes)
+    const petRigs: Record<PetKind, PetRig> = {
+      fluffyDog: buildFluffyDogPet(),
+      sphynxCat: buildSphynxCatPet(maxAniso),
+    };
+    petRigs.fluffyDog.root.visible = false;
+    petRigs.sphynxCat.root.visible = false;
+    scene.add(petRigs.fluffyDog.root, petRigs.sphynxCat.root);
+    const petState = {
+      x: -17.6,
+      y: 0,
+      z: 3.1,
+      yaw: 0,
+      playTimer: 0,
+      playOrbitAng: 0,
+      hungerAccum: 0,
+      warnCooldown: 0,
+    };
+    let aiActionTimer = 0;
+    let aiRandomSpotIdx = 0;
 
     // Pooled Goalkeeper & Support AI Bots (visible during Fútbol Tomate 2v2 when < 4 humans)
     interface SoccerBotRuntime {
@@ -3420,77 +3588,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       };
     });
 
-    // Pooled Nocturnal Undead ("Muertos") spawned outdoors when it's night and players aren't sleeping
-    const undeadTorsoGeo = new THREE.BoxGeometry(0.68, 0.85, 0.42);
-    const undeadHeadGeo = new THREE.BoxGeometry(0.56, 0.56, 0.56);
-    const undeadLimbGeo = new THREE.BoxGeometry(0.22, 0.72, 0.22);
-    const undeadEyeGeo = new THREE.BoxGeometry(0.11, 0.08, 0.06);
-    const undeadBodyMat = new THREE.MeshStandardMaterial({
-      color: 0x679458,
-      roughness: 0.72,
-    });
-    const undeadClothMat = new THREE.MeshStandardMaterial({
-      color: 0x352b47,
-      roughness: 0.85,
-    });
-    const undeadEyeMat = new THREE.MeshStandardMaterial({
-      color: 0xff2244,
-      emissive: 0xff1e38,
-      emissiveIntensity: 1.4,
-      roughness: 0.25,
-    });
-    interface UndeadRuntime {
-      group: THREE.Group;
-      leftArm: THREE.Mesh;
-      rightArm: THREE.Mesh;
-      leftLeg: THREE.Mesh;
-      rightLeg: THREE.Mesh;
-      active: boolean;
-      x: number;
-      z: number;
-      yaw: number;
-      speed: number;
-    }
-    const undeadPool: UndeadRuntime[] = [];
-    for (let i = 0; i < 5; i++) {
-      const grp = new THREE.Group();
-      const torso = new THREE.Mesh(undeadTorsoGeo, undeadClothMat);
-      torso.position.y = 1.15;
-      torso.castShadow = true;
-      const head = new THREE.Mesh(undeadHeadGeo, undeadBodyMat);
-      head.position.y = 1.88;
-      head.castShadow = true;
-      const eyeL = new THREE.Mesh(undeadEyeGeo, undeadEyeMat);
-      eyeL.position.set(-0.14, 1.92, 0.28);
-      const eyeR = new THREE.Mesh(undeadEyeGeo, undeadEyeMat);
-      eyeR.position.set(0.14, 1.92, 0.28);
-      const leftArm = new THREE.Mesh(undeadLimbGeo, undeadBodyMat);
-      leftArm.position.set(-0.46, 1.32, 0.34);
-      leftArm.rotation.x = -Math.PI * 0.42;
-      const rightArm = new THREE.Mesh(undeadLimbGeo, undeadBodyMat);
-      rightArm.position.set(0.46, 1.32, 0.34);
-      rightArm.rotation.x = -Math.PI * 0.42;
-      const leftLeg = new THREE.Mesh(undeadLimbGeo, undeadClothMat);
-      leftLeg.position.set(-0.18, 0.38, 0);
-      const rightLeg = new THREE.Mesh(undeadLimbGeo, undeadClothMat);
-      rightLeg.position.set(0.18, 0.38, 0);
-      grp.add(torso, head, eyeL, eyeR, leftArm, rightArm, leftLeg, rightLeg);
-      grp.visible = false;
-      scene.add(grp);
-      undeadPool.push({
-        group: grp,
-        leftArm,
-        rightArm,
-        leftLeg,
-        rightLeg,
-        active: false,
-        x: 0,
-        z: 0,
-        yaw: 0,
-        speed: 4.5 + i * 0.16,
-      });
-    }
-    let undeadAttackCd = 0;
+
 
     // Remote Players Map (for Online WebSocket Multiplayer)
     interface RemotePlayerRuntime {
@@ -6208,8 +6306,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       const actorRig = isP1 ? nubelle : p2Rig ?? nubelle;
       let hitAnotherPlayer = false;
 
-      // 1. Check PvP hit in Local Split-Screen
-      if (isLocalSplit && p2Rig) {
+      // 1. Check PvP hit in Local Split-Screen or Solo AI
+      if ((isLocalSplit || soloAiActiveRef.current) && p2Rig) {
         const target = isP1 ? player2 : player;
         const targetRig = isP1 ? p2Rig : nubelle;
         const dx = target.x - actor.x;
@@ -6594,7 +6692,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         } else if (isP1 && economyRef.current.equipped.speedBoost) {
           baseSpeed = 14.5;
         }
-        if (powerUpsRef.current.cloudFloat > 0) {
+        if (
+          powerUpsRef.current.cloudFloat > 0 ||
+          (isP1 && cloudActiveRef.current && cloudFuelSecRef.current > 0)
+        ) {
           baseSpeed *= 1.32;
         }
         if (tomatoSoccerRef.current.active) {
@@ -6769,7 +6870,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             actor.y = 0.85 + Math.cos(ang) * 0.14;
           }
         } else if (!actor.sittingOn && !actor.lyingOn) {
-          const hasCloud = powerUpsRef.current.cloudFloat > 0;
+          const hasCloud =
+            powerUpsRef.current.cloudFloat > 0 ||
+            (isP1 && cloudActiveRef.current && cloudFuelSecRef.current > 0);
           const holdingFloat =
             hasCloud &&
             (isP1
@@ -6888,7 +6991,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }
 
       if (isP1) {
-        p1CloudMount.visible = powerUpsRef.current.cloudFloat > 0;
+        p1CloudMount.visible =
+          powerUpsRef.current.cloudFloat > 0 ||
+          (cloudActiveRef.current && cloudFuelSecRef.current > 0);
         if (p1CloudMount.visible) {
           p1CloudMount.position.y = -0.14 + Math.sin(t * 4.2) * 0.05;
         }
@@ -7351,7 +7456,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }
       while (manzanotasThrowQueueRef.current.length > 0) {
         const req = manzanotasThrowQueueRef.current.shift()!;
-        const thrower = req.isP1 || !isLocalSplit ? player : player2;
+        const thrower = req.isP1 || !(isLocalSplit || soloAiActiveRef.current) ? player : player2;
         performManzanotaThrowFor(thrower, req.isP1);
       }
       while (slashQueueRef.current.length > 0) {
@@ -7486,7 +7591,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         });
       }
 
-      // Tick Timed Power-Ups
+      // Tick Timed Power-Ups & Purchased Cloud Fuel (ONLY ticks while actively using/riding it!)
       const pu = powerUpsRef.current;
       const wasTiny = pu.tinyMode > 0;
       const wasCloud = pu.cloudFloat > 0;
@@ -7494,6 +7599,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       if (pu.superSpeed > 0) pu.superSpeed = Math.max(0, pu.superSpeed - delta);
       if (pu.tinyMode > 0) pu.tinyMode = Math.max(0, pu.tinyMode - delta);
       if (pu.cloudFloat > 0) pu.cloudFloat = Math.max(0, pu.cloudFloat - delta);
+      if (cloudActiveRef.current && cloudFuelSecRef.current > 0) {
+        cloudFuelSecRef.current = Math.max(0, cloudFuelSecRef.current - delta);
+        if (cloudFuelSecRef.current <= 0) {
+          cloudActiveRef.current = false;
+          setEconomy((prev) => ({ ...prev, cloudFuelSec: 0, cloudActive: false }));
+          showToast('☁️ Se acabó el tiempo de tu Nube Voladora (3 min)');
+        }
+      }
 
       const curQuestInfo = world.getPowerUpQuestInfo();
       if (curQuestInfo.active && curQuestInfo.kind && pu[curQuestInfo.kind] <= 0) {
@@ -7512,7 +7625,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         showToast('Tu tamaño volvió a la normalidad');
       }
       if (wasCloud && pu.cloudFloat <= 0) {
-        showToast('☁️ Se acabó el tiempo de la Nube Voladora');
+        showToast('☁️ Se acabó el tiempo de la Nube Voladora del Parkour');
       }
 
       // Rainbow Parkour 10x Multi-Checkpoint, Finish Cloud Reward (1m30s) & Fall Respawn
@@ -7729,7 +7842,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         player.y = 0;
         player.vy = 0;
         player.yaw = starts.p1.yaw;
-        if (isLocalSplit && p2Rig) {
+        if ((isLocalSplit || soloAiActiveRef.current) && p2Rig) {
           player2.sittingOn = null;
           player2.preSitPos = null;
           player2.slideAnim = null;
@@ -7837,7 +7950,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         player.y = 0;
         player.vy = 0;
         player.yaw = st1.yaw;
-        if (isLocalSplit && p2Rig) {
+        if ((isLocalSplit || soloAiActiveRef.current) && p2Rig) {
           player2.sittingOn = null;
           player2.preSitPos = null;
           player2.slideAnim = null;
@@ -8009,7 +8122,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         player.y = 0;
         player.vy = 0;
         player.yaw = starts.p1.yaw;
-        if (isLocalSplit && p2Rig) {
+        if ((isLocalSplit || soloAiActiveRef.current) && p2Rig) {
           player2.sittingOn = null;
           player2.preSitPos = null;
           player2.slideAnim = null;
@@ -8072,7 +8185,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         player.y = 0;
         player.vy = 0;
         player.yaw = Math.PI / 2;
-        if (isLocalSplit && p2Rig) {
+        if ((isLocalSplit || soloAiActiveRef.current) && p2Rig) {
           player2.sittingOn = null;
           player2.preSitPos = null;
           player2.slideAnim = null;
@@ -8142,7 +8255,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         player.y = 0;
         player.vy = 0;
         player.yaw = Math.PI / 4;
-        if (isLocalSplit && p2Rig) {
+        if ((isLocalSplit || soloAiActiveRef.current) && p2Rig) {
           player2.sittingOn = null;
           player2.preSitPos = null;
           player2.slideAnim = null;
@@ -8220,7 +8333,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         player.y = 0;
         player.vy = 0;
         player.yaw = Math.PI / 2;
-        if (isLocalSplit && p2Rig) {
+        if ((isLocalSplit || soloAiActiveRef.current) && p2Rig) {
           player2.sittingOn = null;
           player2.preSitPos = null;
           player2.slideAnim = null;
@@ -8406,7 +8519,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const req = tagHandQueueRef.current.shift()!;
           const isRequesterIt = tr.isLocal ? (req.isP1 ? tr.p1IsIt : !tr.p1IsIt) : tr.p1IsIt;
           if (!isRequesterIt) continue;
-          const thrower = req.isP1 || !isLocalSplit ? player : player2;
+          const thrower = req.isP1 || !(isLocalSplit || soloAiActiveRef.current) ? player : player2;
           const cd = req.isP1 ? tr.p1HandCd : tr.p2HandCd;
           if (cd > 0) continue;
           if (req.isP1) tr.p1HandCd = 4.5;
@@ -8416,7 +8529,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           let dirZ = Math.cos(thrower.yaw);
           // Soft aim assist toward runner within reach cone
           let targetPos: { x: number; z: number } | null = null;
-          if (tr.isLocal && isLocalSplit) {
+          if (tr.isLocal && (isLocalSplit || soloAiActiveRef.current)) {
             const runner = req.isP1 ? player2 : player;
             targetPos = { x: runner.x, z: runner.z };
           } else if (!tr.isLocal) {
@@ -8457,7 +8570,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
 
         // Reach arm forward & Touch-to-Swap Rainbow Coloring
-        if (tr.isLocal && isLocalSplit && p2Rig) {
+        if (tr.isLocal && (isLocalSplit || soloAiActiveRef.current) && p2Rig) {
           const chaser = tr.p1IsIt ? player : player2;
           const runner = tr.p1IsIt ? player2 : player;
           const d = Math.hypot(runner.x - chaser.x, runner.z - chaser.z);
@@ -9369,7 +9482,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           player.z <= b.interiorBounds.maxZ;
         if (in1) {
           if (b.spec.kind === 'house') playerInHouse = true;
-          else playerInSchool = true;
+          else if (b.spec.kind !== 'shop') playerInSchool = true;
         }
         if (isLocalSplit) {
           const in2 =
@@ -9411,7 +9524,6 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         dc.sleepAdvanceTimer = 0;
       }
 
-      // Nocturnal Undead ("Muertos") spawn & chase outdoors at night unless indoors/sleeping or in minigame
       const anyMiniActiveNow =
         duelRef.current.active ||
         manzanotasRef.current.active ||
@@ -9422,86 +9534,141 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         miniScreamRef.current.active ||
         tagRef.current.active ||
         tomatoSoccerRef.current.active;
-      const p1ExposedNight =
-        dc.cycle === 'night' && !anyMiniActiveNow && !playerInHouse && !player.isSleeping;
-      const p2ExposedNight =
-        dc.cycle === 'night' &&
-        !anyMiniActiveNow &&
-        isLocalSplit &&
-        !p2InHouse &&
-        !player2.isSleeping;
-      if (undeadAttackCd > 0) undeadAttackCd = Math.max(0, undeadAttackCd - delta);
 
-      let undeadCountActive = 0;
-      if (p1ExposedNight || p2ExposedNight) {
-        for (let i = 0; i < undeadPool.length; i++) {
-          const zmb = undeadPool[i];
-          if (!zmb.active) {
-            const anchor = p1ExposedNight ? player : player2;
-            const ang = (i / undeadPool.length) * Math.PI * 2 + Math.random() * 0.5;
-            const dist = 18 + Math.random() * 8;
-            zmb.x = THREE.MathUtils.clamp(anchor.x + Math.cos(ang) * dist, -260, 260);
-            zmb.z = THREE.MathUtils.clamp(anchor.z + Math.sin(ang) * dist, -260, 260);
-            zmb.active = true;
-            zmb.group.visible = true;
-          }
-          undeadCountActive++;
-          // Pick nearest exposed player
-          let targetActor = p1ExposedNight ? player : player2;
-          let targetIsP1 = p1ExposedNight;
-          if (p1ExposedNight && p2ExposedNight) {
-            const d1 = Math.hypot(player.x - zmb.x, player.z - zmb.z);
-            const d2 = Math.hypot(player2.x - zmb.x, player2.z - zmb.z);
-            if (d2 < d1) {
-              targetActor = player2;
-              targetIsP1 = false;
-            }
-          }
-          const dx = targetActor.x - zmb.x;
-          const dz = targetActor.z - zmb.z;
-          const dist = Math.hypot(dx, dz);
-          if (dist > 0.35) {
-            const step = zmb.speed * delta;
-            const nx = zmb.x + (dx / dist) * step;
-            const nz = zmb.z + (dz / dist) * step;
-            if (!collidesAt(nx, zmb.z, 0.36)) zmb.x = nx;
-            if (!collidesAt(zmb.x, nz, 0.36)) zmb.z = nz;
-            zmb.yaw = Math.atan2(dx, dz);
-          }
-          const stride = Math.sin(t * 9.5 + i * 1.4) * 0.55;
-          zmb.leftLeg.rotation.x = stride;
-          zmb.rightLeg.rotation.x = -stride;
-          zmb.leftArm.rotation.x = -Math.PI * 0.44 + Math.sin(t * 5 + i) * 0.16;
-          zmb.rightArm.rotation.x = -Math.PI * 0.44 - Math.sin(t * 5 + i) * 0.16;
-          zmb.group.position.set(zmb.x, groundHeightAt(zmb.x, zmb.z), zmb.z);
-          zmb.group.rotation.y = zmb.yaw;
-
-          if (dist < 1.35 && Math.abs(targetActor.y - groundHeightAt(zmb.x, zmb.z)) < 1.7 && undeadAttackCd <= 0) {
-            undeadAttackCd = 1.8;
-            const awayX = dist > 0.05 ? dx / dist : 1;
-            const awayZ = dist > 0.05 ? dz / dist : 0;
-            targetActor.knockVx = awayX * 8.5;
-            targetActor.knockVz = awayZ * 8.5;
-            targetActor.vy = 4.2;
-            targetActor.grounded = false;
-            if (targetIsP1) {
-              setEconomy((prev) => ({ ...prev, coins: Math.max(0, prev.coins - 5) }));
-            }
-            retroAudio.playFail(
-              settingsRef.current.sfxEnabled,
-              settingsRef.current.volume
+      // Companion Pet Actions, Follow Physics & Health System
+      while (petActionQueueRef.current.length > 0) {
+        const pAct = petActionQueueRef.current.shift()!;
+        const aPet = economyRef.current.activePet;
+        if (aPet) {
+          const rig = petRigs[aPet];
+          if (pAct === 'pet') {
+            rig.triggerPetEffect();
+            petHealthRef.current = Math.min(100, petHealthRef.current + 3);
+            retroAudio.playHeart(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+            showToast(
+              aPet === 'fluffyDog'
+                ? '🐶 ¡Acariciaste al Perro Peludo! (+3 salud)'
+                : '🐱 ¡Acariciaste al Gato Sin Pelo! Sus ojotes brillan (+3 salud)'
             );
-            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 40);
-            showToast('🧟 ¡Te atrapó un muerto! Entra a una casa a dormir');
+          } else {
+            petState.playTimer = 3.2;
+            rig.triggerPlayEffect();
+            petHealthRef.current = Math.min(100, petHealthRef.current + 4);
+            retroAudio.playCoin(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+            showToast(
+              aPet === 'fluffyDog'
+                ? '🎾 ¡Jugando con el Perro Peludo! (+4 salud)'
+                : '🧶 ¡Jugando con el Gato Sin Pelo! (+4 salud)'
+            );
           }
         }
-      } else {
-        for (let i = 0; i < undeadPool.length; i++) {
-          if (undeadPool[i].active) {
-            undeadPool[i].active = false;
-            undeadPool[i].group.visible = false;
-          }
+      }
+
+      // Gentle hunger drain outside minigames (eat food from OXXO / Backpack to recover HP!)
+      if (!anyMiniActiveNow && !player.isSleeping) {
+        const prevPh = playerHealthRef.current;
+        playerHealthRef.current = Math.max(0, prevPh - delta * 0.28);
+        if (economyRef.current.activePet) {
+          petHealthRef.current = Math.max(0, petHealthRef.current - delta * 0.22);
         }
+        petState.warnCooldown = Math.max(0, petState.warnCooldown - delta);
+        if (petState.warnCooldown <= 0 && (playerHealthRef.current <= 20 || (economyRef.current.activePet && petHealthRef.current <= 20))) {
+          petState.warnCooldown = 28;
+          showToast(
+            playerHealthRef.current <= 20
+              ? '❤️ ¡Tu salud está baja! Come algo de tu mochila o compra en el OXXO'
+              : '🐾 ¡Tu mascota tiene hambre! Dale comida desde la mochila'
+          );
+        }
+        if (playerHealthRef.current <= 0) {
+          playerHealthRef.current = 45;
+          setEconomy((prev) => ({ ...prev, playerHealth: 45 }));
+          retroAudio.playFail(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+          showToast('😵 ¡Te desmayaste de hambre! Recuperaste 45 de salud, ve al OXXO');
+        }
+        petState.hungerAccum += delta;
+        if (petState.hungerAccum >= 2.0) {
+          petState.hungerAccum = 0;
+          setEconomy((prev) => ({
+            ...prev,
+            playerHealth: Math.round(playerHealthRef.current),
+            petHealth: Math.round(petHealthRef.current),
+            cloudFuelSec: Math.round(cloudFuelSecRef.current),
+            cloudActive: cloudActiveRef.current,
+          }));
+        }
+      }
+
+      // Render & update active companion pet rig
+      const activePetId = economyRef.current.activePet;
+      const showPet =
+        Boolean(activePetId) &&
+        !economyRef.current.petHiddenInBackpack &&
+        !kartRaceRef.current.active;
+      petRigs.fluffyDog.root.visible = showPet && activePetId === 'fluffyDog';
+      petRigs.sphynxCat.root.visible = showPet && activePetId === 'sphynxCat';
+      if (showPet && activePetId) {
+        const rig = petRigs[activePetId];
+        const followOffX = -Math.cos(player.yaw) * 1.45 - Math.sin(player.yaw) * 1.1;
+        const followOffZ = Math.sin(player.yaw) * 1.45 - Math.cos(player.yaw) * 1.1;
+        let targetPetX = player.x + followOffX;
+        let targetPetZ = player.z + followOffZ;
+        if (petState.playTimer > 0) {
+          petState.playTimer = Math.max(0, petState.playTimer - delta);
+          petState.playOrbitAng += delta * 5.2;
+          targetPetX = player.x + Math.cos(petState.playOrbitAng) * 2.1;
+          targetPetZ = player.z + Math.sin(petState.playOrbitAng) * 2.1;
+        }
+        const pdx = targetPetX - petState.x;
+        const pdz = targetPetZ - petState.z;
+        const pDist = Math.hypot(pdx, pdz);
+        if (pDist > 26) {
+          petState.x = targetPetX;
+          petState.z = targetPetZ;
+        }
+        let petSpd = 0;
+        let petHop = false;
+        let petVx = 0;
+        let petVz = 0;
+        let petYawDelta = 0;
+        if (pDist > 0.25) {
+          const maxPetSpd = petState.playTimer > 0 ? 11.5 : Math.min(13.5, Math.max(4.5, pDist * 4.2));
+          petSpd = Math.min(maxPetSpd, pDist / Math.max(0.016, delta));
+          petVx = (pdx / pDist) * petSpd;
+          petVz = (pdz / pDist) * petSpd;
+          petState.x += petVx * delta;
+          petState.z += petVz * delta;
+          const wantedYaw = Math.atan2(pdx, pdz);
+          let yd = wantedYaw - petState.yaw;
+          while (yd > Math.PI) yd -= Math.PI * 2;
+          while (yd < -Math.PI) yd += Math.PI * 2;
+          petYawDelta = yd * Math.min(1, delta * 9.5);
+          petState.yaw += petYawDelta;
+          petHop = petState.playTimer > 0 || pDist > 2.2;
+        } else {
+          // Face same direction as owner softly
+          let yd = player.yaw - petState.yaw;
+          while (yd > Math.PI) yd -= Math.PI * 2;
+          while (yd < -Math.PI) yd += Math.PI * 2;
+          petYawDelta = yd * Math.min(1, delta * 3.5);
+          petState.yaw += petYawDelta;
+        }
+        const petFloorY = groundHeightAt(petState.x, petState.z);
+        petState.y = THREE.MathUtils.damp(petState.y, Math.max(petFloorY, player.y > 0.8 ? player.y - 0.15 : petFloorY), 10, delta);
+        rig.root.position.set(petState.x, petState.y, petState.z);
+        rig.root.rotation.y = petState.yaw;
+        const hopY = petHop ? Math.abs(Math.sin(t * 11.0)) * 0.22 : 0;
+        const moodBoost = petHealthRef.current / 100;
+        rig.update(
+          delta,
+          t,
+          petVx,
+          petVz,
+          petYawDelta,
+          hopY,
+          moodBoost,
+          petState.playTimer > 0
+        );
       }
 
       // Dark-Forest, Day Cycle, Weather & Minigame Atmosphere Transitions
@@ -9799,7 +9966,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           );
           if (jr.isLocal) {
             const p2Hit =
-              isLocalSplit &&
+              (isLocalSplit || soloAiActiveRef.current) &&
               world.jumpRope.checkRopeHit(
                 player2.x,
                 player2.y,
@@ -9858,7 +10025,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const req = rabbitClaimQueueRef.current.shift()!;
         const fr = findRabbitRef.current;
         if (!fr.active) continue;
-        const claimer = req.isP1 || !isLocalSplit ? player : player2;
+        const claimer = req.isP1 || !(isLocalSplit || soloAiActiveRef.current) ? player : player2;
         const bPos = world.findRabbit.getActiveSpotPos();
         const dist = Math.hypot(bPos.x - claimer.x, bPos.z - claimer.z);
         if (dist > 3.2) {
@@ -10012,7 +10179,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const p1Burned = player.y <= 0.32 && world.isSoccerLavaAt(player.x, player.z);
           const p2Burned =
             fl.isLocal &&
-            isLocalSplit &&
+            (isLocalSplit || soloAiActiveRef.current) &&
             player2.y <= 0.32 &&
             world.isSoccerLavaAt(player2.x, player2.z);
 
@@ -10276,7 +10443,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             }
           }
 
-          if (ms.active && ms.isLocal && isLocalSplit && checkStompOn(player2, ms.p2Invuln)) {
+          if (ms.active && ms.isLocal && (isLocalSplit || soloAiActiveRef.current) && checkStompOn(player2, ms.p2Invuln)) {
             ms.p2Invuln = 1.7;
             const awayAng2 = Math.atan2(player2.z - ms.giantZ, player2.x - ms.giantX);
             player2.knockVx = Math.cos(awayAng2) * 9.5;
@@ -10421,7 +10588,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           player.yaw = st1.yaw;
           player.y = 0;
           player.vy = 0;
-          if (isLocalSplit && p2Rig) {
+          if ((isLocalSplit || soloAiActiveRef.current) && p2Rig) {
             player2.x = st2.x;
             player2.z = st2.z;
             player2.yaw = st2.yaw;
@@ -10974,6 +11141,29 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           thr2 -= joy2VecRef.current.y;
           str2 += joy2VecRef.current.x;
           stepKart(kr.p2, THREE.MathUtils.clamp(thr2, -1, 1), THREE.MathUtils.clamp(str2, -1, 1), false);
+        } else if (kr.isLocal && soloAiActiveRef.current) {
+          // Solo AI Kart Driver follows the double-wide track smoothly
+          const aiProg = world.kartTrack.sampleProgressAt(kr.p2.x, kr.p2.z);
+          const aiTargetPt = world.kartTrack.curve.getPointAt((aiProg.t + 0.035) % 1);
+          const aiDesiredYaw = Math.atan2(aiTargetPt.x - kr.p2.x, aiTargetPt.z - kr.p2.z);
+          const aiYawDiff = Math.atan2(
+            Math.sin(aiDesiredYaw - kr.p2.yaw),
+            Math.cos(aiDesiredYaw - kr.p2.yaw)
+          );
+          const aiSteer = THREE.MathUtils.clamp(-aiYawDiff * 2.2, -1, 1);
+          const aiThr = Math.abs(aiYawDiff) > 0.7 ? 0.65 : 0.92;
+          if (kr.phase === 'racing') {
+            if (kr.p2.turboCd <= 0 && Math.abs(aiYawDiff) < 0.2 && Math.random() < delta * 0.45) {
+              raceTurboQueueRef.current.push({ isP1: false });
+            }
+            if (kr.p2.hasMissileTomato && Math.random() < delta * 0.9) {
+              raceMissileQueueRef.current.push({ isP1: false });
+            }
+            if (kr.p2.hasRottenTomato && Math.random() < delta * 0.65) {
+              raceRottenQueueRef.current.push({ isP1: false });
+            }
+          }
+          stepKart(kr.p2, aiThr, aiSteer, false);
         }
 
         // Kart-to-Kart Solid Obstacle Collisions (up to 4 racers simultaneously)
@@ -11029,7 +11219,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }
         };
         if (kr.phase === 'racing') {
-          if (kr.isLocal && isLocalSplit) {
+          if (kr.isLocal && (isLocalSplit || soloAiActiveRef.current)) {
             resolveKartCollision(kr.p1, kr.p2, true);
           } else {
             resolveKartCollision(kr.p1, kr.p2, false);
@@ -11092,7 +11282,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           };
           const hitP1 = checkHazardHit(kr.p1, selfOwnerId, sessionConfig.p1Name);
           const hitP2 =
-            !hitP1 && kr.isLocal && isLocalSplit
+            !hitP1 && kr.isLocal && (isLocalSplit || soloAiActiveRef.current)
               ? checkHazardHit(kr.p2, 'local-p2', sessionConfig.p2Name)
               : false;
           if (hitP1 || hitP2) {
@@ -11244,6 +11434,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         );
 
         if (isLocalSplit && p2Rig) {
+          p2Rig.root.visible = true;
           let moveX2 = 0;
           let moveZ2 = 0;
           if (k['ArrowUp']) moveZ2 -= 1;
@@ -11271,6 +11462,150 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             t,
             delta
           );
+        } else if (!isOnline && p2Rig) {
+          const soloAiOn =
+            soloAiActiveRef.current &&
+            (duelRef.current.active ||
+              manzanotasRef.current.active ||
+              jumpRopeRef.current.active ||
+              findRabbitRef.current.active ||
+              floorLavaRef.current.active ||
+              miniScreamRef.current.active ||
+              tagRef.current.active);
+          p2Rig.root.visible = soloAiOn;
+          if (soloAiOn) {
+            aiActionTimer = Math.max(0, aiActionTimer - delta);
+            let aiMoveX = 0;
+            let aiMoveZ = 0;
+            let aiJump = false;
+            const moveAiToward = (tx: number, tz: number) => {
+              const dx = tx - player2.x;
+              const dz = tz - player2.z;
+              const d = Math.hypot(dx, dz);
+              if (d > 0.35) {
+                const fwdX = -Math.sin(cam2State.yaw);
+                const fwdZ = -Math.cos(cam2State.yaw);
+                const rgtX = Math.cos(cam2State.yaw);
+                const rgtZ = -Math.sin(cam2State.yaw);
+                const nx = dx / d;
+                const nz = dz / d;
+                aiMoveX = nx * rgtX + nz * rgtZ;
+                aiMoveZ = -(nx * fwdX + nz * fwdZ);
+                player2.yaw = Math.atan2(nx, nz);
+              }
+            };
+            if (jumpRopeRef.current.active && jumpRopeRef.current.phase === 'playing') {
+              const sAng = Math.sin(jumpRopeRef.current.ropeAngle);
+              if (sAng < -0.52 && player2.grounded && Math.random() > Math.min(0.18, jumpRopeRef.current.level * 0.02)) {
+                aiJump = true;
+              }
+            } else if (floorLavaRef.current.active && floorLavaRef.current.phase === 'seek') {
+              const tCol = floorLavaRef.current.targetColor;
+              const board = floorLavaRef.current.boardColors;
+              // Find safe square matching target color
+              const cols = 6;
+              const rows = 4;
+              let bestX = SOCCER_FIELD.cx;
+              let bestZ = SOCCER_FIELD.cz;
+              let bestD = Infinity;
+              for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                  if (board[r * cols + c] === tCol) {
+                    const sx = SOCCER_FIELD.cx - 24 + (c + 0.5) * (48 / cols);
+                    const sz = SOCCER_FIELD.cz - 16 + (r + 0.5) * (32 / rows);
+                    const d = Math.hypot(sx - player2.x, sz - player2.z);
+                    if (d < bestD) {
+                      bestD = d;
+                      bestX = sx;
+                      bestZ = sz;
+                    }
+                  }
+                }
+              }
+              moveAiToward(bestX, bestZ);
+            } else if (miniScreamRef.current.active && miniScreamRef.current.phase === 'playing') {
+              const msNow = miniScreamRef.current;
+              const ax = player2.x - msNow.giantX;
+              const az = player2.z - msNow.giantZ;
+              const tx = THREE.MathUtils.clamp(player2.x + ax * 1.4, SOCCER_FIELD.cx - 20, SOCCER_FIELD.cx + 20);
+              const tz = THREE.MathUtils.clamp(player2.z + az * 1.4, SOCCER_FIELD.cz - 14, SOCCER_FIELD.cz + 14);
+              moveAiToward(tx, tz);
+            } else if (tagRef.current.active) {
+              const trNow = tagRef.current;
+              const d = Math.hypot(player.x - player2.x, player.z - player2.z);
+              if (!trNow.p1IsIt) {
+                moveAiToward(player.x, player.z);
+                if (d < 9 && trNow.p2HandCd <= 0 && aiActionTimer <= 0) {
+                  aiActionTimer = 1.6;
+                  tagHandQueueRef.current.push({ isP1: false });
+                }
+              } else {
+                const awayX = THREE.MathUtils.clamp(player2.x + (player2.x - player.x), -28, 28);
+                const awayZ = THREE.MathUtils.clamp(player2.z + (player2.z - player.z), -22, 22);
+                moveAiToward(awayX, awayZ);
+                if (d < 7 && trNow.p2DashCd <= 0) {
+                  tagDashQueueRef.current.push({ isP1: false });
+                }
+              }
+            } else if (manzanotasRef.current.active) {
+              const ang = t * 0.9;
+              moveAiToward(player.x + Math.cos(ang) * 9, player.z + Math.sin(ang) * 9);
+              player2.yaw = Math.atan2(player.x - player2.x, player.z - player2.z);
+              if (aiActionTimer <= 0) {
+                aiActionTimer = 1.35 + Math.random() * 0.65;
+                manzanotasThrowQueueRef.current.push({ isP1: false });
+              }
+            } else if (findRabbitRef.current.active) {
+              const activeSpot = world.findRabbit.getActiveSpotPos();
+              if (aiActionTimer <= 0) {
+                aiActionTimer = 2.6;
+                aiRandomSpotIdx = Math.random() < 0.45 ? -1 : Math.floor(Math.random() * 5);
+              }
+              const tx =
+                aiRandomSpotIdx < 0
+                  ? activeSpot.x
+                  : RABBIT_ROOM_ARENA.cx + (aiRandomSpotIdx - 2) * 3.8;
+              const tz =
+                aiRandomSpotIdx < 0
+                  ? activeSpot.z
+                  : RABBIT_ROOM_ARENA.cz + Math.sin(aiRandomSpotIdx * 1.9) * 3.5;
+              moveAiToward(tx, tz);
+              if (Math.hypot(activeSpot.x - player2.x, activeSpot.z - player2.z) < 2.2) {
+                rabbitClaimQueueRef.current.push({ isP1: false });
+              }
+            } else if (duelRef.current.active) {
+              let bestBr: BreakableObject | null = null;
+              let bestBd = Infinity;
+              for (let bi = 0; bi < world.breakables.length; bi++) {
+                const br = world.breakables[bi];
+                if (!br.broken) {
+                  const bd = Math.hypot(br.worldPos.x - player2.x, br.worldPos.z - player2.z);
+                  if (bd < bestBd) {
+                    bestBd = bd;
+                    bestBr = br;
+                  }
+                }
+              }
+              if (bestBr) {
+                moveAiToward(bestBr.worldPos.x, bestBr.worldPos.z);
+                if (bestBd < 2.6 && aiActionTimer <= 0) {
+                  aiActionTimer = 1.2;
+                  performPunchFor(player2, false);
+                }
+              }
+            }
+            stepPlayerRuntime(
+              player2,
+              p2Rig,
+              cam2State,
+              aiMoveX,
+              aiMoveZ,
+              aiJump,
+              false,
+              t,
+              delta
+            );
+          }
         }
       }
 
@@ -11640,7 +11975,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         // 2. Check collision against players (after brief 0.14s throw grace)
         let hitPlayer = false;
         if (ap.age > 0.14) {
-          if (isLocalSplit && p2Rig) {
+          if ((isLocalSplit || soloAiActiveRef.current) && p2Rig) {
             const target = ap.ownerIsP1 ? player2 : player;
             const targetRig = ap.ownerIsP1 ? p2Rig : nubelle;
             if (
@@ -12034,7 +12369,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const segDz = tipZ - hp.z;
           const segLenSq = segDx * segDx + segDz * segDz;
 
-          if (tr.isLocal && isLocalSplit) {
+          if (tr.isLocal && (isLocalSplit || soloAiActiveRef.current)) {
             const target = hp.ownerIsP1 ? player2 : player;
             const proj =
               segLenSq > 0.001
@@ -12498,8 +12833,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             prev.weather === dc.weather &&
             prev.inSchool === playerInSchool &&
             prev.inHouse === playerInHouse &&
-            prev.isSleeping === player.isSleeping &&
-            prev.undeadNear === undeadCountActive
+            prev.isSleeping === player.isSleeping
           ) {
             return prev;
           }
@@ -12509,8 +12843,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             inSchool: playerInSchool,
             inHouse: playerInHouse,
             isSleeping: player.isSleeping,
-            undeadNear: undeadCountActive,
           };
+        });
+        setHealthHud((prev) => {
+          const pl = Math.round(playerHealthRef.current);
+          const pt = Math.round(petHealthRef.current);
+          const cf = Math.ceil(cloudFuelSecRef.current);
+          const ca = cloudActiveRef.current;
+          if (prev.player === pl && prev.pet === pt && prev.cloudFuel === cf && prev.cloudActive === ca) {
+            return prev;
+          }
+          return { player: pl, pet: pt, cloudFuel: cf, cloudActive: ca };
         });
 
         if (kartRaceRef.current.active) {
@@ -12809,13 +13152,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       tomatoPurpleMat.dispose();
       weatherGeo.dispose();
       weatherMat.dispose();
-      undeadTorsoGeo.dispose();
-      undeadHeadGeo.dispose();
-      undeadLimbGeo.dispose();
-      undeadEyeGeo.dispose();
-      undeadBodyMat.dispose();
-      undeadClothMat.dispose();
-      undeadEyeMat.dispose();
+      petRigs.fluffyDog.dispose();
+      petRigs.sphynxCat.dispose();
       tagArmGeo.dispose();
       tagPalmGeo.dispose();
       tagFingerGeo.dispose();
@@ -13021,6 +13359,217 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     respawnCoinsRef.current = true;
     setEconomy((prev) => ({ ...prev, collectedIds: [] }));
     showToast('¡Nuevas monedas corazón aparecieron en el mapa!');
+  };
+
+  // OXXO Food, Pets, Backpack & 3-min Parkour Cloud Handlers
+  const handleBuyFood = (food: FoodCatalogItem) => {
+    if (economy.coins < food.price) {
+      retroAudio.playBack(sfxEnabled, volume);
+      showToast(`Te faltan ${food.price - economy.coins} monedas corazón`);
+      return;
+    }
+    retroAudio.playTrade(sfxEnabled, volume);
+    triggerAndroidHaptic(hapticsEnabled, 16);
+    setEconomy((prev) => ({
+      ...prev,
+      coins: prev.coins - food.price,
+      foodInventory: {
+        ...prev.foodInventory,
+        [food.id]: (prev.foodInventory[food.id] || 0) + 1,
+      },
+    }));
+    showToast(`¡Compraste ${food.emoji} ${food.name}! Guardado en tu mochila`);
+  };
+
+  const handleUseFood = (food: FoodCatalogItem, target: 'player' | 'pet') => {
+    const qty = economy.foodInventory[food.id] || 0;
+    if (qty <= 0) return;
+    if (target === 'pet' && !economy.activePet) {
+      showToast('Aún no tienes una mascota activa');
+      return;
+    }
+    retroAudio.playAppleEat(sfxEnabled, volume);
+    triggerAndroidHaptic(hapticsEnabled, 20);
+    if (target === 'player') {
+      const nextHp = Math.min(100, Math.round(playerHealthRef.current + food.healHp));
+      playerHealthRef.current = nextHp;
+      setEconomy((prev) => ({
+        ...prev,
+        playerHealth: nextHp,
+        foodInventory: { ...prev.foodInventory, [food.id]: Math.max(0, qty - 1) },
+      }));
+      showToast(`😋 Comiste ${food.emoji} ${food.name} (+${food.healHp} salud)`);
+    } else {
+      const nextHp = Math.min(100, Math.round(petHealthRef.current + food.healHp));
+      petHealthRef.current = nextHp;
+      setEconomy((prev) => ({
+        ...prev,
+        petHealth: nextHp,
+        foodInventory: { ...prev.foodInventory, [food.id]: Math.max(0, qty - 1) },
+      }));
+      petActionQueueRef.current.push('pet');
+      showToast(`🐾 Alimentaste a tu mascota con ${food.emoji} ${food.name} (+${food.healHp} salud)`);
+    }
+  };
+
+  const handleBuyOrSelectPet = (pet: PetCatalogItem) => {
+    if (economy.ownedPets.includes(pet.id)) {
+      retroAudio.playClick(sfxEnabled, volume);
+      setEconomy((prev) => ({
+        ...prev,
+        activePet: pet.id,
+        petHiddenInBackpack: false,
+      }));
+      showToast(`${pet.emoji} ¡${pet.name} ahora te sigue!`);
+      return;
+    }
+    if (economy.coins < pet.price) {
+      retroAudio.playBack(sfxEnabled, volume);
+      showToast(`Te faltan ${pet.price - economy.coins} monedas corazón`);
+      return;
+    }
+    retroAudio.playSuccess(sfxEnabled, volume);
+    triggerAndroidHaptic(hapticsEnabled, 32);
+    petHealthRef.current = 100;
+    setEconomy((prev) => ({
+      ...prev,
+      coins: prev.coins - pet.price,
+      ownedPets: [...prev.ownedPets, pet.id],
+      activePet: pet.id,
+      petHiddenInBackpack: false,
+      petHealth: 100,
+    }));
+    showToast(`🎉 ¡Adoptaste a ${pet.emoji} ${pet.name}! Ahora te sigue a todos lados`);
+  };
+
+  const handleToggleHidePet = () => {
+    if (!economy.activePet) {
+      showToast('Primero adopta una mascota en el OXXO');
+      return;
+    }
+    if (!economy.petHiddenInBackpack && !economy.owned.includes('tomatoRainbowBackpack')) {
+      showToast('🎒 Compra la Mochila Arcoíris Tomate en el OXXO para guardar tu mascota');
+      return;
+    }
+    retroAudio.playClick(sfxEnabled, volume);
+    setEconomy((prev) => ({
+      ...prev,
+      petHiddenInBackpack: !prev.petHiddenInBackpack,
+      equipped: !prev.petHiddenInBackpack
+        ? { ...prev.equipped, tomatoRainbowBackpack: true }
+        : prev.equipped,
+    }));
+    showToast(
+      economy.petHiddenInBackpack
+        ? '🐾 ¡Sacaste a tu mascota de la mochila!'
+        : '🎒 ¡Mascota guardada cómodamente en la Mochila Tomate!'
+    );
+  };
+
+  const handleBuyShopCloud = () => {
+    if (economy.coins < SHOP_CLOUD_PRICE) {
+      retroAudio.playBack(sfxEnabled, volume);
+      showToast(`Te faltan ${SHOP_CLOUD_PRICE - economy.coins} monedas corazón`);
+      return;
+    }
+    retroAudio.playPowerup(sfxEnabled, volume);
+    triggerAndroidHaptic(hapticsEnabled, 28);
+    const nextFuel = cloudFuelSecRef.current + SHOP_CLOUD_DURATION_SEC;
+    cloudFuelSecRef.current = nextFuel;
+    setEconomy((prev) => ({
+      ...prev,
+      coins: prev.coins - SHOP_CLOUD_PRICE,
+      cloudFuelSec: Math.round(nextFuel),
+    }));
+    showToast('☁️ ¡Compraste la Nube Voladora (+3:00 min)! Solo se gasta al usarla');
+  };
+
+  const handleToggleShopCloud = () => {
+    if (cloudFuelSecRef.current <= 0) {
+      showToast('Compra la Nube Voladora en el OXXO (500 monedas)');
+      return;
+    }
+    const nextActive = !cloudActiveRef.current;
+    cloudActiveRef.current = nextActive;
+    retroAudio.playClick(sfxEnabled, volume);
+    triggerAndroidHaptic(hapticsEnabled, 16);
+    setEconomy((prev) => ({
+      ...prev,
+      cloudActive: nextActive,
+      cloudFuelSec: Math.round(cloudFuelSecRef.current),
+    }));
+    showToast(
+      nextActive
+        ? '☁️ ¡Montaste la Nube! El tiempo solo corre mientras la usas'
+        : '☁️ Guardaste tu Nube (tiempo pausado)'
+    );
+  };
+
+  const launchSoloMinigame = (
+    id:
+      | 'kart_race'
+      | 'tomato_soccer'
+      | 'manzanotas'
+      | 'window_duel'
+      | 'jump_rope'
+      | 'find_rabbit'
+      | 'floor_lava'
+      | 'mini_scream'
+      | 'tag'
+      | 'parkour'
+  ) => {
+    if (lockedClassRoom) {
+      showToast('Aprueba la clase primero para salir del salón');
+      return;
+    }
+    if (detentionHud.active && detentionHud.secondsLeft > 0) {
+      showToast('No puedes entrar a un minijuego en detención');
+      return;
+    }
+    retroAudio.playStart(sfxEnabled, volume);
+    triggerAndroidHaptic(hapticsEnabled, 20);
+    setMinigamesOpen(false);
+    soloAiActiveRef.current = sessionConfig.mode === 'solo';
+    const oppName = isLocalSplit ? sessionConfig.p2Name : '🤖 Rival IA';
+
+    if (id === 'parkour') {
+      teleportQueueRef.current = {
+        x: RAINBOW_PARKOUR_ARENA.startX,
+        z: RAINBOW_PARKOUR_ARENA.startZ,
+      };
+      showToast('☁️ ¡Llegaste al Parkour Arcoíris 10x!');
+    } else if (id === 'tomato_soccer') {
+      soccerStartQueueRef.current = {
+        isLocal: isLocalSplit,
+        isSolo: !isLocalSplit,
+        opponentName: isLocalSplit ? sessionConfig.p2Name : 'Equipo IA',
+      };
+    } else if (id === 'kart_race') {
+      raceStartQueueRef.current = {
+        opponentName: oppName,
+        isLocal: true,
+        challengerSlot: true,
+        trackTheme: selectedRaceTheme,
+      };
+    } else if (id === 'manzanotas') {
+      manzanotasStartQueueRef.current = { opponentName: oppName };
+    } else if (id === 'window_duel') {
+      localDuelStartQueueRef.current = { opponentName: oppName };
+    } else if (id === 'jump_rope') {
+      ropeStartQueueRef.current = { opponentName: oppName };
+    } else if (id === 'find_rabbit') {
+      rabbitStartQueueRef.current = { opponentName: oppName, isLocal: true };
+    } else if (id === 'floor_lava') {
+      lavaStartQueueRef.current = { opponentName: oppName, isLocal: true };
+    } else if (id === 'mini_scream') {
+      miniStartQueueRef.current = { opponentName: oppName, isLocal: true };
+    } else if (id === 'tag') {
+      tagStartQueueRef.current = {
+        opponentName: oppName,
+        isLocal: true,
+        challengerIsIt: true,
+      };
+    }
   };
 
   const handleSendChat = (e: React.FormEvent) => {
@@ -13379,6 +13928,52 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             )}
           </button>
 
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.playClick(sfxEnabled, volume);
+              setMinigamesOpen(true);
+            }}
+            aria-label="Menú de minijuegos"
+            title="Jugar cualquier minijuego solo contra IA"
+            className="min-h-[42px] min-w-[40px] px-1.5 bg-[#ffe9f4] hover:bg-white border-2 border-[#d94884] shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center justify-center text-[#b83068] active:scale-95 transition-transform"
+          >
+            <Gamepad2 className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.playClick(sfxEnabled, volume);
+              setBackpackOpen(true);
+            }}
+            aria-label="Abrir mochila y mascotas"
+            title="Mochila, Mascota y Comida"
+            className="min-h-[42px] min-w-[40px] px-1.5 bg-[#fff2dc] hover:bg-white border-2 border-[#e08b36] shadow-[3px_3px_0_rgba(224,139,54,0.4)] flex items-center justify-center text-[#a35107] active:scale-95 transition-transform"
+          >
+            <Backpack className="w-4 h-4" />
+          </button>
+
+          {healthHud.cloudFuel > 0 && (
+            <button
+              type="button"
+              onClick={handleToggleShopCloud}
+              aria-label="Activar o pausar nube voladora"
+              title="Nube Voladora (solo gasta tiempo al usarla)"
+              className={`min-h-[42px] px-1.5 border-2 shadow-[3px_3px_0_rgba(56,182,255,0.4)] flex items-center gap-1 font-pixel text-[10px] active:scale-95 transition-transform ${
+                healthHud.cloudActive
+                  ? 'bg-[#38b6ff] border-white text-white'
+                  : 'bg-[#edf8ff]/95 border-[#38b6ff] text-[#0c4a73]'
+              }`}
+            >
+              <Cloud className="w-3.5 h-3.5" />
+              <span>
+                {Math.floor(healthHud.cloudFuel / 60)}:
+                {String(healthHud.cloudFuel % 60).padStart(2, '0')}
+              </span>
+            </button>
+          )}
+
           {/* Multiplayer & Character Picker Button */}
           <button
             type="button"
@@ -13412,10 +14007,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             type="button"
             onClick={() => {
               retroAudio.playClick(sfxEnabled, volume);
+              setOptionsOpen(true);
+            }}
+            aria-label="Opciones del juego"
+            title="Opciones (Ciclo del día, Clima, Resolución y Música)"
+            className="min-h-[42px] min-w-[40px] px-1.5 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center justify-center text-[#d96c98] active:scale-95 transition-transform"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.playClick(sfxEnabled, volume);
               onOpenModelViewer();
             }}
             aria-label="Ver modelo 3D"
-            className="min-h-[42px] min-w-[40px] px-1.5 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center justify-center text-[#d96c98] active:scale-95 transition-transform"
+            className="hidden sm:flex min-h-[42px] min-w-[40px] px-1.5 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] items-center justify-center text-[#d96c98] active:scale-95 transition-transform"
           >
             <User className="w-4 h-4" />
           </button>
@@ -13683,72 +14290,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             🏆💖 {economy.rainbowHeartCups || 0}
           </span>
         </div>
-        {onChangeResolution && (
-          <button
-            type="button"
-            onClick={() => {
-              const idx = RESOLUTION_OPTIONS.findIndex((o) => o.value === resolution);
-              const nextIdx = (idx - 1 + RESOLUTION_OPTIONS.length) % RESOLUTION_OPTIONS.length;
-              const nextRes = RESOLUTION_OPTIONS[nextIdx].value;
-              retroAudio.playClick(sfxEnabled, volume);
-              triggerAndroidHaptic(hapticsEnabled, 10);
-              onChangeResolution(nextRes);
-              showToast(
-                nextRes === 480
-                  ? `Resolución 3D: ${nextRes}p (Dispositivos lentos)`
-                  : `Resolución 3D: ${nextRes}p`
-              );
-            }}
-            title="Cambiar resolución 3D (480p - 720p)"
-            aria-label={`Resolución 3D actual ${resolution}p`}
-            className="pointer-events-auto px-2 py-1 bg-[#fff9fc]/95 hover:bg-white border-2 border-[#e68cb0] shadow-[2px_2px_0_rgba(227,131,173,0.4)] font-pixel text-[11px] text-[#c84d82] flex items-center gap-1 active:scale-95 transition-transform"
-          >
-            <Monitor className="w-3.5 h-3.5" />
-            <span>{resolution}p</span>
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            retroAudio.playClick(sfxEnabled, volume);
-            triggerAndroidHaptic(hapticsEnabled, 10);
-            const cur = dayCycleRef.current.cycle;
-            const next = DAY_CYCLE_ORDER[(DAY_CYCLE_ORDER.indexOf(cur) + 1) % DAY_CYCLE_ORDER.length];
-            dayCycleRef.current.cycle = next;
-            dayCycleRef.current.cycleTimer = 0;
-            setDayCycleHud((prev) => ({ ...prev, cycle: next }));
-            showToast(DAY_CYCLE_META[next].directive);
-          }}
-          title="Cambiar ciclo (Mañana / Tarde / Noche)"
-          className={`pointer-events-auto px-2 py-1 border-2 shadow-[2px_2px_0_rgba(227,131,173,0.4)] font-pixel text-[10px] flex items-center gap-1 active:scale-95 transition-transform ${
-            dayCycleHud.cycle === 'night'
-              ? 'bg-[#1a1f3b]/95 border-[#8f9cff] text-[#e0e6ff]'
-              : dayCycleHud.cycle === 'afternoon'
-                ? 'bg-[#fff0dc]/95 border-[#e8873c] text-[#8f3d08]'
-                : 'bg-[#fffbe6]/95 border-[#eab308] text-[#785104]'
-          }`}
-        >
-          <span>{DAY_CYCLE_META[dayCycleHud.cycle].emoji}</span>
-          <span>{DAY_CYCLE_META[dayCycleHud.cycle].label}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            retroAudio.playClick(sfxEnabled, volume);
-            triggerAndroidHaptic(hapticsEnabled, 10);
-            const cur = dayCycleRef.current.weather;
-            const next = WEATHER_ORDER[(WEATHER_ORDER.indexOf(cur) + 1) % WEATHER_ORDER.length];
-            dayCycleRef.current.weather = next;
-            dayCycleRef.current.weatherTimer = 0;
-            setDayCycleHud((prev) => ({ ...prev, weather: next }));
-            showToast(`Clima: ${WEATHER_META[next].emoji} ${WEATHER_META[next].label}`);
-          }}
-          title="Cambiar clima (Soleado / Lluvia / Nieve / Tierra y Polvo)"
-          className="pointer-events-auto px-2 py-1 bg-[#eef8ff]/95 hover:bg-white border-2 border-[#6cb8eb] shadow-[2px_2px_0_rgba(60,130,190,0.35)] font-pixel text-[10px] text-[#17517a] flex items-center gap-1 active:scale-95 transition-transform"
-        >
-          <span>{WEATHER_META[dayCycleHud.weather].emoji}</span>
-          <span>{WEATHER_META[dayCycleHud.weather].label}</span>
-        </button>
+        <div className="px-2 py-1 bg-[#fff9fc]/95 border-2 border-[#e05270] shadow-[2px_2px_0_rgba(224,82,112,0.3)] flex items-center gap-2 font-pixel text-[10px] text-[#9e1c3a]">
+          <span className="flex items-center gap-1" title="Tu salud (come comida del OXXO o Mochila)">
+            <Heart className="w-3 h-3 fill-[#ff3864] text-[#ff3864]" />
+            <span>{healthHud.player}%</span>
+          </span>
+          {economy.activePet && (
+            <>
+              <span className="text-[#f2a8b8]">|</span>
+              <span className="flex items-center gap-1" title="Salud de tu mascota">
+                <span>{economy.activePet === 'fluffyDog' ? '🐶' : '🐱'}</span>
+                <span>{healthHud.pet}%</span>
+              </span>
+            </>
+          )}
+        </div>
         {sessionConfig.p1Character === 'turnoman' && (
           <button
             type="button"
@@ -13805,9 +14361,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     ? '💤 Durmiendo seguro... ¡ya casi amanece!'
                     : dayCycleHud.inHouse
                       ? '✅ En casa · Acuéstate en la cama y toca Dormir'
-                      : dayCycleHud.undeadNear > 0
-                        ? '🧟 ¡MUERTOS FUERA! Corre a dormir en una casa'
-                        : '🌙 ¡Es de noche! Ve a dormir o saldrán los muertos'}
+                      : '🌙 ¡Es de noche! Ve a casa a dormir para descansar'}
             </p>
           </div>
         )}
@@ -14905,7 +15459,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     jumpQueuedRef.current = true;
-                    if (powerUpHud.cloudFloat > 0) cloudHoldRef.current = true;
+                    if (powerUpHud.cloudFloat > 0 || (healthHud.cloudActive && healthHud.cloudFuel > 0)) cloudHoldRef.current = true;
                   }}
                   onPointerUp={() => {
                     cloudHoldRef.current = false;
@@ -14918,7 +15472,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   }}
                   className="min-h-[52px] min-w-[78px] px-4 bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-white shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm text-white active:scale-95 transition-transform"
                 >
-                  {powerUpHud.cloudFloat > 0 ? '☁️ Flotar' : 'Saltar'}
+                  {powerUpHud.cloudFloat > 0 || (healthHud.cloudActive && healthHud.cloudFuel > 0) ? '☁️ Flotar' : 'Saltar'}
                 </button>
               </div>
             ) : tomatoSoccerHud.active ? (
@@ -15002,7 +15556,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     jumpQueuedRef.current = true;
-                    if (powerUpHud.cloudFloat > 0) cloudHoldRef.current = true;
+                    if (powerUpHud.cloudFloat > 0 || (healthHud.cloudActive && healthHud.cloudFuel > 0)) cloudHoldRef.current = true;
                   }}
                   onPointerUp={() => {
                     cloudHoldRef.current = false;
@@ -15014,12 +15568,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     cloudHoldRef.current = false;
                   }}
                   className={`min-h-[52px] min-w-[78px] px-4 border-2 border-white shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm active:scale-95 transition-transform ${
-                    powerUpHud.cloudFloat > 0
+                    powerUpHud.cloudFloat > 0 || (healthHud.cloudActive && healthHud.cloudFuel > 0)
                       ? 'bg-[#6ecbff] hover:bg-[#4cbfff] text-[#05334d]'
                       : 'bg-[#f6b3ce] hover:bg-[#f29ec1] text-white'
                   }`}
                 >
-                  {powerUpHud.cloudFloat > 0 ? '☁️ Flotar' : ridingSeesaw ? 'Impulso' : 'Saltar'}
+                  {powerUpHud.cloudFloat > 0 || (healthHud.cloudActive && healthHud.cloudFuel > 0) ? '☁️ Flotar' : ridingSeesaw ? 'Impulso' : 'Saltar'}
                 </button>
               </div>
             )}
@@ -15394,7 +15948,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     onPointerDown={(e) => {
                       e.stopPropagation();
                       jumpQueuedRef.current = true;
-                      if (powerUpHud.cloudFloat > 0) cloudHoldRef.current = true;
+                      if (powerUpHud.cloudFloat > 0 || (healthHud.cloudActive && healthHud.cloudFuel > 0)) cloudHoldRef.current = true;
                     }}
                     onPointerUp={() => {
                       cloudHoldRef.current = false;
@@ -15406,12 +15960,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                       cloudHoldRef.current = false;
                     }}
                     className={`min-h-[38px] px-2.5 border-2 border-white font-pixel text-[10px] ${
-                      powerUpHud.cloudFloat > 0
+                      powerUpHud.cloudFloat > 0 || (healthHud.cloudActive && healthHud.cloudFuel > 0)
                         ? 'bg-[#6ecbff] text-[#05334d]'
                         : 'bg-[#f6b3ce] text-white'
                     }`}
                   >
-                    {powerUpHud.cloudFloat > 0 ? '☁️ Flotar' : ridingSeesaw ? 'Impulso' : 'Saltar'}
+                    {powerUpHud.cloudFloat > 0 || (healthHud.cloudActive && healthHud.cloudFuel > 0) ? '☁️ Flotar' : ridingSeesaw ? 'Impulso' : 'Saltar'}
                   </button>
                 </div>
               )}
@@ -15922,20 +16476,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   }
                   teleportQueueRef.current = {
                     x: SHOP_POSITION.x,
-                    z: SHOP_POSITION.z + 3.6,
+                    z: SHOP_POSITION.z + 10.5,
                   };
                   setMapOpen(false);
-                  showToast('¡Llegaste a la Tiendita Arcoíris!');
+                  showToast('🏪 ¡Llegaste al OXXO fuera de la escuela!');
                 }}
                 style={{
-                  left: `${((SHOP_POSITION.x - 5 + 108) / 216) * 100}%`,
-                  top: `${((SHOP_POSITION.z - 3.5 + 84) / 168) * 100}%`,
-                  width: `${(10 / 216) * 100}%`,
-                  height: `${(7.5 / 168) * 100}%`,
+                  left: '86%',
+                  top: `${Math.max(12, Math.min(82, ((SHOP_POSITION.z + 84) / 168) * 100))}%`,
+                  width: '12%',
+                  height: '12%',
                 }}
-                className="absolute bg-[#a8427c] hover:bg-[#c45192] border border-[#ffd0e8] text-[8px] text-white font-body leading-tight flex items-center justify-center p-0.5 text-center transition-colors"
+                className="absolute bg-[#d92128] hover:bg-[#ef333b] border-2 border-[#ffde00] text-[8px] font-bold text-[#ffde00] font-pixel leading-tight flex items-center justify-center p-0.5 text-center transition-colors shadow"
               >
-                Tienda
+                OXXO
               </button>
 
               <div
@@ -16031,33 +16585,31 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
-      {/* Tiendita Arcoíris Trade / Commerce Modal */}
+      {/* OXXO Convenience Store Modal (Food, Pets, Cloud, Backpack & Accessories) */}
       {shopOpen && (
         <div
-          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/70 p-4"
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/75 p-3"
           role="dialog"
           aria-modal="true"
-          aria-label="Tiendita Arcoíris"
+          aria-label="Tienda OXXO"
         >
-          <div className="w-full max-w-[380px] max-h-[86vh] flex flex-col bg-[#fff7fb] border-[3px] border-[#e68cb0] shadow-[6px_6px_0_rgba(217,108,152,0.45)] overflow-hidden">
-            <div className="h-2 w-full flex">
-              <div className="flex-1 bg-[#ff7fa8]" />
-              <div className="flex-1 bg-[#ffb35c]" />
-              <div className="flex-1 bg-[#ffe266]" />
-              <div className="flex-1 bg-[#7ee69b]" />
-              <div className="flex-1 bg-[#6cc8ff]" />
-              <div className="flex-1 bg-[#c599ff]" />
+          <div className="w-full max-w-[410px] max-h-[88vh] flex flex-col bg-[#fffaf5] border-[3px] border-[#d92128] shadow-[6px_6px_0_rgba(160,20,25,0.45)] overflow-hidden">
+            <div className="h-2.5 w-full flex">
+              <div className="flex-1 bg-[#d92128]" />
+              <div className="flex-1 bg-[#ffde00]" />
+              <div className="flex-1 bg-[#d92128]" />
+              <div className="flex-1 bg-[#ffde00]" />
             </div>
 
-            <div className="flex items-center justify-between px-3.5 py-2.5 border-b-2 border-[#f4cde0] bg-white">
+            <div className="flex items-center justify-between px-3.5 py-2.5 border-b-2 border-[#f2c9ca] bg-[#d92128]">
               <div className="flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4 text-[#d94884]" />
-                <span className="font-pixel text-sm text-[#c84d82]">
-                  Tiendita Arcoíris
+                <ShoppingBag className="w-4 h-4 text-[#ffde00]" />
+                <span className="font-pixel text-sm text-[#ffde00] tracking-wide">
+                  OXXO · Caja 1
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 bg-[#ffe9f3] border border-[#e68cb0] font-pixel text-xs text-[#c84d82]">
+                <span className="px-2 py-0.5 bg-white border-2 border-[#ffde00] font-pixel text-xs text-[#b8161d]">
                   ♡ {economy.coins}
                 </span>
                 <button
@@ -16066,103 +16618,256 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     retroAudio.playBack(sfxEnabled, volume);
                     setShopOpen(false);
                   }}
-                  className="min-h-[34px] min-w-[34px] bg-[#ffe8f2] text-[#c84d82] border border-[#e68cb0] flex items-center justify-center"
-                  aria-label="Cerrar tiendita"
+                  className="min-h-[34px] min-w-[34px] bg-[#ffde00] text-[#8a0d12] border border-white flex items-center justify-center"
+                  aria-label="Cerrar OXXO"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            <div className="px-3.5 py-2 bg-[#fff0f7] border-b border-[#f4cde0] flex items-center justify-between gap-2">
-              <p className="font-body text-xs text-[#6d456b]">
-                <strong className="text-[#c84d82]">Mochi:</strong> ¡Cambia tus monedas corazón por accesorios o véndelos cuando quieras!
+            <div className="px-3.5 py-2 bg-[#fff2cc] border-b border-[#ebd07f] flex items-center justify-between gap-2">
+              <p className="font-body text-xs text-[#593300]">
+                <strong className="text-[#c7161d]">Don Beto (OXXO):</strong> ¡Buenas! Pase a Caja 1, <span className="underline font-bold">Caja 2 está CERRADA</span>.
               </p>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3 space-y-2">
-              {SHOP_CATALOG.map((item) => {
-                const isPowerUp = Boolean(item.durationSec);
-                const isOwned = !isPowerUp && economy.owned.includes(item.id);
-                const isEquipped = !isPowerUp && Boolean(economy.equipped[item.id]);
-                const canAfford = economy.coins >= item.price;
-
-                return (
-                  <div
-                    key={item.id}
-                    className="p-2.5 bg-white border-2 border-[#f2c4da] flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-base leading-none">{item.emoji}</span>
-                        <span className="font-pixel text-xs text-[#a83b6d] truncate">
-                          {item.name}
-                        </span>
-                      </div>
-                      <p className="font-body text-[11px] text-[#7a5b78] mt-0.5 leading-snug">
-                        {item.desc}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {isPowerUp ? (
-                        <button
-                          type="button"
-                          onClick={() => handleBuyItem(item)}
-                          disabled={!canAfford}
-                          className={`min-h-[36px] px-2.5 border-2 font-pixel text-[11px] active:scale-95 transition-transform ${
-                            canAfford
-                              ? 'bg-[#b5f2ff] hover:bg-[#97e8fa] border-[#2e8eb8] text-[#0c4461]'
-                              : 'bg-[#f1edf4] border-[#d2c8db] text-[#9b8ea8] cursor-not-allowed'
-                          }`}
-                        >
-                          Activar ♡{item.price}
-                        </button>
-                      ) : !isOwned ? (
-                        <button
-                          type="button"
-                          onClick={() => handleBuyItem(item)}
-                          disabled={!canAfford}
-                          className={`min-h-[36px] px-2.5 border-2 font-pixel text-[11px] active:scale-95 transition-transform ${
-                            canAfford
-                              ? 'bg-[#ffe678] hover:bg-[#ffdf52] border-[#d49e1c] text-[#694a06]'
-                              : 'bg-[#f1edf4] border-[#d2c8db] text-[#9b8ea8] cursor-not-allowed'
-                          }`}
-                        >
-                          ♡ {item.price}
-                        </button>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleEquip(item)}
-                            className={`min-h-[36px] px-2 border-2 font-pixel text-[11px] flex items-center gap-1 active:scale-95 transition-transform ${
-                              isEquipped
-                                ? 'bg-[#8ee8ad] border-[#38a162] text-[#114a28]'
-                                : 'bg-[#ffe8f2] border-[#e68cb0] text-[#b84479]'
-                            }`}
-                          >
-                            {isEquipped && <Check className="w-3 h-3" />}
-                            <span>{isEquipped ? 'Puesto' : 'Usar'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleSellItem(item)}
-                            className="min-h-[36px] px-2 bg-[#eef6ff] hover:bg-[#dcecff] border-2 border-[#8cbbe6] font-pixel text-[11px] text-[#285a8c] active:scale-95 transition-transform"
-                            title="Cambiar de regreso por monedas"
-                          >
-                            +{item.price}
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="flex gap-1 px-2.5 py-2 bg-[#ffe9e9] border-b border-[#f0c0c2] overflow-x-auto">
+              {(
+                [
+                  { id: 'food', label: '🍔 Comida' },
+                  { id: 'pets', label: '🐾 Mascotas' },
+                  { id: 'cloud', label: '☁️ Nube' },
+                  { id: 'accessories', label: '🎒 Mochila' },
+                  { id: 'powerups', label: '⚡ Poderes' },
+                ] as Array<{ id: ShopTabId; label: string }>
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    retroAudio.playClick(sfxEnabled, volume);
+                    setShopTab(tab.id);
+                  }}
+                  className={`px-2 py-1.5 border-2 font-pixel text-[10px] whitespace-nowrap shrink-0 transition-colors ${
+                    shopTab === tab.id
+                      ? 'bg-[#d92128] border-[#7a0e12] text-[#ffde00]'
+                      : 'bg-white border-[#e09ca0] text-[#802327]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
 
-            <div className="px-3.5 py-2.5 border-t-2 border-[#f4cde0] bg-white flex items-center justify-between gap-2">
-              <span className="font-body text-[11px] text-[#7a5b78]">
+            <div className="flex-1 overflow-y-auto p-3 space-y-2">
+              {shopTab === 'food' &&
+                OXXO_FOOD_CATALOG.map((food) => {
+                  const canAfford = economy.coins >= food.price;
+                  const ownedQty = economy.foodInventory[food.id] || 0;
+                  return (
+                    <div
+                      key={food.id}
+                      className="p-2.5 bg-white border-2 border-[#f2c4c6] flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-base leading-none">{food.emoji}</span>
+                          <span className="font-pixel text-xs text-[#9c1c21] truncate">
+                            {food.name}
+                          </span>
+                          {ownedQty > 0 && (
+                            <span className="px-1.5 py-0.5 bg-[#ffe9a8] font-pixel text-[9px] text-[#6b4800]">
+                              x{ownedQty}
+                            </span>
+                          )}
+                        </div>
+                        <p className="font-body text-[11px] text-[#6b4c4d] mt-0.5 leading-snug">
+                          {food.desc}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleBuyFood(food)}
+                        disabled={!canAfford}
+                        className={`min-h-[36px] px-2.5 border-2 font-pixel text-[11px] shrink-0 active:scale-95 transition-transform ${
+                          canAfford
+                            ? 'bg-[#ffde00] hover:bg-[#ffd000] border-[#b87b00] text-[#593400]'
+                            : 'bg-[#f1edf4] border-[#d2c8db] text-[#9b8ea8] cursor-not-allowed'
+                        }`}
+                      >
+                        ♡ {food.price}
+                      </button>
+                    </div>
+                  );
+                })}
+
+              {shopTab === 'pets' &&
+                PET_CATALOG.map((pet) => {
+                  const isOwned = economy.ownedPets.includes(pet.id);
+                  const isActive = economy.activePet === pet.id;
+                  const canAfford = economy.coins >= pet.price;
+                  return (
+                    <div
+                      key={pet.id}
+                      className="p-3 bg-white border-2 border-[#f2c4c6] space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xl leading-none">{pet.emoji}</span>
+                            <span className="font-pixel text-xs text-[#9c1c21]">
+                              {pet.name}
+                            </span>
+                          </div>
+                          <p className="font-body text-[11px] text-[#6b4c4d] mt-1 leading-snug">
+                            {pet.desc}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleBuyOrSelectPet(pet)}
+                          disabled={!isOwned && !canAfford}
+                          className={`min-h-[38px] px-3 border-2 font-pixel text-[11px] shrink-0 active:scale-95 transition-transform ${
+                            isOwned
+                              ? isActive
+                                ? 'bg-[#8ee8ad] border-[#38a162] text-[#114a28]'
+                                : 'bg-[#eef6ff] border-[#3d8fd1] text-[#174875]'
+                              : canAfford
+                                ? 'bg-[#ffde00] hover:bg-[#ffd000] border-[#b87b00] text-[#593400]'
+                                : 'bg-[#f1edf4] border-[#d2c8db] text-[#9b8ea8] cursor-not-allowed'
+                          }`}
+                        >
+                          {isOwned ? (isActive ? 'Activa ✓' : 'Elegir') : `♡ ${pet.price}`}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+              {shopTab === 'cloud' && (
+                <div className="p-3.5 bg-[#edf8ff] border-2 border-[#38b6ff] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="font-pixel text-xs text-[#0c4a73]">
+                        ☁️ Nube Voladora (3 Minutos)
+                      </p>
+                      <p className="font-body text-[11px] text-[#22587d] mt-1 leading-snug">
+                        ¡La misma nube del Parkour! Vuela y flota por todo el mapa. Su cuenta regresiva de 3 minutos <strong>solo corre mientras la estás usando</strong>.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-pixel text-[11px] text-[#0c4a73]">
+                      Tiempo guardado: {Math.floor(healthHud.cloudFuel / 60)}:
+                      {String(healthHud.cloudFuel % 60).padStart(2, '0')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleBuyShopCloud}
+                      disabled={economy.coins < SHOP_CLOUD_PRICE}
+                      className={`min-h-[38px] px-3 border-2 font-pixel text-[11px] shrink-0 active:scale-95 transition-transform ${
+                        economy.coins >= SHOP_CLOUD_PRICE
+                          ? 'bg-[#38b6ff] hover:bg-[#1aa8fc] border-[#0a5b8c] text-white'
+                          : 'bg-[#f1edf4] border-[#d2c8db] text-[#9b8ea8] cursor-not-allowed'
+                      }`}
+                    >
+                      Comprar ♡ {SHOP_CLOUD_PRICE}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {(shopTab === 'accessories' || shopTab === 'powerups') &&
+                SHOP_CATALOG.filter((it) =>
+                  shopTab === 'powerups' ? Boolean(it.durationSec) : !it.durationSec
+                )
+                  .sort((a, b) => (a.id === 'tomatoRainbowBackpack' ? -1 : b.id === 'tomatoRainbowBackpack' ? 1 : 0))
+                  .map((item) => {
+                    const isPowerUp = Boolean(item.durationSec);
+                    const isOwned = !isPowerUp && economy.owned.includes(item.id);
+                    const isEquipped = !isPowerUp && Boolean(economy.equipped[item.id]);
+                    const canAfford = economy.coins >= item.price;
+                    return (
+                      <div
+                        key={item.id}
+                        className={`p-2.5 bg-white border-2 flex items-center justify-between gap-2 ${
+                          item.id === 'tomatoRainbowBackpack'
+                            ? 'border-[#ff6b35] bg-[#fff9f2]'
+                            : 'border-[#f2c4da]'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-base leading-none">{item.emoji}</span>
+                            <span className="font-pixel text-xs text-[#a83b6d] truncate">
+                              {item.name}
+                            </span>
+                          </div>
+                          <p className="font-body text-[11px] text-[#7a5b78] mt-0.5 leading-snug">
+                            {item.desc}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {isPowerUp ? (
+                            <button
+                              type="button"
+                              onClick={() => handleBuyItem(item)}
+                              disabled={!canAfford}
+                              className={`min-h-[36px] px-2.5 border-2 font-pixel text-[11px] active:scale-95 transition-transform ${
+                                canAfford
+                                  ? 'bg-[#b5f2ff] hover:bg-[#97e8fa] border-[#2e8eb8] text-[#0c4461]'
+                                  : 'bg-[#f1edf4] border-[#d2c8db] text-[#9b8ea8] cursor-not-allowed'
+                              }`}
+                            >
+                              Activar ♡{item.price}
+                            </button>
+                          ) : !isOwned ? (
+                            <button
+                              type="button"
+                              onClick={() => handleBuyItem(item)}
+                              disabled={!canAfford}
+                              className={`min-h-[36px] px-2.5 border-2 font-pixel text-[11px] active:scale-95 transition-transform ${
+                                canAfford
+                                  ? 'bg-[#ffe678] hover:bg-[#ffdf52] border-[#d49e1c] text-[#694a06]'
+                                  : 'bg-[#f1edf4] border-[#d2c8db] text-[#9b8ea8] cursor-not-allowed'
+                              }`}
+                            >
+                              ♡ {item.price}
+                            </button>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleEquip(item)}
+                                className={`min-h-[36px] px-2 border-2 font-pixel text-[11px] flex items-center gap-1 active:scale-95 transition-transform ${
+                                  isEquipped
+                                    ? 'bg-[#8ee8ad] border-[#38a162] text-[#114a28]'
+                                    : 'bg-[#ffe8f2] border-[#e68cb0] text-[#b84479]'
+                                }`}
+                              >
+                                {isEquipped && <Check className="w-3 h-3" />}
+                                <span>{isEquipped ? 'Puesto' : 'Usar'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSellItem(item)}
+                                className="min-h-[36px] px-2 bg-[#eef6ff] hover:bg-[#dcecff] border-2 border-[#8cbbe6] font-pixel text-[11px] text-[#285a8c] active:scale-95 transition-transform"
+                                title="Cambiar de regreso por monedas"
+                              >
+                                +{item.price}
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+            </div>
+
+            <div className="px-3.5 py-2.5 border-t-2 border-[#f2c9ca] bg-white flex items-center justify-between gap-2">
+              <span className="font-body text-[11px] text-[#6b4c4d]">
                 Mapa: {economy.collectedIds.length}/{totalMapCoins} monedas
               </span>
               {economy.collectedIds.length >= totalMapCoins && (
@@ -17006,6 +17711,451 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 className="flex-1 min-h-[40px] bg-[#4d1e2b] hover:bg-[#70293d] border-2 border-[#ff9a52] font-pixel text-xs text-[#ffdcc4]"
               >
                 Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Options Modal (Day Cycle, Weather, Resolution & Music) */}
+      {optionsOpen && (
+        <div
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Opciones del juego"
+        >
+          <div className="w-full max-w-[350px] bg-[#fff9fc] border-[3px] border-[#e68cb0] shadow-[6px_6px_0_rgba(217,108,152,0.45)] p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="font-pixel text-sm text-[#c84d82] flex items-center gap-1.5">
+                <Settings className="w-4 h-4" /> Opciones
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playBack(sfxEnabled, volume);
+                  setOptionsOpen(false);
+                }}
+                className="min-h-[32px] min-w-[32px] bg-[#ffe8f2] border border-[#e68cb0] text-[#c84d82] flex items-center justify-center"
+                aria-label="Cerrar opciones"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="font-pixel text-[11px] text-[#7a2c53]">Ciclo del día</p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {DAY_CYCLE_ORDER.map((cId) => {
+                  const active = dayCycleHud.cycle === cId;
+                  return (
+                    <button
+                      key={cId}
+                      type="button"
+                      onClick={() => {
+                        retroAudio.playClick(sfxEnabled, volume);
+                        dayCycleRef.current.cycle = cId;
+                        dayCycleRef.current.cycleTimer = 0;
+                        setDayCycleHud((prev) => ({ ...prev, cycle: cId }));
+                        showToast(DAY_CYCLE_META[cId].directive);
+                      }}
+                      className={`min-h-[38px] px-2 border-2 font-pixel text-[10px] transition-colors ${
+                        active
+                          ? 'bg-[#ffe678] border-[#c78600] text-[#5c3b00]'
+                          : 'bg-white border-[#e6b3c8] text-[#7a4b61]'
+                      }`}
+                    >
+                      {DAY_CYCLE_META[cId].emoji} {DAY_CYCLE_META[cId].label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="font-pixel text-[11px] text-[#7a2c53]">Clima</p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {WEATHER_ORDER.map((wId) => {
+                  const active = dayCycleHud.weather === wId;
+                  return (
+                    <button
+                      key={wId}
+                      type="button"
+                      onClick={() => {
+                        retroAudio.playClick(sfxEnabled, volume);
+                        dayCycleRef.current.weather = wId;
+                        dayCycleRef.current.weatherTimer = 0;
+                        setDayCycleHud((prev) => ({ ...prev, weather: wId }));
+                        showToast(`Clima: ${WEATHER_META[wId].emoji} ${WEATHER_META[wId].label}`);
+                      }}
+                      className={`min-h-[38px] px-2 border-2 font-pixel text-[10px] transition-colors ${
+                        active
+                          ? 'bg-[#b5e4ff] border-[#2884ba] text-[#093c5c]'
+                          : 'bg-white border-[#c3ddf0] text-[#355a75]'
+                      }`}
+                    >
+                      {WEATHER_META[wId].emoji} {WEATHER_META[wId].label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {onChangeResolution && (
+              <div className="space-y-1.5">
+                <p className="font-pixel text-[11px] text-[#7a2c53]">Resolución 3D</p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {RESOLUTION_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        retroAudio.playClick(sfxEnabled, volume);
+                        onChangeResolution(opt.value);
+                        showToast(`Resolución 3D: ${opt.value}p`);
+                      }}
+                      className={`min-h-[36px] border-2 font-pixel text-[10px] flex items-center justify-center gap-1 ${
+                        resolution === opt.value
+                          ? 'bg-[#d96c98] border-[#7a2c53] text-white'
+                          : 'bg-white border-[#e6b3c8] text-[#7a4b61]'
+                      }`}
+                    >
+                      <Monitor className="w-3 h-3" /> {opt.value}p
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.playClick(sfxEnabled, volume);
+                onToggleMusic();
+              }}
+              className={`w-full min-h-[40px] border-2 font-pixel text-xs flex items-center justify-center gap-2 ${
+                musicEnabled
+                  ? 'bg-[#e7ffef] border-[#42b36b] text-[#176e37]'
+                  : 'bg-[#f4eff7] border-[#c4b4cf] text-[#5d4f66]'
+              }`}
+            >
+              {musicEnabled ? <Music className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+              <span>{musicEnabled ? 'Música: Encendida' : 'Música: Apagada'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Backpack Modal (Rainbow Tomato Backpack · Pets & Food) */}
+      {backpackOpen && (
+        <div
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mochila Arcoíris Tomate"
+        >
+          <div className="w-full max-w-[390px] max-h-[86vh] flex flex-col bg-[#fffaf5] border-[3px] border-[#ff5d3a] shadow-[6px_6px_0_rgba(200,60,30,0.4)] overflow-hidden">
+            <div className="h-2.5 w-full flex">
+              <div className="flex-1 bg-[#ff477e]" />
+              <div className="flex-1 bg-[#ff9f1c]" />
+              <div className="flex-1 bg-[#ffea00]" />
+              <div className="flex-1 bg-[#52e07c]" />
+              <div className="flex-1 bg-[#38b6ff]" />
+              <div className="flex-1 bg-[#a855f7]" />
+            </div>
+
+            <div className="flex items-center justify-between px-3.5 py-2.5 bg-white border-b-2 border-[#f5c7b8]">
+              <span className="font-pixel text-sm text-[#c4341d] flex items-center gap-1.5">
+                <Backpack className="w-4 h-4" /> Mochila Tomate
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playBack(sfxEnabled, volume);
+                  setBackpackOpen(false);
+                }}
+                className="min-h-[32px] min-w-[32px] bg-[#ffeae5] border border-[#ff7c61] text-[#c4341d] flex items-center justify-center"
+                aria-label="Cerrar mochila"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+              {/* Health Summary */}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="p-2 bg-white border-2 border-[#ff8fa3]">
+                  <p className="font-pixel text-[10px] text-[#9e1c3a]">❤️ Tu Salud</p>
+                  <div className="w-full h-2.5 bg-[#ffe0e8] mt-1">
+                    <div
+                      className="h-full bg-[#ff3864] transition-all"
+                      style={{ width: `${healthHud.player}%` }}
+                    />
+                  </div>
+                  <p className="font-pixel text-[10px] text-[#9e1c3a] mt-0.5">{healthHud.player}/100</p>
+                </div>
+                <div className="p-2 bg-white border-2 border-[#ffb366]">
+                  <p className="font-pixel text-[10px] text-[#8f4400]">
+                    {economy.activePet === 'sphynxCat' ? '🐱 Salud Gato' : '🐶 Salud Mascota'}
+                  </p>
+                  <div className="w-full h-2.5 bg-[#ffebd6] mt-1">
+                    <div
+                      className="h-full bg-[#ff8800] transition-all"
+                      style={{ width: `${economy.activePet ? healthHud.pet : 0}%` }}
+                    />
+                  </div>
+                  <p className="font-pixel text-[10px] text-[#8f4400] mt-0.5">
+                    {economy.activePet ? `${healthHud.pet}/100` : 'Sin mascota'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Pet Control Card */}
+              <div className="p-3 bg-[#fff4e8] border-2 border-[#f09b46] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-pixel text-xs text-[#8f4400]">
+                    {economy.activePet === 'fluffyDog'
+                      ? '🐶 Perro Peludo'
+                      : economy.activePet === 'sphynxCat'
+                        ? '🐱 Gato Sin Pelo'
+                        : '🐾 Sin mascota activa'}
+                  </span>
+                  {!economy.owned.includes('tomatoRainbowBackpack') && (
+                    <span className="font-body text-[10px] font-semibold text-[#c4341d]">
+                      Compra mochila en OXXO
+                    </span>
+                  )}
+                </div>
+                {economy.activePet ? (
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (economy.petHiddenInBackpack) {
+                          showToast('Saca a tu mascota de la mochila para acariciarla');
+                          return;
+                        }
+                        petActionQueueRef.current.push('pet');
+                      }}
+                      className="min-h-[38px] bg-[#ffe3ec] hover:bg-[#ffcce0] border-2 border-[#e05288] font-pixel text-[10px] text-[#8f1f4a]"
+                    >
+                      💖 Acariciar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (economy.petHiddenInBackpack) {
+                          showToast('Saca a tu mascota de la mochila para jugar');
+                          return;
+                        }
+                        petActionQueueRef.current.push('play');
+                      }}
+                      className="min-h-[38px] bg-[#e3f7ff] hover:bg-[#c7efff] border-2 border-[#3198d4] font-pixel text-[10px] text-[#0c4a73]"
+                    >
+                      🎾 Jugar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleToggleHidePet}
+                      className="min-h-[38px] bg-[#fff0a8] hover:bg-[#ffe475] border-2 border-[#d18f0a] font-pixel text-[10px] text-[#664400]"
+                    >
+                      {economy.petHiddenInBackpack ? '🐾 Sacar' : '🎒 Ocultar'}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBackpackOpen(false);
+                      setShopTab('pets');
+                      setShopOpen(true);
+                    }}
+                    className="w-full min-h-[36px] bg-[#d92128] border-2 border-[#ffde00] font-pixel text-[10px] text-[#ffde00]"
+                  >
+                    Ir al OXXO por Mascota (1000♡)
+                  </button>
+                )}
+              </div>
+
+              {/* Food Inventory */}
+              <div className="space-y-1.5">
+                <p className="font-pixel text-[11px] text-[#7a2c53]">🍔 Comida guardada</p>
+                {OXXO_FOOD_CATALOG.every((f) => (economy.foodInventory[f.id] || 0) <= 0) ? (
+                  <div className="p-3 bg-white border-2 border-dashed border-[#e6b3c8] text-center space-y-2">
+                    <p className="font-body text-xs text-[#7a5b78]">
+                      Tu mochila no tiene comida todavía.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBackpackOpen(false);
+                        setShopTab('food');
+                        setShopOpen(true);
+                      }}
+                      className="min-h-[34px] px-3 bg-[#ffde00] border-2 border-[#b87b00] font-pixel text-[10px] text-[#593400]"
+                    >
+                      Comprar en el OXXO
+                    </button>
+                  </div>
+                ) : (
+                  OXXO_FOOD_CATALOG.map((food) => {
+                    const qty = economy.foodInventory[food.id] || 0;
+                    if (qty <= 0) return null;
+                    return (
+                      <div
+                        key={food.id}
+                        className="p-2 bg-white border-2 border-[#f2c4c6] flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="font-pixel text-[11px] text-[#9c1c21] truncate">
+                            {food.emoji} {food.name} ×{qty}
+                          </p>
+                          <p className="font-body text-[10px] text-[#6b4c4d]">
+                            Recupera +{food.healHp} salud
+                          </p>
+                        </div>
+                        <div className="flex gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleUseFood(food, 'player')}
+                            className="min-h-[34px] px-2 bg-[#ffe3ec] border border-[#e05270] font-pixel text-[9px] text-[#9e1c3a]"
+                          >
+                            Comer
+                          </button>
+                          {economy.activePet && (
+                            <button
+                              type="button"
+                              onClick={() => handleUseFood(food, 'pet')}
+                              className="min-h-[34px] px-2 bg-[#fff0d4] border border-[#d98a26] font-pixel text-[9px] text-[#754400]"
+                            >
+                              Mascota
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* All-Minigames Solo vs AI Menu Modal */}
+      {minigamesOpen && (
+        <div
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menú de minijuegos"
+        >
+          <div className="w-full max-w-[390px] max-h-[86vh] flex flex-col bg-[#fff9fc] border-[3px] border-[#d94884] shadow-[6px_6px_0_rgba(217,72,132,0.45)] overflow-hidden">
+            <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#ffe9f4] border-b-2 border-[#f2c4da]">
+              <span className="font-pixel text-sm text-[#a83065] flex items-center gap-1.5">
+                <Gamepad2 className="w-4 h-4" /> Minijuegos (Solo vs IA)
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playBack(sfxEnabled, volume);
+                  setMinigamesOpen(false);
+                }}
+                className="min-h-[32px] min-w-[32px] bg-white border border-[#e68cb0] text-[#c84d82] flex items-center justify-center"
+                aria-label="Cerrar menú de minijuegos"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 space-y-2">
+              <div className="p-2 bg-[#fff5f6] border-2 border-[#c81f37] space-y-1.5">
+                <div className="grid grid-cols-3 gap-1">
+                  {KART_TRACK_CHOICES.map((tOpt) => (
+                    <button
+                      key={tOpt.id}
+                      type="button"
+                      onClick={() => updateSelectedRaceTheme(tOpt.id)}
+                      className={`px-1 py-1 border font-pixel text-[9px] ${
+                        selectedRaceTheme === tOpt.id
+                          ? 'bg-[#c81f37] border-[#780d1d] text-white'
+                          : 'bg-white border-[#e69ca7] text-[#7a1e2b]'
+                      }`}
+                    >
+                      {tOpt.emoji} {tOpt.shortLabel}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => launchSoloMinigame('kart_race')}
+                  className="w-full min-h-[42px] px-3 bg-[#ffe3e7] hover:bg-[#ffc9d1] border-2 border-[#c81f37] font-pixel text-xs text-[#8a1123]"
+                >
+                  🏆💖 Carrera Bocas (3 Pistas vs IA)
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => launchSoloMinigame('tomato_soccer')}
+                className="w-full min-h-[42px] px-3 bg-[#2e1624] hover:bg-[#421f33] border-2 border-[#ff9a52] font-pixel text-xs text-[#ffe3c7]"
+              >
+                🍅 Fútbol Tomate 2v2 (vs IA)
+              </button>
+              <button
+                type="button"
+                onClick={() => launchSoloMinigame('parkour')}
+                className="w-full min-h-[42px] px-3 bg-[#213366] hover:bg-[#2f4991] border-2 border-[#7ad7ff] font-pixel text-xs text-white"
+              >
+                ☁️ Parkour Arcoíris (10x Largo)
+              </button>
+              <button
+                type="button"
+                onClick={() => launchSoloMinigame('manzanotas')}
+                className="w-full min-h-[42px] px-3 bg-[#ffdcf0] hover:bg-[#ffc6e6] border-2 border-[#d94884] font-pixel text-xs text-[#8f2957]"
+              >
+                🍎 Lanzamiento de Manzanotas (vs IA)
+              </button>
+              <button
+                type="button"
+                onClick={() => launchSoloMinigame('window_duel')}
+                className="w-full min-h-[42px] px-3 bg-[#ffe678] hover:bg-[#ffdf52] border-2 border-[#d48b1c] font-pixel text-xs text-[#5e3a04]"
+              >
+                ⚔️ Romper Ventanas (45s vs IA)
+              </button>
+              <button
+                type="button"
+                onClick={() => launchSoloMinigame('jump_rope')}
+                className="w-full min-h-[42px] px-3 bg-[#1c2135] hover:bg-[#272f4a] border-2 border-[#ff385c] font-pixel text-xs text-[#ffdce5]"
+              >
+                🌲 Salta la Cuerda · Bosque (vs IA)
+              </button>
+              <button
+                type="button"
+                onClick={() => launchSoloMinigame('find_rabbit')}
+                className="w-full min-h-[42px] px-3 bg-[#fff0d4] hover:bg-[#ffe1ab] border-2 border-[#d98a26] font-pixel text-xs text-[#6e4106]"
+              >
+                🐰 Encontrar el Conejo (vs IA)
+              </button>
+              <button
+                type="button"
+                onClick={() => launchSoloMinigame('floor_lava')}
+                className="w-full min-h-[42px] px-3 bg-[#ffe7db] hover:bg-[#ffd2bd] border-2 border-[#ff6b35] font-pixel text-xs text-[#8f2908]"
+              >
+                🌋 El Piso es Lava (vs IA)
+              </button>
+              <button
+                type="button"
+                onClick={() => launchSoloMinigame('mini_scream')}
+                className="w-full min-h-[42px] px-3 bg-[#1c1324] hover:bg-[#2d1e3b] border-2 border-[#e0243c] font-pixel text-xs text-[#ffd6dc]"
+              >
+                👻 Míniminijuego · Scream (vs IA)
+              </button>
+              <button
+                type="button"
+                onClick={() => launchSoloMinigame('tag')}
+                className="w-full min-h-[42px] px-3 bg-[#ffeaf4] hover:bg-[#ffd6ea] border-2 border-[#d94884] font-pixel text-xs text-[#9c2a5d]"
+              >
+                🌈 Las Traes (60s vs IA)
               </button>
             </div>
           </div>
