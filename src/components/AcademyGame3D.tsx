@@ -349,6 +349,7 @@ interface EconomyState {
   foodInventory: Record<string, number>;
   playerHealth: number;
   petHealth: number;
+  rewardCookies: number;
   cloudFuelSec: number;
   cloudActive: boolean;
 }
@@ -369,6 +370,7 @@ const DEFAULT_ECONOMY: EconomyState = {
   foodInventory: {},
   playerHealth: 100,
   petHealth: 100,
+  rewardCookies: 0,
   cloudFuelSec: 0,
   cloudActive: false,
 };
@@ -421,6 +423,10 @@ function loadEconomyState(): EconomyState {
         typeof parsed.petHealth === 'number'
           ? Math.max(0, Math.min(100, parsed.petHealth))
           : 100,
+      rewardCookies:
+        typeof parsed.rewardCookies === 'number'
+          ? Math.max(0, Math.floor(parsed.rewardCookies))
+          : 0,
       cloudFuelSec: fuel,
       cloudActive: Boolean(parsed.cloudActive) && fuel > 0,
     };
@@ -1247,11 +1253,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [minigamesOpen, setMinigamesOpen] = useState(false);
   const [mpModalOpen, setMpModalOpen] = useState(false);
-  const [healthHud, setHealthHud] = useState({ player: 100, pet: 100, cloudFuel: 0, cloudActive: false });
+  const [healthHud, setHealthHud] = useState({
+    player: 100,
+    pet: 100,
+    cloudFuel: 0,
+    cloudActive: false,
+    regenActive: false,
+  });
   const petActionQueueRef = useRef<Array<'pet' | 'play'>>([]);
   const soloAiActiveRef = useRef(false);
   const playerHealthRef = useRef(100);
   const petHealthRef = useRef(100);
+  const cookieRegenPoolRef = useRef(0);
   const cloudFuelSecRef = useRef(0);
   const cloudActiveRef = useRef(false);
   const [playerMapPos, setPlayerMapPos] = useState({ x: -19.0, z: 4.2 });
@@ -4361,7 +4374,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               isLocal: false,
             });
             if (iWon) {
-              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              setEconomy((prev) => ({
+                ...prev,
+                coins: prev.coins + 25,
+                rewardCookies: (prev.rewardCookies || 0) + 1,
+              }));
               retroAudio.playSuccess(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
@@ -4526,7 +4543,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               isLocal: false,
             });
             if (iWon) {
-              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              setEconomy((prev) => ({
+                ...prev,
+                coins: prev.coins + 25,
+                rewardCookies: (prev.rewardCookies || 0) + 1,
+              }));
               retroAudio.playSuccess(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
@@ -4621,8 +4642,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             kartRaceRef.current.countdown = 0;
             setKartTrackBreakModal(null);
             setKartRaceHud((prev) => ({ ...prev, phase: 'racing', countdown: 0 }));
-            retroAudio.playCountdownBeep(
-              true,
+            retroAudio.playBellTrumpetGo(
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
@@ -4767,6 +4787,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 ...prev,
                 coins: prev.coins + 50,
                 rainbowHeartCups: (prev.rainbowHeartCups || 0) + 1,
+                rewardCookies: (prev.rewardCookies || 0) + 1,
               }));
               retroAudio.playSuccess(
                 settingsRef.current.sfxEnabled,
@@ -4855,7 +4876,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               isLocal: false,
             });
             if (iWon) {
-              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              setEconomy((prev) => ({
+                ...prev,
+                coins: prev.coins + 25,
+                rewardCookies: (prev.rewardCookies || 0) + 1,
+              }));
               retroAudio.playSuccess(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
@@ -4994,7 +5019,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               isLocal: false,
             });
             if (iWon) {
-              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              setEconomy((prev) => ({
+                ...prev,
+                coins: prev.coins + 25,
+                rewardCookies: (prev.rewardCookies || 0) + 1,
+              }));
               retroAudio.playSuccess(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
@@ -5145,7 +5174,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               isLocal: false,
             });
             if (iWon) {
-              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              setEconomy((prev) => ({
+                ...prev,
+                coins: prev.coins + 25,
+                rewardCookies: (prev.rewardCookies || 0) + 1,
+              }));
               retroAudio.playSuccess(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
@@ -5315,7 +5348,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               isLocal: false,
             });
             if (iWon) {
-              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              setEconomy((prev) => ({
+                ...prev,
+                coins: prev.coins + 25,
+                rewardCookies: (prev.rewardCookies || 0) + 1,
+              }));
               retroAudio.playSuccess(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
@@ -5446,7 +5483,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               isLocal: false,
             });
             if (iWon) {
-              setEconomy((prev) => ({ ...prev, coins: prev.coins + 35 }));
+              setEconomy((prev) => ({
+                ...prev,
+                coins: prev.coins + 35,
+                rewardCookies: (prev.rewardCookies || 0) + 1,
+              }));
               retroAudio.playSuccess(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
@@ -7698,7 +7739,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         if (distToFinishCloud <= 2.45 && dyFinishCloud <= 2.3 && pu.cloudFloat < 87) {
           pu.cloudFloat = RAINBOW_PARKOUR_ARENA.cloudDurationSec;
           world.parkour.setCloudCollectedCooldown(3);
-          setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+          setEconomy((prev) => ({
+            ...prev,
+            coins: prev.coins + 25,
+            rewardCookies: (prev.rewardCookies || 0) + 1,
+          }));
           for (let ci = 0; ci < 12; ci++) {
             const ang = (ci / 12) * Math.PI * 2;
             spawnRainbowTrail(
@@ -8665,7 +8710,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               isLocal: true,
             });
             if (p1Won) {
-              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              setEconomy((prev) => ({
+                ...prev,
+                coins: prev.coins + 25,
+                rewardCookies: (prev.rewardCookies || 0) + 1,
+              }));
               retroAudio.playSuccess(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
@@ -8961,7 +9010,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const fz = Math.cos(actor.yaw);
           actor.knockVx = fx * 22.0;
           actor.knockVz = fz * 22.0;
-          retroAudio.playSpeedBoost(
+          retroAudio.playSillyBoing(
             settingsRef.current.sfxEnabled,
             settingsRef.current.volume
           );
@@ -9548,7 +9597,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     isLocal: sr.isLocal,
                   });
                   if (iWon) {
-                    setEconomy((prev) => ({ ...prev, coins: prev.coins + 35 }));
+                    setEconomy((prev) => ({
+                      ...prev,
+                      coins: prev.coins + 35,
+                      rewardCookies: (prev.rewardCookies || 0) + 1,
+                    }));
                     retroAudio.playSuccess(
                       settingsRef.current.sfxEnabled,
                       settingsRef.current.volume
@@ -9787,7 +9840,24 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
-      // Gentle hunger drain outside minigames (eat food from OXXO / Backpack to recover HP!)
+      // Gentle hunger drain outside minigames (paused during all minigames & while sleeping!)
+      // Reward cookie health-over-time regen (+30% over 10s, works everywhere!)
+      if (cookieRegenPoolRef.current > 0) {
+        const healStep = Math.min(cookieRegenPoolRef.current, delta * 3.0);
+        cookieRegenPoolRef.current = Math.max(0, cookieRegenPoolRef.current - healStep);
+        playerHealthRef.current = Math.min(100, playerHealthRef.current + healStep);
+        petState.hungerAccum += delta;
+        if (petState.hungerAccum >= 1.0) {
+          petState.hungerAccum = 0;
+          setEconomy((prev) => ({
+            ...prev,
+            playerHealth: Math.round(playerHealthRef.current),
+            petHealth: Math.round(petHealthRef.current),
+            cloudFuelSec: Math.round(cloudFuelSecRef.current),
+            cloudActive: cloudActiveRef.current,
+          }));
+        }
+      }
       if (!anyMiniActiveNow && !player.isSleeping) {
         const prevPh = playerHealthRef.current;
         playerHealthRef.current = Math.max(0, prevPh - delta * 0.28);
@@ -10217,7 +10287,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 settingsRef.current.volume
               );
               if (p1Won) {
-                setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+                setEconomy((prev) => ({
+                  ...prev,
+                  coins: prev.coins + 25,
+                  rewardCookies: (prev.rewardCookies || 0) + 1,
+                }));
                 retroAudio.playSuccess(
                   settingsRef.current.sfxEnabled,
                   settingsRef.current.volume
@@ -10283,7 +10357,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               isLocal: true,
             });
             if (p1Won) {
-              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              setEconomy((prev) => ({
+                ...prev,
+                coins: prev.coins + 25,
+                rewardCookies: (prev.rewardCookies || 0) + 1,
+              }));
             }
             retroAudio.playSuccess(
               settingsRef.current.sfxEnabled,
@@ -10439,7 +10517,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 isLocal: true,
               });
               if (p1Won) {
-                setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+                setEconomy((prev) => ({
+                  ...prev,
+                  coins: prev.coins + 25,
+                  rewardCookies: (prev.rewardCookies || 0) + 1,
+                }));
                 retroAudio.playSuccess(
                   settingsRef.current.sfxEnabled,
                   settingsRef.current.volume
@@ -10698,7 +10780,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 opponentName: ms.opponentName,
                 isLocal: true,
               });
-              setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+              setEconomy((prev) => ({
+                ...prev,
+                coins: prev.coins + 25,
+                rewardCookies: (prev.rewardCookies || 0) + 1,
+              }));
               retroAudio.playSuccess(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
@@ -10746,8 +10832,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           kr.seriesWins = { ...nt.seriesWins };
           kr.seriesHistory = [...nt.seriesHistory];
           kr.phase = 'countdown';
-          kr.countdown = nt.countdownSec;
-
+          kr.countdown = Math.max(3.1, nt.countdownSec || 4);
+          setKartRaceHud((prev) => ({
+            ...prev,
+            phase: 'countdown',
+            countdown: Math.ceil(kr.countdown),
+            trackTheme: nt.nextTrackTheme,
+            seriesIndex: nt.seriesIndex,
+          }));
           Object.assign(kr.p1, {
             x: st1.x,
             z: st1.z,
@@ -10830,9 +10922,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const prevC = Math.ceil(kr.countdown);
           kr.countdown = Math.max(0, kr.countdown - delta);
           const nextC = Math.ceil(kr.countdown);
-          if (nextC !== prevC && nextC > 0) {
-            retroAudio.playCountdownBeep(
-              false,
+          if (nextC !== prevC && nextC > 0 && nextC <= 3) {
+            retroAudio.playBellTrumpetCountdown(
+              nextC,
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
@@ -10840,8 +10932,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           if (kr.countdown <= 0 && kr.isLocal) {
             kr.phase = 'racing';
             setKartTrackBreakModal(null);
-            retroAudio.playCountdownBeep(
-              true,
+            retroAudio.playBellTrumpetGo(
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
@@ -10918,20 +11009,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             kState.appleCd = 0.45;
             const fwdX = Math.sin(kState.yaw);
             const fwdZ = Math.cos(kState.yaw);
-            const sx = kState.x + fwdX * 1.9;
+            const spawnDist = throwingGiant ? 3.8 : 1.9;
+            const sx = kState.x + fwdX * spawnDist;
             const sy = throwingGiant ? 1.65 : 1.25;
-            const sz = kState.z + fwdZ * 1.9;
-            const launchSpeed = throwingGiant ? 30.0 : Math.max(24, kState.speed + 19);
+            const sz = kState.z + fwdZ * spawnDist;
+            const launchSpeed = throwingGiant ? 58.0 : Math.max(26, kState.speed + 20);
             const vx = fwdX * launchSpeed;
             const vy = throwingGiant ? 0 : 2.6;
             const vz = fwdZ * launchSpeed;
             spawnTomatoProjectile(sx, sy, sz, vx, vy, vz, req.isP1, false, throwingGiant);
             if (throwingGiant) {
-              retroAudio.playPowerup(
+              retroAudio.playGiantTomatoLaunch(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
               );
-              showToast('🟣 ¡TOMATE MORADO GIGANTE buscando al 1° lugar!');
+              showToast('🟣 ¡TOMATE MORADO GIGANTE lanzado a toda velocidad!');
             } else {
               retroAudio.playRainbowThrow(
                 settingsRef.current.sfxEnabled,
@@ -10975,7 +11067,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }
         }
 
-        // Process Tomato Missile Activations (20s turbo autopilot along the track)
+        // Process Tomato Missile Activations (10s turbo autopilot along the track centerline)
         while (raceMissileQueueRef.current.length > 0) {
           const req = raceMissileQueueRef.current.shift()!;
           if (kr.phase !== 'racing') continue;
@@ -10983,7 +11075,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const kState = req.isP1 ? kr.p1 : kr.p2;
           if (!kState.hasMissileTomato || kState.missileTimer > 0) continue;
           kState.hasMissileTomato = false;
-          kState.missileTimer = 20.0;
+          kState.missileTimer = 10.0;
           kState.spinTimer = 0;
           kState.spinAccum = 0;
           retroAudio.playPowerup(
@@ -10995,7 +11087,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             settingsRef.current.volume
           );
           triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 32);
-          showToast('🚀 ¡TOMATE MISIL! Piloto automático turbo por 20 segundos');
+          showToast('🚀 ¡TOMATE MISIL! Piloto automático turbo por 10 segundos');
         }
 
         // Compute current race rankings across all active racers (up to 4)
@@ -11047,18 +11139,23 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
           const preProg = world.kartTrack.sampleProgressAt(kState.x, kState.z);
           if (kState.missileTimer > 0) {
-            // 5s Tomato Missile Turbo Autopilot following the track curve
+            // 10s Tomato Missile Turbo Autopilot hugging the exact track centerline
             kState.spinTimer = 0;
             kState.spinAccum = 0;
-            const targetT = (preProg.t + 0.032) % 1;
-            const targetPt = world.kartTrack.curve.getPointAt(targetT);
-            const desiredYaw = Math.atan2(targetPt.x - kState.x, targetPt.z - kState.z);
+            const nearPt = world.kartTrack.curve.getPointAt((preProg.t + 0.011) % 1);
+            const farPt = world.kartTrack.curve.getPointAt((preProg.t + 0.022) % 1);
+            const targetX = nearPt.x * 0.7 + farPt.x * 0.3;
+            const targetZ = nearPt.z * 0.7 + farPt.z * 0.3;
+            const desiredYaw = Math.atan2(targetX - kState.x, targetZ - kState.z);
             const yawDiff = Math.atan2(
               Math.sin(desiredYaw - kState.yaw),
               Math.cos(desiredYaw - kState.yaw)
             );
-            kState.yaw += THREE.MathUtils.clamp(yawDiff, -delta * 5.2, delta * 5.2);
-            kState.speed = THREE.MathUtils.lerp(kState.speed, 42.0, Math.min(1, delta * 6.0));
+            kState.yaw += THREE.MathUtils.clamp(yawDiff, -delta * 10.5, delta * 10.5);
+            kState.speed = THREE.MathUtils.lerp(kState.speed, 44.9, Math.min(1, delta * 6.5));
+            // Smoothly recenter kart onto the track midline so it never grazes barriers
+            kState.x = THREE.MathUtils.damp(kState.x, preProg.closestX, 5.2, delta);
+            kState.z = THREE.MathUtils.damp(kState.z, preProg.closestZ, 5.2, delta);
             if (Math.random() < delta * 18) {
               spawnRainbowTrail(
                 kState.x - Math.sin(kState.yaw) * 1.4,
@@ -11077,19 +11174,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             kState.speed *= Math.exp(-2.4 * delta);
           } else {
             kState.spinAccum = 0;
-            const maxSpd = kState.turboTimer > 0 ? 37.0 : 24.0;
-            const accel = kState.turboTimer > 0 ? 44.0 : 25.0;
+            // +7% base speed & accel boost across all karts
+            const maxSpd = kState.turboTimer > 0 ? 39.6 : 25.7;
+            const accel = kState.turboTimer > 0 ? 47.1 : 26.8;
             if (throttle > 0.1) {
               kState.speed += accel * throttle * delta;
             } else if (throttle < -0.1) {
-              kState.speed += 18.0 * throttle * delta;
+              kState.speed += 19.3 * throttle * delta;
             } else {
               kState.speed *= Math.exp(-2.6 * delta);
             }
-            kState.speed = THREE.MathUtils.clamp(kState.speed, -9.0, maxSpd);
+            kState.speed = THREE.MathUtils.clamp(kState.speed, -9.6, maxSpd);
             const turnSign = kState.speed >= -0.4 ? 1 : -1;
             const turnRate =
-              (2.45 * (0.4 + 0.6 * Math.min(1, Math.abs(kState.speed) / 14))) *
+              (2.55 * (0.4 + 0.6 * Math.min(1, Math.abs(kState.speed) / 14))) *
               turnSign;
             kState.yaw -= steer * turnRate * delta;
           }
@@ -11205,7 +11303,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               );
               if (isP1) {
                 triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
-                showToast('🚀 ¡Tomate Misil recogido! Actívalo para 20s de piloto turbo');
+                showToast('🚀 ¡Tomate Misil recogido! Actívalo para 10s de piloto turbo');
               }
             }
           } else if (isP1 && kState.missileHintCd <= 0) {
@@ -11325,6 +11423,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                       ...prev,
                       coins: prev.coins + 50,
                       rainbowHeartCups: (prev.rainbowHeartCups || 0) + 1,
+                      rewardCookies: (prev.rewardCookies || 0) + 1,
                     }));
                   }
                   retroAudio.playSuccess(
@@ -11365,18 +11464,36 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           str2 += joy2VecRef.current.x;
           stepKart(kr.p2, THREE.MathUtils.clamp(thr2, -1, 1), THREE.MathUtils.clamp(str2, -1, 1), false);
         } else if (kr.isLocal && soloAiActiveRef.current) {
-          // Solo AI Kart Driver follows the double-wide track smoothly
+          // Solo AI Kart Driver tracks exact track centerline with pure-pursuit + cross-track correction
           const aiProg = world.kartTrack.sampleProgressAt(kr.p2.x, kr.p2.z);
-          const aiTargetPt = world.kartTrack.curve.getPointAt((aiProg.t + 0.035) % 1);
-          const aiDesiredYaw = Math.atan2(aiTargetPt.x - kr.p2.x, aiTargetPt.z - kr.p2.z);
+          const aiNearPt = world.kartTrack.curve.getPointAt((aiProg.t + 0.012) % 1);
+          const aiFarPt = world.kartTrack.curve.getPointAt((aiProg.t + 0.025) % 1);
+          const centerBlend = aiProg.distToCenter > 3.2 ? 0.52 : 0.12;
+          const aimX =
+            (aiNearPt.x * 0.68 + aiFarPt.x * 0.32) * (1 - centerBlend) +
+            aiProg.closestX * centerBlend;
+          const aimZ =
+            (aiNearPt.z * 0.68 + aiFarPt.z * 0.32) * (1 - centerBlend) +
+            aiProg.closestZ * centerBlend;
+          const aiDesiredYaw = Math.atan2(aimX - kr.p2.x, aimZ - kr.p2.z);
           const aiYawDiff = Math.atan2(
             Math.sin(aiDesiredYaw - kr.p2.yaw),
             Math.cos(aiDesiredYaw - kr.p2.yaw)
           );
-          const aiSteer = THREE.MathUtils.clamp(-aiYawDiff * 2.2, -1, 1);
-          const aiThr = Math.abs(aiYawDiff) > 0.7 ? 0.65 : 0.92;
+          const aiSteer = THREE.MathUtils.clamp(-aiYawDiff * 2.85, -1, 1);
+          const aiThr =
+            Math.abs(aiYawDiff) > 0.75
+              ? 0.58
+              : Math.abs(aiYawDiff) > 0.4
+                ? 0.78
+                : 0.94;
           if (kr.phase === 'racing') {
-            if (kr.p2.turboCd <= 0 && Math.abs(aiYawDiff) < 0.2 && Math.random() < delta * 0.45) {
+            // Gently keep AI smoothly centered away from track edges
+            if (aiProg.distToCenter > 3.0 && kr.p2.spinTimer <= 0) {
+              kr.p2.x = THREE.MathUtils.damp(kr.p2.x, aiProg.closestX, 2.4, delta);
+              kr.p2.z = THREE.MathUtils.damp(kr.p2.z, aiProg.closestZ, 2.4, delta);
+            }
+            if (kr.p2.turboCd <= 0 && Math.abs(aiYawDiff) < 0.18 && Math.random() < delta * 0.45) {
               raceTurboQueueRef.current.push({ isP1: false });
             }
             if (kr.p2.hasMissileTomato && Math.random() < delta * 0.9) {
@@ -11492,7 +11609,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 kState.spinTimer = 2.0;
                 kState.spinAccum = 0;
                 kState.speed = Math.min(kState.speed, 6.0);
-                retroAudio.playKartSpinout(
+                retroAudio.playSillySlip(
                   settingsRef.current.sfxEnabled,
                   settingsRef.current.volume
                 );
@@ -12250,7 +12367,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     isLocal: true,
                   });
                   if (p1Won) {
-                    setEconomy((prev) => ({ ...prev, coins: prev.coins + 25 }));
+                    setEconomy((prev) => ({
+                      ...prev,
+                      coins: prev.coins + 25,
+                      rewardCookies: (prev.rewardCookies || 0) + 1,
+                    }));
                   }
                   retroAudio.playSuccess(
                     settingsRef.current.sfxEnabled,
@@ -12397,31 +12518,37 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
         if (tp.isGiantPurple && kartRaceRef.current.active) {
           const kr = kartRaceRef.current;
-          // Grow rapidly to cover the doubled-width track & home onto the true 1st place racer
+          // Grow rapidly to cover the doubled-width track & ALWAYS home onto a rival (NEVER the thrower!)
           tp.scale = Math.min(18.0, tp.scale + delta * 20.0);
           tp.group.scale.setScalar(tp.scale);
-          let leader: typeof kr.p1 = kr.p1;
-          let bestProg = kr.p1.lap + world.kartTrack.sampleProgressAt(kr.p1.x, kr.p1.z).t;
-          const p2Prog = kr.p2.lap + world.kartTrack.sampleProgressAt(kr.p2.x, kr.p2.z).t;
-          if (p2Prog >= bestProg) {
-            bestProg = p2Prog;
-            leader = kr.p2;
-          }
-          if (!kr.isLocal) {
-            Object.values(kr.remoteKarts).forEach((rk) => {
-              const rProg = rk.lap + world.kartTrack.sampleProgressAt(rk.x, rk.z).t;
-              if (rProg > bestProg) {
-                bestProg = rProg;
-                leader = rk;
+          let targetRival: typeof kr.p1 | null = null;
+          if (kr.isLocal) {
+            targetRival = tp.ownerIsP1 ? kr.p2 : kr.p1;
+          } else if (tp.isRemote) {
+            targetRival = kr.p1;
+          } else {
+            let bestProg = -Infinity;
+            const rivals: Array<typeof kr.p1> = [
+              kr.p2,
+              ...Object.values(kr.remoteKarts),
+            ];
+            for (let ri = 0; ri < rivals.length; ri++) {
+              const rv = rivals[ri];
+              const rp = rv.lap + world.kartTrack.sampleProgressAt(rv.x, rv.z).t;
+              if (rp > bestProg) {
+                bestProg = rp;
+                targetRival = rv;
               }
-            });
+            }
           }
-          const dx = leader.x - tp.x;
-          const dz = leader.z - tp.z;
-          const dist = Math.max(0.05, Math.hypot(dx, dz));
-          const chaseSpd = 35.0;
-          tp.vx = (dx / dist) * chaseSpd;
-          tp.vz = (dz / dist) * chaseSpd;
+          if (targetRival) {
+            const dx = targetRival.x - tp.x;
+            const dz = targetRival.z - tp.z;
+            const dist = Math.max(0.05, Math.hypot(dx, dz));
+            const chaseSpd = 52.0;
+            tp.vx = (dx / dist) * chaseSpd;
+            tp.vz = (dz / dist) * chaseSpd;
+          }
           tp.vy = 0;
           tp.y = 1.65;
         } else {
@@ -12436,17 +12563,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
         let hitKart = false;
         const hitRad = tp.isGiantPurple ? 7.5 : 2.35;
-        if (tp.age > (tp.isGiantPurple ? 0.25 : 0.12) && kartRaceRef.current.active) {
+        if (tp.age > (tp.isGiantPurple ? 0.35 : 0.12) && kartRaceRef.current.active) {
           const kr = kartRaceRef.current;
           if (kr.isLocal) {
-            const targetK = tp.isGiantPurple
-              ? (kr.p2.lap + world.kartTrack.sampleProgressAt(kr.p2.x, kr.p2.z).t >=
-                kr.p1.lap + world.kartTrack.sampleProgressAt(kr.p1.x, kr.p1.z).t
-                  ? kr.p2
-                  : kr.p1)
-              : tp.ownerIsP1
-                ? kr.p2
-                : kr.p1;
+            // Never hit the same player who launched the giant or regular tomato
+            const targetK = tp.ownerIsP1 ? kr.p2 : kr.p1;
             if (Math.hypot(targetK.x - tp.x, targetK.z - tp.z) < hitRad) {
               hitKart = true;
               if (targetK.shieldTimer > 0 || targetK.missileTimer > 0) {
@@ -12464,14 +12585,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 targetK.spinTimer = tp.isGiantPurple ? 2.0 : 1.5;
                 targetK.spinAccum = 0;
                 targetK.speed = Math.min(targetK.speed, 6.5);
-                retroAudio.playKartSpinout(
+                retroAudio.playSillySlip(
                   settingsRef.current.sfxEnabled,
                   settingsRef.current.volume
                 );
                 triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 34);
                 showToast(
                   tp.isGiantPurple
-                    ? '🟣 ¡El Tomate Morado Gigante alcanzó al 1° lugar!'
+                    ? '🟣 ¡El Tomate Morado Gigante aplastó al rival!'
                     : `🍅 ¡${
                         tp.ownerIsP1 ? sessionConfig.p1Name : sessionConfig.p2Name
                       } dio un tomatazo al kart rival! 2 vueltas`
@@ -12479,68 +12600,30 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               }
             }
           } else if (!tp.isRemote && kr.opponentId) {
-            let bestOnlineId = 'self';
-            let bestOnlineProg =
-              kr.p1.lap + world.kartTrack.sampleProgressAt(kr.p1.x, kr.p1.z).t;
-            const p2Prog = kr.p2.lap + world.kartTrack.sampleProgressAt(kr.p2.x, kr.p2.z).t;
-            if (p2Prog > bestOnlineProg) {
-              bestOnlineProg = p2Prog;
-              bestOnlineId = kr.opponentId;
-            }
-            Object.entries(kr.remoteKarts).forEach(([rid, rk]) => {
-              const rProg = rk.lap + world.kartTrack.sampleProgressAt(rk.x, rk.z).t;
-              if (rProg > bestOnlineProg) {
-                bestOnlineProg = rProg;
-                bestOnlineId = rid;
-              }
-            });
-            if (
-              tp.isGiantPurple &&
-              bestOnlineId === 'self' &&
-              tp.age > 0.65 &&
-              Math.hypot(kr.p1.x - tp.x, kr.p1.z - tp.z) < hitRad
-            ) {
-              hitKart = true;
-              if (kr.p1.shieldTimer > 0 || kr.p1.missileTimer > 0) {
-                retroAudio.playCoin(settingsRef.current.sfxEnabled, settingsRef.current.volume);
-                showToast(
-                  kr.p1.missileTimer > 0
-                    ? '🚀 ¡Tu Tomate Misil destruyó al tomate gigante!'
-                    : '🛡️ ¡Tu escudo bloqueó el tomate gigante!'
-                );
-              } else {
-                kr.p1.turboTimer = 0;
-                kr.p1.spinTimer = 1.9;
-                kr.p1.spinAccum = 0;
-                kr.p1.speed = Math.min(kr.p1.speed, 6.5);
-                retroAudio.playKartSpinout(settingsRef.current.sfxEnabled, settingsRef.current.volume);
-                showToast('🟣 ¡Tu Tomate Morado te alcanzó por ir en 1° lugar!');
-              }
-            } else {
-              const rivals: Array<[string, typeof kr.p1]> = [
-                [kr.opponentId, kr.p2],
-                ...Object.entries(kr.remoteKarts),
-              ];
-              for (let rv = 0; rv < rivals.length; rv++) {
-                const [rvId, rvK] = rivals[rv];
-                if (Math.hypot(rvK.x - tp.x, rvK.z - tp.z) < hitRad) {
-                  hitKart = true;
-                  if (rvK.shieldTimer > 0 || rvK.missileTimer > 0) {
-                    showToast('🛡️ ¡El rival bloqueó el tomate!');
-                  } else {
-                    retroAudio.playKartSpinout(
-                      settingsRef.current.sfxEnabled,
-                      settingsRef.current.volume
-                    );
-                    onlineClient?.sendRaceAppleHit(rvId);
-                    showToast(
-                      tp.isGiantPurple
-                        ? '🟣 ¡Tomate Morado Gigante impactó al rival!'
-                        : '🍅 ¡Tomatazo al kart rival! Rompiste su turbo'
-                    );
-                  }
-                  break;
+            // Online local thrower: NEVER collide with self — only rival karts
+            const rivals: Array<[string, typeof kr.p1]> = [
+              [kr.opponentId, kr.p2],
+              ...Object.entries(kr.remoteKarts),
+            ];
+            for (let rv = 0; rv < rivals.length; rv++) {
+              const [rvId, rvK] = rivals[rv];
+              if (Math.hypot(rvK.x - tp.x, rvK.z - tp.z) < hitRad) {
+                hitKart = true;
+                if (rvK.shieldTimer > 0 || rvK.missileTimer > 0) {
+                  showToast('🛡️ ¡El rival bloqueó el tomate!');
+                } else {
+                  retroAudio.playSillySlip(
+                    settingsRef.current.sfxEnabled,
+                    settingsRef.current.volume
+                  );
+                  onlineClient?.sendRaceAppleHit(rvId);
+                  showToast(
+                    tp.isGiantPurple
+                      ? '🟣 ¡Tomate Morado Gigante impactó al rival!'
+                      : '🍅 ¡Tomatazo al kart rival! Rompiste su turbo'
+                  );
                 }
+                break;
               }
             }
           } else if (tp.isRemote) {
@@ -13073,10 +13156,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const pt = Math.round(petHealthRef.current);
           const cf = Math.ceil(cloudFuelSecRef.current);
           const ca = cloudActiveRef.current;
-          if (prev.player === pl && prev.pet === pt && prev.cloudFuel === cf && prev.cloudActive === ca) {
+          const ra = cookieRegenPoolRef.current > 0.05;
+          if (
+            prev.player === pl &&
+            prev.pet === pt &&
+            prev.cloudFuel === cf &&
+            prev.cloudActive === ca &&
+            prev.regenActive === ra
+          ) {
             return prev;
           }
-          return { player: pl, pet: pt, cloudFuel: cf, cloudActive: ca };
+          return { player: pl, pet: pt, cloudFuel: cf, cloudActive: ca, regenActive: ra };
         });
 
         if (kartRaceRef.current.active) {
@@ -13639,6 +13729,19 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       petActionQueueRef.current.push('pet');
       showToast(`🐾 Alimentaste a tu mascota con ${food.emoji} ${food.name} (+${food.healHp} salud)`);
     }
+  };
+
+  const handleEatRewardCookie = () => {
+    const qty = economy.rewardCookies || 0;
+    if (qty <= 0) return;
+    cookieRegenPoolRef.current = Math.min(60, cookieRegenPoolRef.current + 30);
+    setEconomy((prev) => ({
+      ...prev,
+      rewardCookies: Math.max(0, (prev.rewardCookies || 0) - 1),
+    }));
+    retroAudio.playSillyCookieMunch(sfxEnabled, volume);
+    triggerAndroidHaptic(hapticsEnabled, 24);
+    showToast('🍪 ¡Ñam ñam! Galleta de Premio: +30% de salud poco a poco');
   };
 
   const handleBuyOrSelectPet = (pet: PetCatalogItem) => {
@@ -14520,9 +14623,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           </span>
         </div>
         <div className="px-2 py-1 bg-[#fff9fc]/95 border-2 border-[#e05270] shadow-[2px_2px_0_rgba(224,82,112,0.3)] flex items-center gap-2 font-pixel text-[10px] text-[#9e1c3a]">
-          <span className="flex items-center gap-1" title="Tu salud (come comida del OXXO o Mochila)">
-            <Heart className="w-3 h-3 fill-[#ff3864] text-[#ff3864]" />
-            <span>{healthHud.player}%</span>
+          <span className="flex items-center gap-1" title="Tu salud (pausada durante minijuegos)">
+            <Heart className={`w-3 h-3 fill-[#ff3864] text-[#ff3864] ${healthHud.regenActive ? 'animate-pulse' : ''}`} />
+            <span>{healthHud.player}%{healthHud.regenActive ? '▲' : ''}</span>
           </span>
           {economy.activePet && (
             <>
@@ -14531,6 +14634,19 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 <span>{economy.activePet === 'fluffyDog' ? '🐶' : '🐱'}</span>
                 <span>{healthHud.pet}%</span>
               </span>
+            </>
+          )}
+          {(economy.rewardCookies || 0) > 0 && (
+            <>
+              <span className="text-[#f2a8b8]">|</span>
+              <button
+                type="button"
+                onClick={handleEatRewardCookie}
+                className="pointer-events-auto px-1.5 py-0.5 bg-[#ffe9b5] hover:bg-[#ffd67a] border border-[#b87b00] font-pixel text-[9px] text-[#613c00] active:scale-95 transition-transform"
+                title="Comer Galleta de Premio (+30% salud gradual)"
+              >
+                🍪×{economy.rewardCookies}
+              </button>
             </>
           )}
         </div>
@@ -15556,7 +15672,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                         ? 'bg-[#ff9f1c] text-[#471c00]'
                         : 'bg-[#f97316] hover:bg-[#ea580c] text-white'
                     }`}
-                    title="Activar Tomate Misil 20s (Tecla C)"
+                    title="Activar Tomate Misil 10s (Tecla C)"
                   >
                     🚀 {kartRaceHud.p1MissileActive ? 'Auto!' : 'Misil'}
                   </button>
@@ -17578,7 +17694,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
-      {/* Between-Track Grand Prix Summary Banner */}
+      {/* Between-Track Grand Prix Summary Banner (docked high so semáforo shines in center!) */}
       {kartTrackBreakModal && (() => {
         const finMeta =
           KART_TRACK_THEMES.find((m) => m.id === kartTrackBreakModal.finishedTrack) ||
@@ -17588,60 +17704,47 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           KART_TRACK_THEMES[0];
         return (
           <div
-            className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/72 p-4"
+            className="pointer-events-auto absolute top-24 left-1/2 -translate-x-1/2 z-40 w-[92%] max-w-[330px] bg-[#fff5fa]/95 border-[3px] border-[#e0569a] shadow-[4px_4px_0_rgba(120,25,75,0.45)] p-2.5 space-y-1.5 text-center"
             role="dialog"
-            aria-modal="true"
             aria-label="Resumen entre pistas de la Copa Corazón Arcoíris"
           >
-            <div className="w-full max-w-[330px] bg-[#fff5fa] border-[3px] border-[#e0569a] shadow-[6px_6px_0_rgba(120,25,75,0.45)] p-4 space-y-2.5 text-center">
-              <p className="font-pixel text-[10px] text-[#b83276] uppercase tracking-wide">
-                🏆💖 Copa Corazón Arcoíris · Pista {kartTrackBreakModal.seriesIndex}/
-                {kartTrackBreakModal.totalTracks} Completada
-              </p>
-              <h3 className="font-pixel text-sm text-[#6b1443]">
-                {finMeta.emoji} ¡{kartTrackBreakModal.trackWinnerName} ganó {finMeta.label}!
-              </h3>
-              <div className="bg-white border-2 border-[#f2b3d1] p-2 space-y-1">
-                {Object.entries(kartTrackBreakModal.seriesWins)
-                  .sort(([, a], [, b]) => b - a)
-                  .map(([pid, wins]) => (
-                    <div
-                      key={pid}
-                      className="flex items-center justify-between font-pixel text-[11px] text-[#5e1d40]"
-                    >
-                      <span>{kartTrackBreakModal.participantNames[pid] || pid}</span>
-                      <span>
-                        {wins} {wins === 1 ? 'pista' : 'pistas'}
-                      </span>
-                    </div>
-                  ))}
-              </div>
-              <p className="font-body text-xs font-semibold text-[#274c77] bg-[#e8f4ff] border border-[#72aee6] py-1.5 px-2">
-                Siguiente pista ({kartTrackBreakModal.seriesIndex + 1}/
-                {kartTrackBreakModal.totalTracks}): {nextMeta.emoji} {nextMeta.label}
-              </p>
-              {kartTrackBreakModal.isLocal ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    kartRaceRef.current.countdown = 0;
-                    kartRaceRef.current.phase = 'racing';
-                    setKartTrackBreakModal(null);
-                    retroAudio.playCountdownBeep(true, sfxEnabled, volume);
-                    showToast(
-                      `🏎️ ¡ARRANCAN! Pista ${kartTrackBreakModal.seriesIndex + 1}/${kartTrackBreakModal.totalTracks}`
-                    );
-                  }}
-                  className="w-full min-h-[40px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
-                >
-                  ¡Siguiente Pista! ({Math.max(1, kartTrackBreakModal.countdown)}s)
-                </button>
-              ) : (
-                <p className="font-pixel text-[11px] text-[#b83276]">
-                  Iniciando en {Math.max(1, kartTrackBreakModal.countdown)}s...
-                </p>
-              )}
+            <p className="font-pixel text-[9px] text-[#b83276] uppercase tracking-wide">
+              🏆💖 Pista {kartTrackBreakModal.seriesIndex}/{kartTrackBreakModal.totalTracks} · {finMeta.emoji} ¡{kartTrackBreakModal.trackWinnerName} ganó!
+            </p>
+            <div className="bg-white border border-[#f2b3d1] px-2 py-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5">
+              {Object.entries(kartTrackBreakModal.seriesWins)
+                .sort(([, a], [, b]) => b - a)
+                .map(([pid, wins]) => (
+                  <span
+                    key={pid}
+                    className="font-pixel text-[9px] text-[#5e1d40]"
+                  >
+                    {kartTrackBreakModal.participantNames[pid] || pid}: {wins}
+                  </span>
+                ))}
             </div>
+            <p className="font-pixel text-[9px] text-[#274c77]">
+              Sigue: {nextMeta.emoji} {nextMeta.label} ({kartTrackBreakModal.seriesIndex + 1}/{kartTrackBreakModal.totalTracks})
+            </p>
+            {kartTrackBreakModal.isLocal && (
+              <button
+                type="button"
+                onClick={() => {
+                  kartRaceRef.current.countdown = 3.05;
+                  kartRaceRef.current.phase = 'countdown';
+                  setKartTrackBreakModal(null);
+                  setKartRaceHud((prev) => ({
+                    ...prev,
+                    phase: 'countdown',
+                    countdown: 3,
+                  }));
+                  retroAudio.playBellTrumpetCountdown(3, sfxEnabled, volume);
+                }}
+                className="w-full min-h-[30px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-[9px] text-[#114a28]"
+              >
+                Ver Semáforo ¡Ya!
+              </button>
+            )}
           </div>
         );
       })()}
@@ -18348,10 +18451,29 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 )}
               </div>
 
-              {/* Food Inventory */}
+              {/* Food Inventory & Prize Cookies */}
               <div className="space-y-1.5">
-                <p className="font-pixel text-[11px] text-[#7a2c53]">🍔 Comida guardada</p>
-                {OXXO_FOOD_CATALOG.every((f) => (economy.foodInventory[f.id] || 0) <= 0) ? (
+                <p className="font-pixel text-[11px] text-[#7a2c53]">🍪 Galletas de premio y comida</p>
+                {(economy.rewardCookies || 0) > 0 && (
+                  <div className="p-2 bg-[#fff4d4] border-2 border-[#d98a26] flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-pixel text-[11px] text-[#754400] truncate">
+                        🍪 Galleta de Premio ×{economy.rewardCookies}
+                      </p>
+                      <p className="font-body text-[10px] text-[#6b4c24]">
+                        Recupera hasta +30% salud poco a poco
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleEatRewardCookie}
+                      className="min-h-[34px] px-2.5 bg-[#ffde00] border border-[#b87b00] font-pixel text-[9px] text-[#593400] shrink-0"
+                    >
+                      Comer
+                    </button>
+                  </div>
+                )}
+                {OXXO_FOOD_CATALOG.every((f) => (economy.foodInventory[f.id] || 0) <= 0) && (economy.rewardCookies || 0) <= 0 ? (
                   <div className="p-3 bg-white border-2 border-dashed border-[#e6b3c8] text-center space-y-2">
                     <p className="font-body text-xs text-[#7a5b78]">
                       Tu mochila no tiene comida todavía.

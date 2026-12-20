@@ -981,6 +981,208 @@ class RetroAudioEngine {
     osc.stop(now + 0.3);
   }
 
+  // Sonido campanoso trompetoso para cada luz del semáforo de carreras (3, 2, 1)
+  playBellTrumpetCountdown(step: number, enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const baseFreq = step >= 3 ? 349.23 : step === 2 ? 440 : 523.25; // F4, A4, C5
+
+    // Metallic bell ring ("¡DING!")
+    const bellPartials: Array<[number, number, number]> = [
+      [baseFreq * 2, 0.11, 0.45],
+      [baseFreq * 4, 0.06, 0.3],
+      [baseFreq * 3.01, 0.045, 0.28],
+    ];
+    for (const [freq, amp, dur] of bellPartials) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(amp * volume, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    }
+
+    // Brassy trumpet stab ("¡BAP!")
+    const tOsc = ctx.createOscillator();
+    const tOsc2 = ctx.createOscillator();
+    const tFilter = ctx.createBiquadFilter();
+    const tGain = ctx.createGain();
+    tOsc.type = 'sawtooth';
+    tOsc2.type = 'square';
+    tOsc.frequency.setValueAtTime(baseFreq * 0.97, now);
+    tOsc.frequency.exponentialRampToValueAtTime(baseFreq, now + 0.04);
+    tOsc2.frequency.setValueAtTime(baseFreq * 1.005, now);
+    tFilter.type = 'lowpass';
+    tFilter.frequency.setValueAtTime(2200, now);
+    tFilter.frequency.exponentialRampToValueAtTime(850, now + 0.32);
+    tFilter.Q.value = 2.4;
+    tGain.gain.setValueAtTime(0.0001, now);
+    tGain.gain.linearRampToValueAtTime(0.095 * volume, now + 0.025);
+    tGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+    tOsc.connect(tFilter);
+    tOsc2.connect(tFilter);
+    tFilter.connect(tGain);
+    tGain.connect(ctx.destination);
+    tOsc.onended = () => {
+      tOsc.disconnect();
+      tOsc2.disconnect();
+      tFilter.disconnect();
+      tGain.disconnect();
+    };
+    tOsc.start(now);
+    tOsc2.start(now);
+    tOsc.stop(now + 0.36);
+    tOsc2.stop(now + 0.36);
+  }
+
+  // Fanfarria campanosa y trompetosa al salir ("¡YA!")
+  playBellTrumpetGo(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const fanfare = [523.25, 659.25, 783.99, 1046.5];
+    fanfare.forEach((f, idx) => {
+      const start = idx * 0.055;
+      const dur = idx === fanfare.length - 1 ? 0.55 : 0.14;
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f * 0.985, now + start);
+      osc.frequency.exponentialRampToValueAtTime(f, now + start + 0.025);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(2800, now + start);
+      filter.frequency.exponentialRampToValueAtTime(1100, now + start + dur);
+      gain.gain.setValueAtTime(0.0001, now + start);
+      gain.gain.linearRampToValueAtTime(0.095 * volume, now + start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.onended = () => {
+        osc.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+      };
+      osc.start(now + start);
+      osc.stop(now + start + dur + 0.02);
+    });
+    // Celebratory high church-bell chime
+    this.playTone(1567.98, 0.55, 'sine', 0.085 * volume, 0.08);
+    this.playTone(2093.0, 0.45, 'sine', 0.06 * volume, 0.12);
+  }
+
+  // Sonido chusco de silbato/resorte al lanzar el Tomate Morado Gigante
+  playGiantTomatoLaunch(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(980, now + 0.18);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.34);
+    osc.frequency.exponentialRampToValueAtTime(1260, now + 0.52);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14 * volume, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.56);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+    osc.start(now);
+    osc.stop(now + 0.58);
+  }
+
+  // Sonido chusco de resorte ("¡BOING!") para barridas, robos y premios
+  playSillyBoing(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.28);
+    lfo.frequency.setValueAtTime(26, now);
+    lfoGain.gain.setValueAtTime(58, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.15 * volume, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      lfo.disconnect();
+      lfoGain.disconnect();
+      gain.disconnect();
+    };
+    lfo.start(now);
+    osc.start(now);
+    lfo.stop(now + 0.36);
+    osc.stop(now + 0.36);
+  }
+
+  // Sonido chusco de resbalón caricaturesco ("¡fiuuu-wobble!")
+  playSillySlip(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, now);
+    osc.frequency.exponentialRampToValueAtTime(260, now + 0.16);
+    osc.frequency.exponentialRampToValueAtTime(640, now + 0.28);
+    osc.frequency.exponentialRampToValueAtTime(150, now + 0.45);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.13 * volume, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.47);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+    osc.start(now);
+    osc.stop(now + 0.49);
+  }
+
+  // Sonido chusco de comer galleta de premio ("¡Ñam-ñam-clin!")
+  playSillyCookieMunch(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const bites = [0, 0.11, 0.22];
+    bites.forEach((delay, idx) => {
+      const f = idx % 2 === 0 ? 320 : 255;
+      this.playTone(f, 0.065, 'square', 0.08 * volume, delay);
+      this.playTone(f * 1.9, 0.045, 'triangle', 0.06 * volume, delay + 0.025);
+    });
+    this.playTone(880, 0.12, 'sine', 0.075 * volume, 0.34);
+    this.playTone(1174.66, 0.18, 'sine', 0.08 * volume, 0.42);
+  }
+
   stopBgm() {
     if (this.bgmTimer !== null) {
       window.clearInterval(this.bgmTimer);
