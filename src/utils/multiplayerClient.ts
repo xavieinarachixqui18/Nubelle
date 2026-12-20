@@ -306,6 +306,9 @@ export interface OnlineClientCallbacks {
     shieldTimer?: number;
     shieldsLeft?: number;
     hasGiantPurple?: boolean;
+    missileTimer?: number;
+    hasRottenTomato?: boolean;
+    hasMissileTomato?: boolean;
   }) => void;
   onRaceApple?: (payload: {
     fromId: string;
@@ -323,6 +326,14 @@ export interface OnlineClientCallbacks {
     attackerName: string;
     victimId: string;
   }) => void;
+  onRaceRottenDrop?: (payload: {
+    hazardId: string;
+    ownerId: string;
+    ownerName: string;
+    x: number;
+    z: number;
+  }) => void;
+  onRaceRottenClear?: (payload: { hazardId: string }) => void;
   onRaceLap?: (payload: {
     playerId: string;
     playerName: string;
@@ -3067,6 +3078,9 @@ export class OnlineRoomClient {
         shieldTimer: Number(msg.shieldTimer ?? 0),
         shieldsLeft: Number(msg.shieldsLeft ?? 0),
         hasGiantPurple: Boolean(msg.hasGiantPurple),
+        missileTimer: Number(msg.missileTimer ?? 0),
+        hasRottenTomato: Boolean(msg.hasRottenTomato),
+        hasMissileTomato: Boolean(msg.hasMissileTomato),
       });
     } else if (kind === 'race:apple' && fromOther) {
       this.callbacks.onRaceApple?.({
@@ -3085,6 +3099,18 @@ export class OnlineRoomClient {
         attackerId: String(msg.attackerId || senderUid),
         attackerName: String(msg.attackerName || senderName),
         victimId: String(msg.victimId || ''),
+      });
+    } else if (kind === 'race:rotten_drop' && fromOther) {
+      this.callbacks.onRaceRottenDrop?.({
+        hazardId: String(msg.hazardId || ''),
+        ownerId: String(msg.ownerId || senderUid),
+        ownerName: String(msg.ownerName || senderName),
+        x: Number(msg.x || 0),
+        z: Number(msg.z || 0),
+      });
+    } else if (kind === 'race:rotten_clear' && fromOther) {
+      this.callbacks.onRaceRottenClear?.({
+        hazardId: String(msg.hazardId || ''),
       });
     } else if (kind === 'race:lap_sync') {
       this.callbacks.onRaceLap?.({
@@ -3784,6 +3810,9 @@ export class OnlineRoomClient {
     shieldTimer?: number;
     shieldsLeft?: number;
     hasGiantPurple?: boolean;
+    missileTimer?: number;
+    hasRottenTomato?: boolean;
+    hasMissileTomato?: boolean;
   }) {
     const clean = {
       x: clampNum(payload.x, -950, 950),
@@ -3797,6 +3826,9 @@ export class OnlineRoomClient {
       shieldTimer: clampNum(payload.shieldTimer ?? 0, 0, 5),
       shieldsLeft: Math.max(0, Math.min(2, Math.round(payload.shieldsLeft ?? 0))),
       hasGiantPurple: Boolean(payload.hasGiantPurple),
+      missileTimer: clampNum(payload.missileTimer ?? 0, 0, 10),
+      hasRottenTomato: Boolean(payload.hasRottenTomato),
+      hasMissileTomato: Boolean(payload.hasMissileTomato),
     };
     const p2pOk = this.broadcastP2P('race:kart', clean, false);
     if (!p2pOk) {
@@ -3837,6 +3869,20 @@ export class OnlineRoomClient {
       attackerName: sanitizeName(this.joinPayload.name),
       victimId,
     });
+  }
+
+  public sendRaceRottenDrop(hazardId: string, x: number, z: number) {
+    this.emitEvent('race:rotten_drop', {
+      hazardId,
+      ownerId: this.selfId,
+      ownerName: sanitizeName(this.joinPayload.name),
+      x: clampNum(x, -950, 950),
+      z: clampNum(z, -950, 950),
+    });
+  }
+
+  public sendRaceRottenClear(hazardId: string) {
+    this.emitEvent('race:rotten_clear', { hazardId });
   }
 
   public sendRaceLap(lap: number) {

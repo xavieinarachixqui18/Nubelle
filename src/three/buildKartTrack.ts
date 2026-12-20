@@ -34,7 +34,7 @@ export const KART_TRACK_THEMES: KartTrackThemeMeta[] = [
     label: 'Pista Roja',
     shortLabel: 'Roja',
     emoji: '🏁',
-    desc: 'Asfalto rojo escolar clásico (doble de larga)',
+    desc: 'Asfalto rojo escolar doble ancho con lámparas y curvas',
     bannerTitle: 'META · PISTA ROJA (3 VUELTAS)',
   },
   {
@@ -42,7 +42,7 @@ export const KART_TRACK_THEMES: KartTrackThemeMeta[] = [
     label: 'Nevado',
     shortLabel: 'Nevado',
     emoji: '❄️',
-    desc: 'Circuito helado entre pinos nevados y muñecos de nieve',
+    desc: 'Circuito helado ancho entre pinos nevados y farolas',
     bannerTitle: 'META · PISTA NEVADA (3 VUELTAS)',
   },
   {
@@ -50,7 +50,7 @@ export const KART_TRACK_THEMES: KartTrackThemeMeta[] = [
     label: 'Bosque Oscuro',
     shortLabel: 'Bosque',
     emoji: '🌲',
-    desc: 'Bosque nocturno con faros encendidos en los karts',
+    desc: 'Bosque nocturno iluminado con lámparas y faros en los karts',
     bannerTitle: 'META · BOSQUE OSCURO (3 VUELTAS)',
   },
   {
@@ -58,7 +58,7 @@ export const KART_TRACK_THEMES: KartTrackThemeMeta[] = [
     label: 'Rocas',
     shortLabel: 'Rocas',
     emoji: '🪨',
-    desc: 'Cañón de tierra, grandes rocas y arcos de piedra',
+    desc: 'Cañón ancho de tierra, grandes rocas y arcos de piedra',
     bannerTitle: 'META · PISTA DE ROCAS (3 VUELTAS)',
   },
   {
@@ -66,7 +66,7 @@ export const KART_TRACK_THEMES: KartTrackThemeMeta[] = [
     label: 'Submarina',
     shortLabel: 'Submarina',
     emoji: '🐠',
-    desc: 'Fondo marino con corales brillantes y burbujas',
+    desc: 'Fondo marino ancho con corales brillantes, burbujas y farolas',
     bannerTitle: 'META · PISTA SUBMARINA (3 VUELTAS)',
   },
   {
@@ -74,7 +74,7 @@ export const KART_TRACK_THEMES: KartTrackThemeMeta[] = [
     label: 'Skate',
     shortLabel: 'Skate',
     emoji: '🛹',
-    desc: 'Pista de concreto con rampas quarter-pipe y rieles',
+    desc: 'Concreto doble ancho con rampas, rieles y lámparas neón',
     bannerTitle: 'META · PISTA SKATE (3 VUELTAS)',
   },
 ];
@@ -85,7 +85,7 @@ export const KART_TRACK_CHOICES: KartTrackChoiceMeta[] = [
     label: 'Circuito Aleatorio',
     shortLabel: 'Aleatoria',
     emoji: '🎲',
-    desc: 'Cada vuelta cambia a una pista aleatoria distinta',
+    desc: '3 pistas aleatorias distintas por Copa Corazón Arcoíris',
   },
   ...KART_TRACK_THEMES.map((t) => ({
     id: t.id,
@@ -126,6 +126,7 @@ export interface MouthKartRig {
   mouthJaw: THREE.Group;
   setHeadlights: (on: boolean) => void;
   setShield: (on: boolean) => void;
+  setMissileMode: (on: boolean, elapsed?: number) => void;
   dispose?: () => void;
 }
 
@@ -159,6 +160,22 @@ export interface ShieldPickupSpec {
   shieldGroup: THREE.Group;
 }
 
+export interface RottenPickupSpec {
+  x: number;
+  z: number;
+  respawnTimer: number;
+  group: THREE.Group;
+  tomatoGroup: THREE.Group;
+}
+
+export interface MissilePickupSpec {
+  x: number;
+  z: number;
+  respawnTimer: number;
+  group: THREE.Group;
+  missileGroup: THREE.Group;
+}
+
 export interface KartTrackSystem {
   curve: THREE.CatmullRomCurve3;
   trackWidth: number;
@@ -166,13 +183,17 @@ export interface KartTrackSystem {
   tomatoPickups: TomatoPickupSpec[];
   giantPurplePickup: GiantPurplePickupSpec;
   shieldPickups: ShieldPickupSpec[];
+  rottenPickups: RottenPickupSpec[];
+  missilePickups: MissilePickupSpec[];
   theme: KartTrackTheme;
   setTheme: (nextTheme: KartTrackTheme) => void;
   tryCollectTomato: (x: number, z: number) => boolean;
   tryCollectGiantPurple: (x: number, z: number) => boolean;
   tryCollectShield: (x: number, z: number) => boolean;
+  tryCollectRottenTomato: (x: number, z: number) => boolean;
+  tryCollectMissileTomato: (x: number, z: number) => boolean;
   resetTomatoPickups: () => void;
-  getStartTransform: (slotIndex: 0 | 1) => { x: number; z: number; yaw: number };
+  getStartTransform: (slotIndex: number) => { x: number; z: number; yaw: number };
   sampleProgressAt: (x: number, z: number) => {
     t: number;
     distToCenter: number;
@@ -187,10 +208,19 @@ export interface KartTrackSystem {
 
 interface RoadPalette {
   base: string;
+  groove: string;
   speckA: string;
   speckB: string;
   edge: string;
+  shoulder: string;
   centerDash: string;
+  laneDash: string;
+  crack: string;
+  kerbA: number;
+  kerbB: number;
+  lampPole: number;
+  lampGlow: number;
+  lampHalo: number;
   bannerBg: string;
   bannerBorder: string;
   bannerText: string;
@@ -198,117 +228,294 @@ interface RoadPalette {
 
 const ROAD_PALETTES: Record<KartTrackTheme, RoadPalette> = {
   crimson: {
-    base: '#9e1f2c',
-    speckA: 'rgba(65, 8, 14, 0.25)',
-    speckB: 'rgba(255, 180, 190, 0.14)',
+    base: '#4e242c',
+    groove: 'rgba(28, 8, 12, 0.34)',
+    speckA: 'rgba(32, 10, 14, 0.32)',
+    speckB: 'rgba(255, 195, 204, 0.16)',
     edge: '#ffffff',
-    centerDash: '#ffe9ee',
+    shoulder: '#b81f33',
+    centerDash: '#ffe966',
+    laneDash: 'rgba(255, 240, 244, 0.65)',
+    crack: 'rgba(24, 6, 10, 0.25)',
+    kerbA: 0xe62942,
+    kerbB: 0xffffff,
+    lampPole: 0x3a3f4d,
+    lampGlow: 0xfff3c4,
+    lampHalo: 0xffd166,
     bannerBg: '#6e0d1c',
     bannerBorder: '#ffd54f',
     bannerText: 'META · PISTA ROJA (3 VUELTAS)',
   },
   snow: {
-    base: '#9dc7ea',
-    speckA: 'rgba(255, 255, 255, 0.45)',
-    speckB: 'rgba(72, 128, 184, 0.22)',
-    edge: '#f4fbff',
+    base: '#7eaad1',
+    groove: 'rgba(56, 98, 138, 0.3)',
+    speckA: 'rgba(255, 255, 255, 0.52)',
+    speckB: 'rgba(54, 104, 158, 0.26)',
+    edge: '#ffffff',
+    shoulder: '#3e80bd',
     centerDash: '#ffffff',
+    laneDash: 'rgba(235, 250, 255, 0.7)',
+    crack: 'rgba(220, 245, 255, 0.38)',
+    kerbA: 0x2c7be5,
+    kerbB: 0xf8fcff,
+    lampPole: 0x355070,
+    lampGlow: 0xdff8ff,
+    lampHalo: 0x7ae2ff,
     bannerBg: '#1b4978',
     bannerBorder: '#8ee6ff',
     bannerText: 'META · PISTA NEVADA (3 VUELTAS)',
   },
   dark_forest: {
-    base: '#212730',
-    speckA: 'rgba(10, 14, 18, 0.45)',
-    speckB: 'rgba(110, 175, 120, 0.14)',
+    base: '#232831',
+    groove: 'rgba(10, 12, 16, 0.42)',
+    speckA: 'rgba(10, 14, 18, 0.48)',
+    speckB: 'rgba(140, 175, 135, 0.16)',
     edge: '#ffcf66',
-    centerDash: '#ffe8a3',
+    shoulder: '#2d3a2e',
+    centerDash: '#ffe07a',
+    laneDash: 'rgba(255, 232, 165, 0.55)',
+    crack: 'rgba(8, 10, 12, 0.4)',
+    kerbA: 0xffa62b,
+    kerbB: 0x262c36,
+    lampPole: 0x232931,
+    lampGlow: 0xffe094,
+    lampHalo: 0xffa62b,
     bannerBg: '#141a24',
     bannerBorder: '#ffb347',
     bannerText: 'META · BOSQUE OSCURO (3 VUELTAS)',
   },
   rocks: {
-    base: '#9b6441',
-    speckA: 'rgba(66, 36, 18, 0.3)',
-    speckB: 'rgba(232, 188, 145, 0.2)',
-    edge: '#f5dec2',
+    base: '#8a593b',
+    groove: 'rgba(54, 30, 14, 0.34)',
+    speckA: 'rgba(58, 30, 14, 0.38)',
+    speckB: 'rgba(235, 196, 152, 0.25)',
+    edge: '#f7e4cb',
+    shoulder: '#633920',
     centerDash: '#ffd99e',
+    laneDash: 'rgba(255, 232, 200, 0.58)',
+    crack: 'rgba(48, 26, 12, 0.34)',
+    kerbA: 0xb85535,
+    kerbB: 0xf7e4cb,
+    lampPole: 0x4f3b2e,
+    lampGlow: 0xffe3a8,
+    lampHalo: 0xffb35c,
     bannerBg: '#5a3622',
     bannerBorder: '#ffb86c',
     bannerText: 'META · PISTA DE ROCAS (3 VUELTAS)',
   },
   underwater: {
-    base: '#176775',
-    speckA: 'rgba(8, 52, 66, 0.32)',
-    speckB: 'rgba(130, 248, 255, 0.22)',
+    base: '#155c6b',
+    groove: 'rgba(8, 42, 54, 0.32)',
+    speckA: 'rgba(8, 46, 62, 0.34)',
+    speckB: 'rgba(130, 248, 255, 0.28)',
     edge: '#7cf5ff',
+    shoulder: '#0b3c49',
     centerDash: '#d2fbff',
+    laneDash: 'rgba(145, 248, 255, 0.58)',
+    crack: 'rgba(160, 252, 255, 0.28)',
+    kerbA: 0x16d2e8,
+    kerbB: 0x0e3a52,
+    lampPole: 0x10475c,
+    lampGlow: 0xa6f9ff,
+    lampHalo: 0x38e8ff,
     bannerBg: '#0b4454',
     bannerBorder: '#69f0ff',
     bannerText: 'META · PISTA SUBMARINA (3 VUELTAS)',
   },
   skate: {
-    base: '#7a808c',
-    speckA: 'rgba(42, 46, 56, 0.24)',
-    speckB: 'rgba(235, 242, 255, 0.16)',
+    base: '#6f7785',
+    groove: 'rgba(36, 40, 50, 0.28)',
+    speckA: 'rgba(42, 46, 56, 0.28)',
+    speckB: 'rgba(235, 242, 255, 0.22)',
     edge: '#ff4fa3',
+    shoulder: '#303447',
     centerDash: '#47e6ff',
+    laneDash: 'rgba(255, 255, 255, 0.56)',
+    crack: 'rgba(42, 46, 56, 0.32)',
+    kerbA: 0xff4fa3,
+    kerbB: 0x47e6ff,
+    lampPole: 0x2a2f42,
+    lampGlow: 0xff9ee0,
+    lampHalo: 0x47e6ff,
     bannerBg: '#1e1b2e',
     bannerBorder: '#ff4fa3',
     bannerText: 'META · PISTA SKATE (3 VUELTAS)',
   },
 };
 
-function createThemedRoadTexture(
+function createDetailedRoadTexture(
   theme: KartTrackTheme,
   maxAniso: number
 ): THREE.CanvasTexture {
   const pal = ROAD_PALETTES[theme];
+  const size = 512;
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = size;
+  canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
+  // Base asphalt surface
   ctx.fillStyle = pal.base;
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 360; i++) {
-    const x = (i * 67 + 13) % 256;
-    const y = (i * 107 + 21) % 256;
+  // Tarmac shoulder strips on left & right edges
+  ctx.fillStyle = pal.shoulder;
+  ctx.fillRect(0, 0, 26, size);
+  ctx.fillRect(size - 26, 0, 26, size);
+
+  // Realistic darkened rubber racing grooves along both main lanes
+  const grooveGradL = ctx.createLinearGradient(96, 0, 200, 0);
+  grooveGradL.addColorStop(0, 'rgba(0,0,0,0)');
+  grooveGradL.addColorStop(0.5, pal.groove);
+  grooveGradL.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grooveGradL;
+  ctx.fillRect(96, 0, 104, size);
+
+  const grooveGradR = ctx.createLinearGradient(312, 0, 416, 0);
+  grooveGradR.addColorStop(0, 'rgba(0,0,0,0)');
+  grooveGradR.addColorStop(0.5, pal.groove);
+  grooveGradR.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grooveGradR;
+  ctx.fillRect(312, 0, 104, size);
+
+  // Subtle multi-scale mineral aggregate grain (real asphalt feel)
+  for (let i = 0; i < 2600; i++) {
+    const x = (i * 173 + 37) % size;
+    const y = (i * 251 + 83) % size;
+    const sz = i % 9 === 0 ? 3 : 2;
     ctx.fillStyle = i % 2 === 0 ? pal.speckA : pal.speckB;
-    ctx.fillRect(x, y, 2, 2);
+    ctx.fillRect(x, y, sz, sz);
   }
 
-  ctx.fillStyle = pal.edge;
-  ctx.fillRect(0, 0, 12, 256);
-  ctx.fillRect(244, 0, 12, 256);
+  // Theme-specific surface details (joints, caustics, cracks, ruts)
+  ctx.strokeStyle = pal.crack;
+  ctx.lineWidth = theme === 'skate' ? 3 : 2;
+  if (theme === 'skate') {
+    for (let y = 0; y < size; y += 128) {
+      ctx.beginPath();
+      ctx.moveTo(26, y);
+      ctx.lineTo(size - 26, y);
+      ctx.stroke();
+    }
+  } else if (theme === 'underwater') {
+    for (let i = 0; i < 6; i++) {
+      const cx0 = 80 + ((i * 89) % 350);
+      const cy0 = 40 + ((i * 113) % 430);
+      ctx.beginPath();
+      ctx.ellipse(cx0, cy0, 42, 16, (i % 3) * 0.4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else {
+    // Organic tarmac seams / snow ruts / canyon cracks
+    for (let i = 0; i < 10; i++) {
+      const sx = 46 + ((i * 97) % 420);
+      const sy = (i * 59) % size;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + ((i % 2 === 0 ? 1 : -1) * 18), sy + 26);
+      ctx.lineTo(sx + ((i % 3 === 0 ? -1 : 1) * 10), sy + 52);
+      ctx.stroke();
+    }
+  }
 
+  // Crisp bright double outer edge lines
+  ctx.fillStyle = pal.edge;
+  ctx.fillRect(24, 0, 10, size);
+  ctx.fillRect(size - 34, 0, 10, size);
+
+  // Subtle inner edge pin-stripe
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
+  ctx.fillRect(42, 0, 3, size);
+  ctx.fillRect(size - 45, 0, 3, size);
+
+  // Outer lane dashed dividers (4-lane look for 22.4m double-wide road!)
+  ctx.fillStyle = pal.laneDash;
+  for (let y = 16; y < size; y += 64) {
+    ctx.fillRect(142, y, 5, 32);
+    ctx.fillRect(365, y, 5, 32);
+  }
+
+  // Center double dashed divider line
   ctx.fillStyle = pal.centerDash;
-  for (let y = 8; y < 256; y += 32) {
-    ctx.fillRect(125, y, 6, 17);
+  for (let y = 12; y < size; y += 64) {
+    ctx.fillRect(248, y, 6, 38);
+    ctx.fillRect(258, y, 6, 38);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 56);
+  tex.repeat.set(1, 48);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(1, maxAniso);
+  return tex;
+}
+
+function createRoadRoughnessTexture(maxAniso: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#c8c8c8'; // ~0.78 base roughness
+  ctx.fillRect(0, 0, size, size);
+
+  // Slightly smoother worn rubber grooves
+  ctx.fillStyle = '#929292';
+  ctx.fillRect(48, 0, 52, size);
+  ctx.fillRect(156, 0, 52, size);
+
+  // Micro aggregate speckles
+  for (let i = 0; i < 1100; i++) {
+    const x = (i * 89 + 17) % size;
+    const y = (i * 131 + 43) % size;
+    ctx.fillStyle = i % 2 === 0 ? '#eaeaea' : '#787878';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 48);
   tex.anisotropy = Math.max(1, maxAniso);
   return tex;
 }
 
 function createCheckeredTexture(maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
+  canvas.width = 512;
   canvas.height = 64;
   const ctx = canvas.getContext('2d')!;
   const sq = 16;
   for (let y = 0; y < 64; y += sq) {
-    for (let x = 0; x < 256; x += sq) {
+    for (let x = 0; x < 512; x += sq) {
       ctx.fillStyle = (x / sq + y / sq) % 2 === 0 ? '#ffffff' : '#1b1724';
       ctx.fillRect(x, y, sq, sq);
     }
   }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(1, maxAniso);
+  return tex;
+}
+
+function createTurnChevronTexture(maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#191d28';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillStyle = '#ffd54f';
+  ctx.beginPath();
+  ctx.moveTo(26, 16);
+  ctx.lineTo(66, 16);
+  ctx.lineTo(106, 64);
+  ctx.lineTo(66, 112);
+  ctx.lineTo(26, 112);
+  ctx.lineTo(66, 64);
+  ctx.closePath();
+  ctx.fill();
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = Math.max(1, maxAniso);
@@ -360,6 +567,113 @@ function createScoldBubbleTexture(maxAniso: number): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = Math.max(1, maxAniso);
   return tex;
+}
+
+/**
+ * Reusable composite 3D mesh for a dropped Rotten Tomato Hazard Splat on the track.
+ * Drives opponents into a 2-second drift & spinout when touched!
+ */
+export function buildRottenTomatoHazardMesh(): {
+  group: THREE.Group;
+  dispose: () => void;
+} {
+  const geos: THREE.BufferGeometry[] = [];
+  const mats: THREE.Material[] = [];
+  const tg = <T extends THREE.BufferGeometry>(g: T) => {
+    geos.push(g);
+    return g;
+  };
+  const tm = <T extends THREE.Material>(m: T) => {
+    mats.push(m);
+    return m;
+  };
+
+  const g = new THREE.Group();
+  const puddleMat = tm(
+    new THREE.MeshStandardMaterial({
+      color: 0x5c6e22,
+      emissive: 0x2f3b0c,
+      emissiveIntensity: 0.45,
+      roughness: 0.25,
+    })
+  );
+  const bodyMat = tm(
+    new THREE.MeshStandardMaterial({
+      color: 0x4d5d1a,
+      roughness: 0.55,
+    })
+  );
+  const stemMat = tm(
+    new THREE.MeshStandardMaterial({ color: 0x2b3312, roughness: 0.75 })
+  );
+  const stinkMat = tm(
+    new THREE.MeshBasicMaterial({
+      color: 0xb7f24b,
+      transparent: true,
+      opacity: 0.72,
+    })
+  );
+
+  // Splat puddle on road
+  const puddle = new THREE.Mesh(
+    tg(new THREE.CylinderGeometry(1.45, 1.65, 0.08, 12)),
+    puddleMat
+  );
+  puddle.position.y = 0.06;
+  g.add(puddle);
+
+  // Squished rotten tomato chunks
+  const mainBlob = new THREE.Mesh(
+    tg(new THREE.SphereGeometry(0.68, 10, 8)),
+    bodyMat
+  );
+  mainBlob.scale.set(1.2, 0.62, 1.15);
+  mainBlob.position.y = 0.34;
+  g.add(mainBlob);
+
+  const stem = new THREE.Mesh(
+    tg(new THREE.ConeGeometry(0.28, 0.22, 5)),
+    stemMat
+  );
+  stem.rotation.x = Math.PI;
+  stem.position.y = 0.74;
+  g.add(stem);
+
+  // Floating stink bubbles
+  const puffGeo = tg(new THREE.SphereGeometry(0.18, 7, 7));
+  [
+    [-0.55, 1.1, 0.3],
+    [0.5, 1.35, -0.25],
+    [0.1, 1.6, 0.4],
+  ].forEach(([px, py, pz]) => {
+    const puff = new THREE.Mesh(puffGeo, stinkMat);
+    puff.position.set(px, py, pz);
+    g.add(puff);
+  });
+
+  // Outer warning ring
+  const ring = new THREE.Mesh(
+    tg(new THREE.RingGeometry(1.55, 1.85, 20)),
+    tm(
+      new THREE.MeshBasicMaterial({
+        color: 0xa3e635,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.78,
+      })
+    )
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.075;
+  g.add(ring);
+
+  return {
+    group: g,
+    dispose: () => {
+      geos.forEach((geo) => geo.dispose());
+      mats.forEach((mat) => mat.dispose());
+    },
+  };
 }
 
 export function buildMouthKartRig(
@@ -508,7 +822,7 @@ export function buildMouthKartRig(
   // Front Headlamps + Volumetric Beam Cones + SpotLights (for Bosque Oscuro!)
   const lampHousingGeo = tg(new THREE.CylinderGeometry(0.15, 0.17, 0.22, 10));
   const lampLensGeo = tg(new THREE.CircleGeometry(0.135, 12));
-  const beamGeo = tg(new THREE.ConeGeometry(1.5, 9.0, 12, 1, true));
+  const beamGeo = tg(new THREE.ConeGeometry(1.6, 10.5, 12, 1, true));
   const beamMeshes: THREE.Mesh[] = [];
   const headSpotLights: THREE.SpotLight[] = [];
 
@@ -524,15 +838,15 @@ export function buildMouthKartRig(
 
     const beam = new THREE.Mesh(beamGeo, beamMat);
     beam.rotation.x = -Math.PI / 2;
-    beam.position.set(lx, 0.48, 5.85);
+    beam.position.set(lx, 0.48, 6.6);
     beam.visible = false;
     bodyGroup.add(beam);
     beamMeshes.push(beam);
 
-    const spot = new THREE.SpotLight(0xfff1c2, 0, 44, Math.PI / 4.6, 0.52, 1.15);
+    const spot = new THREE.SpotLight(0xfff1c2, 0, 48, Math.PI / 4.4, 0.5, 1.1);
     spot.castShadow = false;
     spot.position.set(lx, 0.62, 1.38);
-    spot.target.position.set(lx * 0.8, 0.1, 14.5);
+    spot.target.position.set(lx * 0.8, 0.1, 16.0);
     spot.visible = false;
     bodyGroup.add(spot);
     bodyGroup.add(spot.target);
@@ -635,6 +949,113 @@ export function buildMouthKartRig(
   shieldDomeGroup.add(shieldWire, shieldShell);
   bodyGroup.add(shieldDomeGroup);
 
+  // Tomato Missile Transformation Shell (5s autopilot turbo mode!)
+  const missileGroup = new THREE.Group();
+  missileGroup.position.set(0, 1.05, 0);
+  missileGroup.visible = false;
+  const missileBodyMat = tm(
+    new THREE.MeshStandardMaterial({
+      color: 0xe6192e,
+      emissive: 0x8f0d1b,
+      emissiveIntensity: 0.55,
+      roughness: 0.22,
+      metalness: 0.25,
+    })
+  );
+  const missileGoldMat = tm(
+    new THREE.MeshStandardMaterial({
+      color: 0xffd24d,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.4,
+      roughness: 0.28,
+      metalness: 0.72,
+    })
+  );
+  const missileFlameMat = tm(
+    new THREE.MeshBasicMaterial({
+      color: 0xffb703,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    })
+  );
+  const missileCoreMat = tm(
+    new THREE.MeshBasicMaterial({
+      color: 0xfff8d6,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+    })
+  );
+  const mHull = new THREE.Mesh(
+    tg(new THREE.CylinderGeometry(1.05, 1.15, 3.1, 14)),
+    missileBodyMat
+  );
+  mHull.rotation.x = Math.PI / 2;
+  missileGroup.add(mHull);
+
+  const mNose = new THREE.Mesh(
+    tg(new THREE.ConeGeometry(1.05, 1.9, 14)),
+    missileGoldMat
+  );
+  mNose.rotation.x = Math.PI / 2;
+  mNose.position.z = 2.48;
+  missileGroup.add(mNose);
+
+  const mBand = new THREE.Mesh(
+    tg(new THREE.CylinderGeometry(1.18, 1.18, 0.34, 14)),
+    missileGoldMat
+  );
+  mBand.rotation.x = Math.PI / 2;
+  mBand.position.z = 0.9;
+  missileGroup.add(mBand);
+
+  const mNozzle = new THREE.Mesh(
+    tg(new THREE.CylinderGeometry(0.95, 0.65, 0.65, 12)),
+    chromeMat
+  );
+  mNozzle.rotation.x = Math.PI / 2;
+  mNozzle.position.z = -1.78;
+  missileGroup.add(mNozzle);
+
+  // 4 sleek rocket fins
+  const finGeo = tg(new THREE.BoxGeometry(0.16, 0.85, 1.25));
+  for (let fi = 0; fi < 4; fi++) {
+    const finHolder = new THREE.Group();
+    finHolder.rotation.z = (fi * Math.PI) / 2 + Math.PI / 4;
+    const fin = new THREE.Mesh(finGeo, missileGoldMat);
+    fin.position.set(0, 1.28, -1.05);
+    finHolder.add(fin);
+    missileGroup.add(finHolder);
+  }
+
+  // Green tomato crown leaf ring on nose
+  const leafCrown = new THREE.Mesh(
+    tg(new THREE.ConeGeometry(0.55, 0.45, 6)),
+    tm(new THREE.MeshStandardMaterial({ color: 0x2ea043, roughness: 0.4 }))
+  );
+  leafCrown.rotation.x = Math.PI / 2;
+  leafCrown.position.z = 1.62;
+  missileGroup.add(leafCrown);
+
+  const mOuterFlame = new THREE.Mesh(
+    tg(new THREE.ConeGeometry(0.75, 2.8, 12)),
+    missileFlameMat
+  );
+  mOuterFlame.rotation.x = -Math.PI / 2;
+  mOuterFlame.position.z = -3.2;
+  missileGroup.add(mOuterFlame);
+
+  const mInnerFlame = new THREE.Mesh(
+    tg(new THREE.ConeGeometry(0.42, 1.9, 10)),
+    missileCoreMat
+  );
+  mInnerFlame.rotation.x = -Math.PI / 2;
+  mInnerFlame.position.z = -2.85;
+  missileGroup.add(mInnerFlame);
+
+  root.add(missileGroup);
+
   return {
     root,
     bodyGroup,
@@ -655,6 +1076,16 @@ export function buildMouthKartRig(
       shieldDomeGroup.visible = on;
       if (on) {
         shieldDomeGroup.rotation.y += 0.06;
+      }
+    },
+    setMissileMode: (on: boolean, elapsed = 0) => {
+      missileGroup.visible = on;
+      bodyGroup.visible = !on;
+      if (on) {
+        const pulse = 0.85 + Math.sin(elapsed * 32) * 0.25;
+        mOuterFlame.scale.set(1, pulse, 1);
+        mInnerFlame.scale.set(1, 0.9 + Math.cos(elapsed * 38) * 0.2, 1);
+        missileGroup.rotation.z = Math.sin(elapsed * 10) * 0.14;
       }
     },
     dispose: () => {
@@ -678,31 +1109,38 @@ export function buildKartTrack({
   const trackGroup = new THREE.Group();
   group.add(trackGroup);
 
-  // 1. Doubled-Length Winding Closed Circuit (~900m perimeter, zero overlap with Campus/Av. del Sol)
+  // 1. Double-Wide Elaborate Grand Prix Circuit (trackWidth = 22.4m, zero self-overlap!)
+  // Wide home straight, sweeping carousel, inner S-chicane, fast back straight & hairpin.
   const rawPts = [
-    new THREE.Vector3(cx - 16, 0.05, cz + 66),
-    new THREE.Vector3(cx + 42, 0.05, cz + 66),
-    new THREE.Vector3(cx + 96, 0.05, cz + 56),
-    new THREE.Vector3(cx + 106, 0.05, cz + 18),
-    new THREE.Vector3(cx + 68, 0.05, cz + 6),
-    new THREE.Vector3(cx + 38, 0.05, cz + 26),
-    new THREE.Vector3(cx + 10, 0.05, cz + 4),
-    new THREE.Vector3(cx + 52, 0.05, cz - 28),
-    new THREE.Vector3(cx + 98, 0.05, cz - 22),
-    new THREE.Vector3(cx + 102, 0.05, cz - 64),
-    new THREE.Vector3(cx + 48, 0.05, cz - 72),
-    new THREE.Vector3(cx + 4, 0.05, cz - 46),
-    new THREE.Vector3(cx - 32, 0.05, cz - 70),
-    new THREE.Vector3(cx - 94, 0.05, cz - 66),
-    new THREE.Vector3(cx - 104, 0.05, cz - 24),
-    new THREE.Vector3(cx - 58, 0.05, cz - 14),
-    new THREE.Vector3(cx - 54, 0.05, cz + 18),
-    new THREE.Vector3(cx - 102, 0.05, cz + 24),
-    new THREE.Vector3(cx - 96, 0.05, cz + 60),
+    new THREE.Vector3(cx - 42, 0.05, cz + 78),
+    new THREE.Vector3(cx + 18, 0.05, cz + 78),
+    new THREE.Vector3(cx + 86, 0.05, cz + 78),
+    new THREE.Vector3(cx + 136, 0.05, cz + 64),
+    new THREE.Vector3(cx + 150, 0.05, cz + 30),
+    new THREE.Vector3(cx + 136, 0.05, cz - 4),
+    new THREE.Vector3(cx + 96, 0.05, cz + 8),
+    new THREE.Vector3(cx + 66, 0.05, cz + 28),
+    new THREE.Vector3(cx + 30, 0.05, cz + 20),
+    new THREE.Vector3(cx + 20, 0.05, cz - 14),
+    new THREE.Vector3(cx + 64, 0.05, cz - 36),
+    new THREE.Vector3(cx + 126, 0.05, cz - 42),
+    new THREE.Vector3(cx + 146, 0.05, cz - 74),
+    new THREE.Vector3(cx + 108, 0.05, cz - 92),
+    new THREE.Vector3(cx + 46, 0.05, cz - 86),
+    new THREE.Vector3(cx - 14, 0.05, cz - 68),
+    new THREE.Vector3(cx - 72, 0.05, cz - 88),
+    new THREE.Vector3(cx - 134, 0.05, cz - 84),
+    new THREE.Vector3(cx - 150, 0.05, cz - 46),
+    new THREE.Vector3(cx - 128, 0.05, cz - 14),
+    new THREE.Vector3(cx - 76, 0.05, cz - 18),
+    new THREE.Vector3(cx - 60, 0.05, cz + 14),
+    new THREE.Vector3(cx - 106, 0.05, cz + 30),
+    new THREE.Vector3(cx - 138, 0.05, cz + 56),
+    new THREE.Vector3(cx - 104, 0.05, cz + 78),
   ];
   const curve = new THREE.CatmullRomCurve3(rawPts, true, 'catmullrom', 0.45);
-  const trackWidth = 11.2;
-  const SEGMENTS = 360;
+  const trackWidth = 22.4; // EXACTLY double of previous 11.2m width!
+  const SEGMENTS = 480;
   const halfW = trackWidth / 2;
 
   // Road Ribbon Geometry (shared across themes)
@@ -715,8 +1153,8 @@ export function buildKartTrack({
     const tan = curve.getTangentAt(t % 1).normalize();
     const nx = -tan.z;
     const nz = tan.x;
-    positions.push(pt.x - nx * halfW, 0.048, pt.z - nz * halfW);
-    positions.push(pt.x + nx * halfW, 0.048, pt.z + nz * halfW);
+    positions.push(pt.x - nx * halfW, 0.05, pt.z - nz * halfW);
+    positions.push(pt.x + nx * halfW, 0.05, pt.z + nz * halfW);
     uvs.push(0, t);
     uvs.push(1, t);
     if (i < SEGMENTS) {
@@ -733,65 +1171,150 @@ export function buildKartTrack({
   roadGeo.setIndex(indices);
   roadGeo.computeVertexNormals();
 
-  const infieldGeo = trackGeo(new THREE.PlaneGeometry(246, 170));
+  // Continuous 3D Kerb / Rumble Strip Geometries (both inner & outer edges!)
+  const kerbInnerW = halfW - 0.15;
+  const kerbOuterW = halfW + 1.15;
+  const buildKerbGeo = (side: 1 | -1) => {
+    const kp: number[] = [];
+    const ki: number[] = [];
+    const kc: number[] = [];
+    for (let i = 0; i <= SEGMENTS; i++) {
+      const t = i / SEGMENTS;
+      const pt = curve.getPointAt(t % 1);
+      const tan = curve.getTangentAt(t % 1).normalize();
+      const nx = -tan.z * side;
+      const nz = tan.x * side;
+      kp.push(pt.x + nx * kerbInnerW, 0.12, pt.z + nz * kerbInnerW);
+      kp.push(pt.x + nx * kerbOuterW, 0.22, pt.z + nz * kerbOuterW);
+      // Placeholder vertex colors overridden by theme via geometry attribute swap
+      const alt = Math.floor(i / 3) % 2 === 0 ? 1 : 0;
+      kc.push(alt, alt, alt, alt, alt, alt);
+      if (i < SEGMENTS) {
+        const a = i * 2;
+        const b = i * 2 + 1;
+        const c = (i + 1) * 2;
+        const d = (i + 1) * 2 + 1;
+        if (side === 1) ki.push(a, b, c, b, d, c);
+        else ki.push(a, c, b, b, c, d);
+      }
+    }
+    const g = trackGeo(new THREE.BufferGeometry());
+    g.setAttribute('position', new THREE.Float32BufferAttribute(kp, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(kc, 3));
+    g.setIndex(ki);
+    g.computeVertexNormals();
+    return g;
+  };
+  const kerbLeftGeo = buildKerbGeo(-1);
+  const kerbRightGeo = buildKerbGeo(1);
+
+  const recolorKerbGeo = (g: THREE.BufferGeometry, colA: number, colB: number) => {
+    const cA = new THREE.Color(colA);
+    const cB = new THREE.Color(colB);
+    const attr = g.getAttribute('color') as THREE.BufferAttribute;
+    for (let i = 0; i <= SEGMENTS; i++) {
+      const col = Math.floor(i / 3) % 2 === 0 ? cA : cB;
+      attr.setXYZ(i * 2, col.r, col.g, col.b);
+      attr.setXYZ(i * 2 + 1, col.r, col.g, col.b);
+    }
+    attr.needsUpdate = true;
+  };
+
+  const infieldGeo = trackGeo(new THREE.PlaneGeometry(356, 224));
   const checkerTex = trackTex(createCheckeredTexture(maxAnisotropy));
   const checkerMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: checkerTex, roughness: 0.45 })
+    new THREE.MeshStandardMaterial({
+      map: checkerTex,
+      roughness: 0.45,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    })
   );
+  const chevronTex = trackTex(createTurnChevronTexture(maxAnisotropy));
   const scoldBubbleTex = trackTex(createScoldBubbleTexture(maxAnisotropy));
+  const sharedRoughTex = trackTex(createRoadRoughnessTexture(maxAnisotropy));
 
-  // Static Outer Fence Colliders (never mutate on theme change!)
-  const fenceGeo = trackGeo(new THREE.BoxGeometry(1.1, 1.5, 1.1));
+  // Static Outer Fence Colliders expanded for double-wide circuit
+  const fenceGeo = trackGeo(new THREE.BoxGeometry(1.4, 1.8, 1.4));
   const fencePrimaryMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.6 })
   );
   const fenceWhiteMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 })
   );
-  for (let x = cx - 122; x <= cx + 122; x += 8) {
-    [cz - 85, cz + 85].forEach((fz) => {
+  for (let x = cx - 172; x <= cx + 172; x += 12) {
+    [cz - 108, cz + 108].forEach((fz) => {
       const m = new THREE.Mesh(
         fenceGeo,
-        Math.abs(Math.round(x / 8)) % 2 === 0 ? fencePrimaryMat : fenceWhiteMat
+        Math.abs(Math.round(x / 12)) % 2 === 0 ? fencePrimaryMat : fenceWhiteMat
       );
-      m.position.set(x, 0.75, fz);
+      m.position.set(x, 0.9, fz);
       trackGroup.add(m);
     });
   }
-  for (let z = cz - 80; z <= cz + 80; z += 8) {
-    [cx - 123, cx + 123].forEach((fx) => {
+  for (let z = cz - 96; z <= cz + 96; z += 12) {
+    [cx - 172, cx + 172].forEach((fx) => {
       const m = new THREE.Mesh(
         fenceGeo,
-        Math.abs(Math.round(z / 8)) % 2 === 0 ? fencePrimaryMat : fenceWhiteMat
+        Math.abs(Math.round(z / 12)) % 2 === 0 ? fencePrimaryMat : fenceWhiteMat
       );
-      m.position.set(fx, 0.75, z);
+      m.position.set(fx, 0.9, z);
       trackGroup.add(m);
     });
   }
   colliders.push(
-    { id: 'kart-fence-n', minX: cx - 125, maxX: cx + 125, minZ: cz - 87, maxZ: cz - 84.5 },
-    { id: 'kart-fence-s', minX: cx - 125, maxX: cx + 125, minZ: cz + 84.5, maxZ: cz + 87 },
-    { id: 'kart-fence-w', minX: cx - 125, maxX: cx - 122.5, minZ: cz - 87, maxZ: cz + 87 },
-    { id: 'kart-fence-e', minX: cx + 122.5, maxX: cx + 125, minZ: cz - 87, maxZ: cz + 87 }
+    { id: 'kart-fence-n', minX: cx - 175, maxX: cx + 175, minZ: cz - 110, maxZ: cz - 107 },
+    { id: 'kart-fence-s', minX: cx - 175, maxX: cx + 175, minZ: cz + 107, maxZ: cz + 110 },
+    { id: 'kart-fence-w', minX: cx - 175, maxX: cx - 171, minZ: cz - 110, maxZ: cz + 110 },
+    { id: 'kart-fence-e', minX: cx + 171, maxX: cx + 175, minZ: cz - 110, maxZ: cz + 110 }
   );
 
-  // Start / Finish Transform Helper
+  // Start / Finish Transform Helper (supports 4 multiplayer karts in 2x2 grid!)
   const startPt = curve.getPointAt(0);
   const startTan = curve.getTangentAt(0).normalize();
   const startYaw = Math.atan2(startTan.x, startTan.z);
 
   const finishStrip = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(trackWidth, 2.4)),
+    trackGeo(new THREE.PlaneGeometry(trackWidth, 2.8)),
     checkerMat
   );
   finishStrip.rotation.x = -Math.PI / 2;
   finishStrip.rotation.z = -startYaw;
-  finishStrip.position.set(startPt.x, 0.064, startPt.z);
+  finishStrip.position.set(startPt.x, 0.072, startPt.z);
   trackGroup.add(finishStrip);
 
-  // 10 Equally Distributed Turbo Boost Pads around the doubled track
+  // Painted F1-style starting grid boxes for all 4 slots
+  const gridBoxGeo = trackGeo(new THREE.PlaneGeometry(2.8, 3.8));
+  const gridBoxMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.35,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    })
+  );
+  const startNx = -startTan.z;
+  const startNz = startTan.x;
+  [0, 1, 2, 3].forEach((slot) => {
+    const row = Math.floor(slot / 2);
+    const col = slot % 2 === 0 ? -1 : 1;
+    const laneOffset = col * 4.6;
+    const backOffset = 3.6 + row * 5.2;
+    const box = new THREE.Mesh(gridBoxGeo, gridBoxMat);
+    box.rotation.x = -Math.PI / 2;
+    box.rotation.z = -startYaw;
+    box.position.set(
+      startPt.x + startNx * laneOffset - startTan.x * backOffset,
+      0.068,
+      startPt.z + startNz * laneOffset - startTan.z * backOffset
+    );
+    trackGroup.add(box);
+  });
+
+  // 12 Equally Distributed Wide Turbo Boost Pads around the elaborated track
   const turboPads: TurboPadSpec[] = [];
-  const padTValues = [0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95];
+  const PAD_COUNT = 12;
   const padMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffeb3b,
@@ -803,33 +1326,41 @@ export function buildKartTrack({
   const padArrowMat = trackMat(
     new THREE.MeshBasicMaterial({ color: 0x26e6ff })
   );
-  const padBaseGeo = trackGeo(new THREE.BoxGeometry(3.4, 0.08, 2.6));
-  const chevronGeo = trackGeo(new THREE.ConeGeometry(0.65, 1.1, 3));
+  const padBaseGeo = trackGeo(new THREE.BoxGeometry(5.0, 0.08, 3.2));
+  const chevronGeo = trackGeo(new THREE.ConeGeometry(0.82, 1.35, 3));
 
-  padTValues.forEach((ptVal) => {
+  for (let i = 0; i < PAD_COUNT; i++) {
+    const ptVal = (i + 0.5) / PAD_COUNT;
     const p = curve.getPointAt(ptVal);
     const tg = curve.getTangentAt(ptVal).normalize();
     const padYaw = Math.atan2(tg.x, tg.z);
     const padG = new THREE.Group();
-    padG.position.set(p.x, 0.06, p.z);
+    padG.position.set(p.x, 0.068, p.z);
     padG.rotation.y = padYaw;
 
     const base = new THREE.Mesh(padBaseGeo, padMat);
     padG.add(base);
-    const chev = new THREE.Mesh(chevronGeo, padArrowMat);
-    chev.rotation.x = Math.PI / 2;
-    chev.position.y = 0.09;
-    padG.add(chev);
+    [-1.25, 1.25].forEach((ox) => {
+      const chev = new THREE.Mesh(chevronGeo, padArrowMat);
+      chev.rotation.x = Math.PI / 2;
+      chev.position.set(ox, 0.09, 0);
+      padG.add(chev);
+    });
 
     trackGroup.add(padG);
-    turboPads.push({ x: p.x, z: p.z, radius: 2.4 });
-  });
+    turboPads.push({ x: p.x, z: p.z, radius: 3.1 });
+  }
 
-  // 14 Collectable Trackside Tomatoes (start with 0, pick up up to 3, respawn after 6s)
+  // Shared pickup geometries & materials
+  const tomatoSphereGeo = trackGeo(new THREE.SphereGeometry(0.48, 12, 10));
+  const tomatoStemGeo = trackGeo(new THREE.ConeGeometry(0.24, 0.2, 5));
+  const tomatoRingGeo = trackGeo(new THREE.RingGeometry(0.56, 0.86, 18));
+  const tomatoStemMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x2ea043, roughness: 0.45 })
+  );
+
+  // 18 Collectable Trackside Red Tomatoes (spread across 3 lanes, start 0, max 3)
   const tomatoPickups: TomatoPickupSpec[] = [];
-  const tomatoSphereGeo = trackGeo(new THREE.SphereGeometry(0.42, 12, 10));
-  const tomatoStemGeo = trackGeo(new THREE.ConeGeometry(0.22, 0.18, 5));
-  const tomatoRingGeo = trackGeo(new THREE.RingGeometry(0.48, 0.72, 18));
   const tomatoSphereMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xf42c2c,
@@ -837,9 +1368,6 @@ export function buildKartTrack({
       emissiveIntensity: 0.45,
       roughness: 0.25,
     })
-  );
-  const tomatoStemMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x2ea043, roughness: 0.45 })
   );
   const tomatoRingMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -849,37 +1377,34 @@ export function buildKartTrack({
       opacity: 0.85,
     })
   );
-
-  const TOMATO_COUNT = 14;
+  const TOMATO_COUNT = 18;
+  const lanes3 = [-6.5, 0, 6.5];
   for (let i = 0; i < TOMATO_COUNT; i++) {
-    const tVal = (i + 0.35) / TOMATO_COUNT;
+    const tVal = (i + 0.32) / TOMATO_COUNT;
     const p = curve.getPointAt(tVal % 1);
     const tg = curve.getTangentAt(tVal % 1).normalize();
     const nx = -tg.z;
     const nz = tg.x;
-    const laneOffset = i % 2 === 0 ? 2.65 : -2.65;
+    const laneOffset = lanes3[i % 3];
     const px = p.x + nx * laneOffset;
     const pz = p.z + nz * laneOffset;
 
     const holder = new THREE.Group();
     holder.position.set(px, 0.08, pz);
-
     const ring = new THREE.Mesh(tomatoRingGeo, tomatoRingMat);
     ring.rotation.x = -Math.PI / 2;
     holder.add(ring);
-
     const tMeshGroup = new THREE.Group();
-    tMeshGroup.position.y = 0.62;
+    tMeshGroup.position.y = 0.68;
     const body = new THREE.Mesh(tomatoSphereGeo, tomatoSphereMat);
     body.scale.set(1.08, 0.9, 1.08);
-    tMeshGroup.add(body);
     const stem = new THREE.Mesh(tomatoStemGeo, tomatoStemMat);
     stem.rotation.x = Math.PI;
-    stem.position.y = 0.42;
-    tMeshGroup.add(stem);
+    stem.position.y = 0.46;
+    tMeshGroup.add(body, stem);
     holder.add(tMeshGroup);
-
     trackGroup.add(holder);
+
     tomatoPickups.push({
       x: px,
       z: pz,
@@ -889,7 +1414,7 @@ export function buildKartTrack({
     });
   }
 
-  // 1 Giant Purple Tomato Pickup (normal size before pickup, appears ONCE per race at t = 0.32)
+  // 1 Giant Purple Tomato Pickup (normal size before pickup, appears ONCE per race at t = 0.28)
   const purpleTomatoMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x9b30ff,
@@ -906,19 +1431,19 @@ export function buildKartTrack({
       opacity: 0.9,
     })
   );
-  const gpPt = curve.getPointAt(0.32);
+  const gpPt = curve.getPointAt(0.28);
   const gpHolder = new THREE.Group();
   gpHolder.position.set(gpPt.x, 0.08, gpPt.z);
   const gpRing = new THREE.Mesh(tomatoRingGeo, purpleRingMat);
   gpRing.rotation.x = -Math.PI / 2;
   gpHolder.add(gpRing);
   const gpMeshGroup = new THREE.Group();
-  gpMeshGroup.position.y = 0.65;
+  gpMeshGroup.position.y = 0.72;
   const gpBody = new THREE.Mesh(tomatoSphereGeo, purpleTomatoMat);
-  gpBody.scale.set(1.08, 0.9, 1.08);
+  gpBody.scale.set(1.12, 0.92, 1.12);
   const gpStem = new THREE.Mesh(tomatoStemGeo, tomatoStemMat);
   gpStem.rotation.x = Math.PI;
-  gpStem.position.y = 0.42;
+  gpStem.position.y = 0.48;
   gpMeshGroup.add(gpBody, gpStem);
   gpHolder.add(gpMeshGroup);
   trackGroup.add(gpHolder);
@@ -930,10 +1455,10 @@ export function buildKartTrack({
     tomatoGroup: gpMeshGroup,
   };
 
-  // 6 Respawning Track Shields (grant 2s immunity when activated)
+  // 8 Respawning Track Shields (2s immunity)
   const shieldPickups: ShieldPickupSpec[] = [];
-  const shieldCoreGeo = trackGeo(new THREE.OctahedronGeometry(0.48, 0));
-  const shieldRimGeo = trackGeo(new THREE.TorusGeometry(0.56, 0.07, 6, 18));
+  const shieldCoreGeo = trackGeo(new THREE.OctahedronGeometry(0.54, 0));
+  const shieldRimGeo = trackGeo(new THREE.TorusGeometry(0.62, 0.075, 6, 18));
   const shieldPickupMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x38e8ff,
@@ -951,14 +1476,14 @@ export function buildKartTrack({
       roughness: 0.28,
     })
   );
-  const SHIELD_COUNT = 6;
+  const SHIELD_COUNT = 8;
   for (let i = 0; i < SHIELD_COUNT; i++) {
     const tVal = (i + 0.18) / SHIELD_COUNT;
     const sp = curve.getPointAt(tVal % 1);
     const stg = curve.getTangentAt(tVal % 1).normalize();
     const snx = -stg.z;
     const snz = stg.x;
-    const laneOffset = i % 2 === 0 ? -2.4 : 2.4;
+    const laneOffset = i % 2 === 0 ? -5.8 : 5.8;
     const sx = sp.x + snx * laneOffset;
     const sz = sp.z + snz * laneOffset;
 
@@ -967,9 +1492,8 @@ export function buildKartTrack({
     const sRing = new THREE.Mesh(tomatoRingGeo, purpleRingMat);
     sRing.rotation.x = -Math.PI / 2;
     sHolder.add(sRing);
-
     const sMeshGroup = new THREE.Group();
-    sMeshGroup.position.y = 0.75;
+    sMeshGroup.position.y = 0.8;
     const core = new THREE.Mesh(shieldCoreGeo, shieldPickupMat);
     core.scale.set(1.0, 1.25, 0.55);
     const rim = new THREE.Mesh(shieldRimGeo, shieldGoldMat);
@@ -986,7 +1510,137 @@ export function buildKartTrack({
     });
   }
 
-  // Dynamic Theme Layer (road material, infield, arch banner, & 6 distinct environmental prop sets)
+  // 8 Rotten Tomato Pickups (EXCLUSIVE for 1st place! Drops 2s drift/spinout hazard)
+  const rottenPickups: RottenPickupSpec[] = [];
+  const rottenBodyMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x5c6e22,
+      emissive: 0x334008,
+      emissiveIntensity: 0.55,
+      roughness: 0.55,
+    })
+  );
+  const rottenRingMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xa3e635,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.88,
+    })
+  );
+  const stinkPuffGeo = trackGeo(new THREE.SphereGeometry(0.14, 7, 7));
+  const stinkPuffMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: 0xc4ff57, transparent: true, opacity: 0.8 })
+  );
+  const ROTTEN_COUNT = 8;
+  for (let i = 0; i < ROTTEN_COUNT; i++) {
+    const tVal = (i + 0.58) / ROTTEN_COUNT;
+    const rp = curve.getPointAt(tVal % 1);
+    const rtg = curve.getTangentAt(tVal % 1).normalize();
+    const rnx = -rtg.z;
+    const rnz = rtg.x;
+    const laneOffset = i % 2 === 0 ? -3.4 : 3.4;
+    const rx = rp.x + rnx * laneOffset;
+    const rz = rp.z + rnz * laneOffset;
+
+    const rHolder = new THREE.Group();
+    rHolder.position.set(rx, 0.08, rz);
+    const rRing = new THREE.Mesh(tomatoRingGeo, rottenRingMat);
+    rRing.rotation.x = -Math.PI / 2;
+    rHolder.add(rRing);
+    const rMeshGroup = new THREE.Group();
+    rMeshGroup.position.y = 0.72;
+    const rBody = new THREE.Mesh(tomatoSphereGeo, rottenBodyMat);
+    rBody.scale.set(1.12, 0.86, 1.12);
+    const rStem = new THREE.Mesh(tomatoStemGeo, tomatoStemMat);
+    rStem.rotation.x = Math.PI;
+    rStem.position.y = 0.44;
+    const puff = new THREE.Mesh(stinkPuffGeo, stinkPuffMat);
+    puff.position.set(0.32, 0.68, 0);
+    rMeshGroup.add(rBody, rStem, puff);
+    rHolder.add(rMeshGroup);
+    trackGroup.add(rHolder);
+
+    rottenPickups.push({
+      x: rx,
+      z: rz,
+      respawnTimer: 0,
+      group: rHolder,
+      tomatoGroup: rMeshGroup,
+    });
+  }
+
+  // 6 Missile Tomato Pickups (EXCLUSIVE for non-1st place! 5s autopilot turbo missile)
+  const missilePickups: MissilePickupSpec[] = [];
+  const missileIconMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xff2a44,
+      emissive: 0xc21024,
+      emissiveIntensity: 0.75,
+      roughness: 0.22,
+      metalness: 0.3,
+    })
+  );
+  const missileIconGoldMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffd24d,
+      emissive: 0xff8c00,
+      emissiveIntensity: 0.65,
+      roughness: 0.25,
+      metalness: 0.6,
+    })
+  );
+  const missileRingMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xff8c1a,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.92,
+    })
+  );
+  const mBodyGeo = trackGeo(new THREE.CylinderGeometry(0.3, 0.36, 0.9, 10));
+  const mTipGeo = trackGeo(new THREE.ConeGeometry(0.3, 0.52, 10));
+  const mFinGeo = trackGeo(new THREE.BoxGeometry(0.85, 0.08, 0.35));
+  const MISSILE_COUNT = 6;
+  for (let i = 0; i < MISSILE_COUNT; i++) {
+    const tVal = (i + 0.72) / MISSILE_COUNT;
+    const mp = curve.getPointAt(tVal % 1);
+    const mtg = curve.getTangentAt(tVal % 1).normalize();
+    const mnx = -mtg.z;
+    const mnz = mtg.x;
+    const laneOffset = i % 2 === 0 ? 7.4 : -7.4;
+    const mx = mp.x + mnx * laneOffset;
+    const mz = mp.z + mnz * laneOffset;
+
+    const mHolder = new THREE.Group();
+    mHolder.position.set(mx, 0.08, mz);
+    const mRing = new THREE.Mesh(tomatoRingGeo, missileRingMat);
+    mRing.rotation.x = -Math.PI / 2;
+    mHolder.add(mRing);
+    const mMeshGroup = new THREE.Group();
+    mMeshGroup.position.y = 0.85;
+    const mb = new THREE.Mesh(mBodyGeo, missileIconMat);
+    mb.rotation.z = -0.35;
+    const mt = new THREE.Mesh(mTipGeo, missileIconGoldMat);
+    mt.position.set(0.24, 0.62, 0);
+    mt.rotation.z = -0.35;
+    const mf = new THREE.Mesh(mFinGeo, missileIconGoldMat);
+    mf.position.set(-0.14, -0.32, 0);
+    mf.rotation.z = -0.35;
+    mMeshGroup.add(mb, mt, mf);
+    mHolder.add(mMeshGroup);
+    trackGroup.add(mHolder);
+
+    missilePickups.push({
+      x: mx,
+      z: mz,
+      respawnTimer: 0,
+      group: mHolder,
+      missileGroup: mMeshGroup,
+    });
+  }
+
+  // Dynamic Theme Layer (road surface, kerbs, street lamps, arch banner, corner chevrons, scenery)
   const themeGroup = new THREE.Group();
   trackGroup.add(themeGroup);
 
@@ -1035,8 +1689,12 @@ export function buildKartTrack({
     themeTexs = [];
   };
 
-  // Sample perimeter prop slots outside the road ribbon cleanly (never on track!)
-  const collectSafePropSpots = (count: number, minDist = 11.2, maxDist = 24): Array<[number, number, number]> => {
+  // Sample perimeter prop slots safely outside the 22.4m wide road ribbon
+  const collectSafePropSpots = (
+    count: number,
+    minDist = 17.5,
+    maxDist = 30
+  ): Array<[number, number, number]> => {
     const out: Array<[number, number, number]> = [];
     for (let i = 0; i < count; i++) {
       const t = (i + 0.5) / count;
@@ -1045,18 +1703,17 @@ export function buildKartTrack({
       const nx = -tg.z;
       const nz = tg.x;
       const side = i % 2 === 0 ? 1 : -1;
-      const offset = minDist + ((i * 37) % 100) / 100 * (maxDist - minDist);
+      const offset = minDist + (((i * 37) % 100) / 100) * (maxDist - minDist);
       const sx = p.x + nx * side * offset;
       const sz = p.z + nz * side * offset;
-      if (Math.abs(sx - cx) > 116 || Math.abs(sz - cz) > 78) continue;
+      if (Math.abs(sx - cx) > 168 || Math.abs(sz - cz) > 103) continue;
 
-      // Reject if too close to any other track segment
       let tooCloseToRoad = false;
-      for (let k = 0; k < 120; k++) {
-        const cp = curve.getPointAt(k / 120);
+      for (let k = 0; k < 140; k++) {
+        const cp = curve.getPointAt(k / 140);
         const dx = sx - cp.x;
         const dz = sz - cp.z;
-        if (dx * dx + dz * dz < 8.4 * 8.4) {
+        if (dx * dx + dz * dz < 14.2 * 14.2) {
           tooCloseToRoad = true;
           break;
         }
@@ -1071,14 +1728,16 @@ export function buildKartTrack({
   const buildThemeScene = (theme: KartTrackTheme) => {
     clearTheme();
     currentTheme = theme;
+    const pal = ROAD_PALETTES[theme];
 
-    // 1. Road Surface
-    const roadTex = dtt(createThemedRoadTexture(theme, maxAnisotropy));
+    // 1. High-Detail Procedural Asphalt Surface (with linear roughnessMap!)
+    const roadTex = dtt(createDetailedRoadTexture(theme, maxAnisotropy));
     const roadMat = dtm(
       new THREE.MeshStandardMaterial({
         map: roadTex,
-        roughness: theme === 'snow' ? 0.35 : theme === 'skate' ? 0.68 : 0.85,
-        metalness: theme === 'snow' ? 0.1 : 0.02,
+        roughnessMap: sharedRoughTex,
+        roughness: theme === 'snow' ? 0.45 : theme === 'skate' ? 0.72 : 0.88,
+        metalness: theme === 'snow' ? 0.08 : 0.04,
         side: THREE.DoubleSide,
       })
     );
@@ -1086,7 +1745,23 @@ export function buildKartTrack({
     roadMesh.receiveShadow = true;
     themeGroup.add(roadMesh);
 
-    // 2. Infield Ground
+    // 2. 3D Vertex-Colored Rumble Kerbs on BOTH inner & outer edges
+    recolorKerbGeo(kerbLeftGeo, pal.kerbA, pal.kerbB);
+    recolorKerbGeo(kerbRightGeo, pal.kerbA, pal.kerbB);
+    const kerbMat = dtm(
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.62,
+        side: THREE.DoubleSide,
+      })
+    );
+    const kerbL = new THREE.Mesh(kerbLeftGeo, kerbMat);
+    const kerbR = new THREE.Mesh(kerbRightGeo, kerbMat);
+    kerbL.receiveShadow = true;
+    kerbR.receiveShadow = true;
+    themeGroup.add(kerbL, kerbR);
+
+    // 3. Infield Ground
     const infieldColorMap: Record<KartTrackTheme, number> = {
       crimson: 0x4ca860,
       snow: 0xeaf6ff,
@@ -1103,11 +1778,11 @@ export function buildKartTrack({
     );
     const infield = new THREE.Mesh(infieldGeo, infieldMat);
     infield.rotation.x = -Math.PI / 2;
-    infield.position.set(cx, 0.015, cz);
+    infield.position.set(cx, 0.012, cz);
     infield.receiveShadow = true;
     themeGroup.add(infield);
 
-    // 3. Finish Arch Banner
+    // 4. Grand Wide Finish Arch Banner with overhead starting gantry lights
     const pillarColors: Record<KartTrackTheme, number> = {
       crimson: 0xd62439,
       snow: 0x2c7be5,
@@ -1122,10 +1797,10 @@ export function buildKartTrack({
     const pillarMat = dtm(
       new THREE.MeshStandardMaterial({ color: pillarColors[theme], roughness: 0.45 })
     );
-    const postGeo = dtg(new THREE.CylinderGeometry(0.28, 0.34, 5.4, 10));
-    [-halfW - 0.5, halfW + 0.5].forEach((px) => {
+    const postGeo = dtg(new THREE.CylinderGeometry(0.42, 0.52, 7.6, 10));
+    [-halfW - 1.2, halfW + 1.2].forEach((px) => {
       const post = new THREE.Mesh(postGeo, pillarMat);
-      post.position.set(px, 2.7, 0);
+      post.position.set(px, 3.8, 0);
       post.castShadow = true;
       archGroup.add(post);
     });
@@ -1134,16 +1809,147 @@ export function buildKartTrack({
       new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.4 })
     );
     const banner = new THREE.Mesh(
-      dtg(new THREE.BoxGeometry(trackWidth + 1.8, 1.5, 0.45)),
+      dtg(new THREE.BoxGeometry(trackWidth + 3.4, 2.2, 0.55)),
       bannerMat
     );
-    banner.position.set(0, 5.2, 0);
+    banner.position.set(0, 7.1, 0);
     addDarkEdges(banner);
     archGroup.add(banner);
+    // Starting gantry lamp pods
+    const gantryLightMat = dtm(
+      new THREE.MeshBasicMaterial({ color: pal.lampGlow })
+    );
+    const podGeo = dtg(new THREE.SphereGeometry(0.28, 8, 8));
+    for (let lx = -7.5; lx <= 7.5; lx += 3.75) {
+      const pod = new THREE.Mesh(podGeo, gantryLightMat);
+      pod.position.set(lx, 5.85, 0.3);
+      archGroup.add(pod);
+    }
     themeGroup.add(archGroup);
 
-    // 4. Theme-Specific Scenery Props
-    const propSpots = collectSafePropSpots(32, 10.6, 23);
+    // 5. Trackside Composite Street Lamps Around EVERY Track! (26 lamps + 6 real PointLights in dark_forest)
+    const lampPoleMat = dtm(
+      new THREE.MeshStandardMaterial({ color: pal.lampPole, roughness: 0.42, metalness: 0.65 })
+    );
+    const lampBaseMat = dtm(
+      new THREE.MeshStandardMaterial({ color: 0x6c757d, roughness: 0.82 })
+    );
+    const lampGlobeMat = dtm(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        emissive: pal.lampGlow,
+        emissiveIntensity: theme === 'dark_forest' ? 2.2 : 1.4,
+        roughness: 0.15,
+      })
+    );
+    const lampHaloMat = dtm(
+      new THREE.MeshBasicMaterial({
+        color: pal.lampHalo,
+        transparent: true,
+        opacity: theme === 'dark_forest' ? 0.24 : 0.11,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    const lampBaseGeo = dtg(new THREE.CylinderGeometry(0.42, 0.52, 0.6, 8));
+    const lampShaftGeo = dtg(new THREE.CylinderGeometry(0.11, 0.16, 6.2, 8));
+    const lampArmGeo = dtg(new THREE.BoxGeometry(0.16, 0.16, 2.3));
+    const lampHoodGeo = dtg(new THREE.BoxGeometry(0.55, 0.18, 0.85));
+    const lampBulbGeo = dtg(new THREE.BoxGeometry(0.42, 0.12, 0.68));
+    const lampPoolGeo = dtg(new THREE.CircleGeometry(4.8, 16));
+
+    const LAMP_COUNT = 26;
+    let pointLightsPlaced = 0;
+    for (let i = 0; i < LAMP_COUNT; i++) {
+      const t = i / LAMP_COUNT;
+      const p = curve.getPointAt(t);
+      const tg = curve.getTangentAt(t).normalize();
+      const side = i % 2 === 0 ? 1 : -1;
+      const nx = -tg.z * side;
+      const nz = tg.x * side;
+      const lx = p.x + nx * (halfW + 2.3);
+      const lz = p.z + nz * (halfW + 2.3);
+
+      // Skip if overlapping another track segment
+      let tooClose = false;
+      for (let k = 0; k < 120; k++) {
+        const cp = curve.getPointAt(k / 120);
+        const dtDist = Math.abs(k / 120 - t);
+        if (dtDist < 0.04 || dtDist > 0.96) continue;
+        if ((lx - cp.x) ** 2 + (lz - cp.z) ** 2 < (halfW + 1.4) ** 2) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (tooClose) continue;
+
+      const lamp = new THREE.Group();
+      lamp.position.set(lx, 0, lz);
+      // Orient arm toward track center
+      lamp.rotation.y = Math.atan2(-nx, -nz);
+
+      const base = new THREE.Mesh(lampBaseGeo, lampBaseMat);
+      base.position.y = 0.3;
+      const shaft = new THREE.Mesh(lampShaftGeo, lampPoleMat);
+      shaft.position.y = 3.4;
+      const arm = new THREE.Mesh(lampArmGeo, lampPoleMat);
+      arm.position.set(0, 6.45, 1.05);
+      const hood = new THREE.Mesh(lampHoodGeo, lampPoleMat);
+      hood.position.set(0, 6.42, 2.05);
+      const bulb = new THREE.Mesh(lampBulbGeo, lampGlobeMat);
+      bulb.position.set(0, 6.3, 2.05);
+
+      const pool = new THREE.Mesh(lampPoolGeo, lampHaloMat);
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.set(0, 0.085, 2.45);
+
+      lamp.add(base, shaft, arm, hood, bulb, pool);
+
+      // Real warm PointLights on dark_forest so the track literally glows at night!
+      if (theme === 'dark_forest' && i % 4 === 0 && pointLightsPlaced < 6) {
+        const pl = new THREE.PointLight(pal.lampHalo, 16, 46, 1.4);
+        pl.position.set(0, 5.8, 2.1);
+        lamp.add(pl);
+        pointLightsPlaced += 1;
+      }
+
+      themeGroup.add(lamp);
+    }
+
+    // 6. Sharp-Turn Corner Chevron Indicator Signboards
+    const chevMat = dtm(new THREE.MeshBasicMaterial({ map: chevronTex }));
+    const signGeo = dtg(new THREE.BoxGeometry(1.75, 1.75, 0.16));
+    const signPostGeo = dtg(new THREE.CylinderGeometry(0.08, 0.08, 2.2, 6));
+    const SIGN_SAMPLES = 72;
+    for (let i = 0; i < SIGN_SAMPLES; i++) {
+      const t0 = ((i - 1 + SIGN_SAMPLES) % SIGN_SAMPLES) / SIGN_SAMPLES;
+      const t1 = i / SIGN_SAMPLES;
+      const t2 = ((i + 1) % SIGN_SAMPLES) / SIGN_SAMPLES;
+      const tg0 = curve.getTangentAt(t0).normalize();
+      const tg1 = curve.getTangentAt(t1).normalize();
+      const tg2 = curve.getTangentAt(t2).normalize();
+      const crossY = tg0.z * tg2.x - tg0.x * tg2.z;
+      if (Math.abs(crossY) < 0.24) continue; // Only place on real bends!
+      const p = curve.getPointAt(t1);
+      const outerSide = crossY > 0 ? 1 : -1;
+      const nx = -tg1.z * outerSide;
+      const nz = tg1.x * outerSide;
+      const sx = p.x + nx * (halfW + 2.0);
+      const sz = p.z + nz * (halfW + 2.0);
+
+      const sign = new THREE.Group();
+      sign.position.set(sx, 0, sz);
+      sign.rotation.y = Math.atan2(-tg1.x, -tg1.z);
+      const sp = new THREE.Mesh(signPostGeo, lampPoleMat);
+      sp.position.y = 1.1;
+      const board = new THREE.Mesh(signGeo, chevMat);
+      board.position.y = 2.05;
+      sign.add(sp, board);
+      themeGroup.add(sign);
+    }
+
+    // 7. Theme-Specific Scenery Props
+    const propSpots = collectSafePropSpots(38, 17.2, 30);
 
     if (theme === 'crimson') {
       const scoldBubbleMat = dtm(
@@ -1165,7 +1971,7 @@ export function buildKartTrack({
       ];
       const tearMat = dtm(new THREE.MeshBasicMaterial({ color: 0x6ce5ff }));
 
-      propSpots.slice(0, 10).forEach(([sx, sz, rot], idx) => {
+      propSpots.slice(0, 12).forEach(([sx, sz, rot], idx) => {
         const vignette = new THREE.Group();
         vignette.position.set(sx, 0, sz);
         vignette.rotation.y = rot;
@@ -1259,56 +2065,38 @@ export function buildKartTrack({
         const g = new THREE.Group();
         g.position.set(sx, 0, sz);
         g.rotation.y = rot;
-
         if (idx % 4 === 0) {
-          // Snowman!
           const b1 = new THREE.Mesh(dtg(new THREE.SphereGeometry(0.85, 10, 10)), snowMat);
           b1.position.y = 0.75;
-          g.add(b1);
           const b2 = new THREE.Mesh(dtg(new THREE.SphereGeometry(0.62, 10, 10)), snowMat);
           b2.position.y = 1.9;
-          g.add(b2);
           const scarf = new THREE.Mesh(dtg(new THREE.TorusGeometry(0.55, 0.12, 6, 12)), scarfMat);
           scarf.rotation.x = Math.PI / 2;
           scarf.position.y = 2.42;
-          g.add(scarf);
           const head = new THREE.Mesh(dtg(new THREE.SphereGeometry(0.45, 10, 10)), snowMat);
           head.position.y = 2.82;
-          g.add(head);
           const nose = new THREE.Mesh(dtg(new THREE.ConeGeometry(0.08, 0.42, 6)), carrotMat);
           nose.rotation.x = Math.PI / 2;
           nose.position.set(0, 2.82, 0.56);
-          g.add(nose);
+          g.add(b1, b2, scarf, head, nose);
         } else if (idx % 4 === 2) {
           const mound = new THREE.Mesh(moundGeo, snowMat);
           mound.scale.set(1.2, 0.65, 1.0);
           g.add(mound);
         } else {
-          // Snow-capped Pine Tree
           const trunk = new THREE.Mesh(trunkGeo, trunkMat);
           trunk.position.y = 1.1;
-          g.add(trunk);
           const c1 = new THREE.Mesh(coneLowGeo, frostPineMat);
           c1.position.y = 3.2;
-          g.add(c1);
           const c2 = new THREE.Mesh(coneTopGeo, snowMat);
           c2.position.y = 5.0;
-          g.add(c2);
+          g.add(trunk, c1, c2);
         }
         themeGroup.add(g);
       });
     } else if (theme === 'dark_forest') {
       const darkPineMat = dtm(new THREE.MeshStandardMaterial({ color: 0x0d261a, roughness: 0.9 }));
       const barkMat = dtm(new THREE.MeshStandardMaterial({ color: 0x261a12, roughness: 0.92 }));
-      const lanternPoleMat = dtm(new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.5 }));
-      const glowLanternMat = dtm(
-        new THREE.MeshStandardMaterial({
-          color: 0xffe49e,
-          emissive: 0xffa62b,
-          emissiveIntensity: 1.6,
-          roughness: 0.2,
-        })
-      );
       const mushroomGlowMat = dtm(
         new THREE.MeshStandardMaterial({
           color: 0x6fffe9,
@@ -1317,44 +2105,28 @@ export function buildKartTrack({
           roughness: 0.3,
         })
       );
-
       const trunkGeo = dtg(new THREE.CylinderGeometry(0.36, 0.5, 3.0, 7));
       const foliageGeo = dtg(new THREE.ConeGeometry(2.3, 4.6, 7));
-      const postGeo = dtg(new THREE.CylinderGeometry(0.1, 0.12, 3.4, 8));
-      const bulbGeo = dtg(new THREE.SphereGeometry(0.28, 8, 8));
-
       propSpots.forEach(([sx, sz, rot], idx) => {
         const g = new THREE.Group();
         g.position.set(sx, 0, sz);
         g.rotation.y = rot;
-        if (idx % 3 === 0) {
-          // Trackside Warm Lantern Post (ambient luminaria)
-          const post = new THREE.Mesh(postGeo, lanternPoleMat);
-          post.position.y = 1.7;
-          g.add(post);
-          const bulb = new THREE.Mesh(bulbGeo, glowLanternMat);
-          bulb.position.y = 3.55;
-          g.add(bulb);
-        } else {
-          const trunk = new THREE.Mesh(trunkGeo, barkMat);
-          trunk.position.y = 1.5;
-          g.add(trunk);
-          const c1 = new THREE.Mesh(foliageGeo, darkPineMat);
-          c1.position.y = 4.4;
-          g.add(c1);
-          const mush = new THREE.Mesh(dtg(new THREE.SphereGeometry(0.32, 8, 6)), mushroomGlowMat);
-          mush.scale.set(1.3, 0.65, 1.3);
-          mush.position.set(1.1, 0.2, 0.4);
-          g.add(mush);
-        }
+        const trunk = new THREE.Mesh(trunkGeo, barkMat);
+        trunk.position.y = 1.5;
+        const c1 = new THREE.Mesh(foliageGeo, darkPineMat);
+        c1.position.y = 4.4;
+        const mush = new THREE.Mesh(dtg(new THREE.SphereGeometry(0.32, 8, 6)), mushroomGlowMat);
+        mush.scale.set(1.3, 0.65, 1.3);
+        mush.position.set(1.1 + (idx % 2) * 0.3, 0.2, 0.4);
+        g.add(trunk, c1, mush);
         themeGroup.add(g);
       });
     } else if (theme === 'rocks') {
       const rockMat = dtm(new THREE.MeshStandardMaterial({ color: 0x7e6d61, roughness: 0.92 }));
       const redRockMat = dtm(new THREE.MeshStandardMaterial({ color: 0xa65f44, roughness: 0.88 }));
-      const boulderGeo = dtg(new THREE.DodecahedronGeometry(1.85, 0));
-      const pillarGeo = dtg(new THREE.BoxGeometry(1.8, 5.8, 1.8));
-      const archBeamGeo = dtg(new THREE.BoxGeometry(15.2, 1.5, 2.2));
+      const boulderGeo = dtg(new THREE.DodecahedronGeometry(2.1, 0));
+      const pillarGeo = dtg(new THREE.BoxGeometry(2.4, 7.2, 2.4));
+      const archBeamGeo = dtg(new THREE.BoxGeometry(trackWidth + 5.2, 1.8, 2.6));
 
       propSpots.forEach(([sx, sz, rot], idx) => {
         const g = new THREE.Group();
@@ -1362,19 +2134,17 @@ export function buildKartTrack({
         g.rotation.y = rot;
         const b1 = new THREE.Mesh(boulderGeo, idx % 2 === 0 ? rockMat : redRockMat);
         b1.scale.set(1.1 + (idx % 3) * 0.35, 0.85 + (idx % 2) * 0.4, 1.2);
-        b1.position.y = 1.1;
+        b1.position.y = 1.2;
         b1.rotation.set(idx * 0.4, idx * 0.7, 0);
         b1.castShadow = true;
-        g.add(b1);
-
         const b2 = new THREE.Mesh(boulderGeo, rockMat);
-        b2.scale.set(0.6, 0.55, 0.6);
-        b2.position.set(1.6, 0.55, 0.9);
-        g.add(b2);
+        b2.scale.set(0.65, 0.55, 0.65);
+        b2.position.set(1.9, 0.6, 1.0);
+        g.add(b1, b2);
         themeGroup.add(g);
       });
 
-      // 3 Dramatic Stone Canyon Arches spanning right over the track!
+      // 3 Wide Stone Canyon Arches spanning the 22.4m road!
       [0.2, 0.5, 0.8].forEach((atVal) => {
         const ap = curve.getPointAt(atVal);
         const atg = curve.getTangentAt(atVal).normalize();
@@ -1382,13 +2152,13 @@ export function buildKartTrack({
         const arch = new THREE.Group();
         arch.position.set(ap.x, 0, ap.z);
         arch.rotation.y = aYaw;
-        [-halfW - 1.3, halfW + 1.3].forEach((px) => {
+        [-halfW - 2.1, halfW + 2.1].forEach((px) => {
           const pil = new THREE.Mesh(pillarGeo, redRockMat);
-          pil.position.set(px, 2.9, 0);
+          pil.position.set(px, 3.6, 0);
           arch.add(pil);
         });
         const top = new THREE.Mesh(archBeamGeo, redRockMat);
-        top.position.set(0, 6.1, 0);
+        top.position.set(0, 7.6, 0);
         arch.add(top);
         themeGroup.add(arch);
       });
@@ -1406,36 +2176,31 @@ export function buildKartTrack({
           opacity: 0.65,
         })
       );
-      const branchGeo = dtg(new THREE.CylinderGeometry(0.18, 0.3, 2.6, 8));
-      const bubbleGeo = dtg(new THREE.SphereGeometry(0.32, 10, 8));
+      const branchGeo = dtg(new THREE.CylinderGeometry(0.18, 0.3, 2.8, 8));
+      const bubbleGeo = dtg(new THREE.SphereGeometry(0.36, 10, 8));
 
       propSpots.forEach(([sx, sz, rot], idx) => {
         const g = new THREE.Group();
         g.position.set(sx, 0, sz);
         g.rotation.y = rot;
-
         if (idx % 3 === 0) {
-          // Coral Reef Cluster
           const cMat = coralMats[idx % coralMats.length];
           [-0.45, 0, 0.45].forEach((bx, bi) => {
             const br = new THREE.Mesh(branchGeo, cMat);
-            br.position.set(bx, 1.2 + bi * 0.25, 0);
+            br.position.set(bx, 1.3 + bi * 0.25, 0);
             br.rotation.z = bx * 0.5;
             g.add(br);
           });
         } else {
-          // Tall Seaweed + Floating Pearl Bubbles
           const kelp = new THREE.Mesh(branchGeo, kelpMat);
-          kelp.scale.set(0.8, 1.5, 0.8);
-          kelp.position.y = 1.9;
-          g.add(kelp);
-
+          kelp.scale.set(0.85, 1.6, 0.85);
+          kelp.position.y = 2.0;
           const bub = new THREE.Mesh(bubbleGeo, bubbleMat);
-          bub.position.set(0, 2.8, 0);
-          g.add(bub);
+          bub.position.set(0, 3.0, 0);
+          g.add(kelp, bub);
           animatedFloaters.push({
             mesh: bub,
-            baseY: 2.8,
+            baseY: 3.0,
             speed: 1.8 + (idx % 4) * 0.35,
             phase: idx * 0.8,
           });
@@ -1448,30 +2213,27 @@ export function buildKartTrack({
       const railMat = dtm(
         new THREE.MeshStandardMaterial({ color: 0x47e6ff, metalness: 0.75, roughness: 0.2 })
       );
-      const rampGeo = dtg(new THREE.BoxGeometry(4.4, 2.4, 6.4));
-      const railGeo = dtg(new THREE.CylinderGeometry(0.11, 0.11, 7.2, 8));
+      const rampGeo = dtg(new THREE.BoxGeometry(4.8, 2.6, 6.8));
+      const railGeo = dtg(new THREE.CylinderGeometry(0.12, 0.12, 7.6, 8));
 
       propSpots.forEach(([sx, sz, rot], idx) => {
         const g = new THREE.Group();
         g.position.set(sx, 0, sz);
         g.rotation.y = rot;
         if (idx % 2 === 0) {
-          // Skatepark Quarter-Pipe Wedge
           const ramp = new THREE.Mesh(rampGeo, concreteMat);
-          ramp.position.y = 1.1;
+          ramp.position.y = 1.2;
           ramp.rotation.z = 0.34;
           addDarkEdges(ramp);
-          g.add(ramp);
-          const coping = new THREE.Mesh(dtg(new THREE.BoxGeometry(0.35, 0.35, 6.45)), rampTrimMat);
-          coping.position.set(-1.9, 1.95, 0);
-          g.add(coping);
+          const coping = new THREE.Mesh(dtg(new THREE.BoxGeometry(0.38, 0.38, 6.85)), rampTrimMat);
+          coping.position.set(-2.1, 2.05, 0);
+          g.add(ramp, coping);
         } else {
-          // Neon Cyan Grind Rail
           const rail = new THREE.Mesh(railGeo, railMat);
           rail.rotation.x = Math.PI / 2;
           rail.position.y = 0.95;
           g.add(rail);
-          [-2.8, 2.8].forEach((rz) => {
+          [-2.9, 2.9].forEach((rz) => {
             const leg = new THREE.Mesh(dtg(new THREE.CylinderGeometry(0.08, 0.08, 0.95, 6)), concreteMat);
             leg.position.set(0, 0.47, rz);
             g.add(leg);
@@ -1482,11 +2244,10 @@ export function buildKartTrack({
     }
   };
 
-  // Initial Classic Theme
   buildThemeScene('crimson');
 
-  // Pre-sample curve LUT (480 points) for fast, allocation-free closest-t & lap projection!
-  const LUT_N = 480;
+  // Pre-sample curve LUT (640 points) for fast, allocation-free closest-t & autopilot steering!
+  const LUT_N = 640;
   const lutPts: THREE.Vector3[] = [];
   const lutTans: THREE.Vector3[] = [];
   for (let i = 0; i < LUT_N; i++) {
@@ -1502,6 +2263,8 @@ export function buildKartTrack({
     tomatoPickups,
     giantPurplePickup,
     shieldPickups,
+    rottenPickups,
+    missilePickups,
     get theme() {
       return currentTheme;
     },
@@ -1515,7 +2278,7 @@ export function buildKartTrack({
         if (tp.respawnTimer > 0) continue;
         const dx = x - tp.x;
         const dz = z - tp.z;
-        if (dx * dx + dz * dz <= 2.35 * 2.35) {
+        if (dx * dx + dz * dz <= 2.6 * 2.6) {
           tp.respawnTimer = 6.0;
           tp.group.visible = false;
           return true;
@@ -1527,7 +2290,7 @@ export function buildKartTrack({
       if (giantPurplePickup.collected) return false;
       const dx = x - giantPurplePickup.x;
       const dz = z - giantPurplePickup.z;
-      if (dx * dx + dz * dz <= 2.45 * 2.45) {
+      if (dx * dx + dz * dz <= 2.8 * 2.8) {
         giantPurplePickup.collected = true;
         giantPurplePickup.group.visible = false;
         return true;
@@ -1540,9 +2303,37 @@ export function buildKartTrack({
         if (sp.respawnTimer > 0) continue;
         const dx = x - sp.x;
         const dz = z - sp.z;
-        if (dx * dx + dz * dz <= 2.35 * 2.35) {
+        if (dx * dx + dz * dz <= 2.6 * 2.6) {
           sp.respawnTimer = 8.0;
           sp.group.visible = false;
+          return true;
+        }
+      }
+      return false;
+    },
+    tryCollectRottenTomato: (x: number, z: number) => {
+      for (let i = 0; i < rottenPickups.length; i++) {
+        const rp = rottenPickups[i];
+        if (rp.respawnTimer > 0) continue;
+        const dx = x - rp.x;
+        const dz = z - rp.z;
+        if (dx * dx + dz * dz <= 2.7 * 2.7) {
+          rp.respawnTimer = 9.0;
+          rp.group.visible = false;
+          return true;
+        }
+      }
+      return false;
+    },
+    tryCollectMissileTomato: (x: number, z: number) => {
+      for (let i = 0; i < missilePickups.length; i++) {
+        const mp = missilePickups[i];
+        if (mp.respawnTimer > 0) continue;
+        const dx = x - mp.x;
+        const dz = z - mp.z;
+        if (dx * dx + dz * dz <= 2.7 * 2.7) {
+          mp.respawnTimer = 11.0;
+          mp.group.visible = false;
           return true;
         }
       }
@@ -1559,16 +2350,28 @@ export function buildKartTrack({
         shieldPickups[i].respawnTimer = 0;
         shieldPickups[i].group.visible = true;
       }
+      for (let i = 0; i < rottenPickups.length; i++) {
+        rottenPickups[i].respawnTimer = 0;
+        rottenPickups[i].group.visible = true;
+      }
+      for (let i = 0; i < missilePickups.length; i++) {
+        missilePickups[i].respawnTimer = 0;
+        missilePickups[i].group.visible = true;
+      }
     },
-    getStartTransform: (slotIndex: 0 | 1) => {
+    getStartTransform: (slotIndex: number) => {
+      const s = Math.max(0, Math.min(3, Math.floor(slotIndex)));
+      const row = Math.floor(s / 2);
+      const col = s % 2 === 0 ? -1 : 1;
       const pt = curve.getPointAt(0);
       const tan = curve.getTangentAt(0).normalize();
       const nx = -tan.z;
       const nz = tan.x;
-      const laneOffset = slotIndex === 0 ? -2.4 : 2.4;
+      const laneOffset = col * 4.6;
+      const backOffset = 3.6 + row * 5.2;
       return {
-        x: pt.x + nx * laneOffset - tan.x * 2.5,
-        z: pt.z + nz * laneOffset - tan.z * 2.5,
+        x: pt.x + nx * laneOffset - tan.x * backOffset,
+        z: pt.z + nz * laneOffset - tan.z * backOffset,
         yaw: Math.atan2(tan.x, tan.z),
       };
     },
@@ -1598,28 +2401,44 @@ export function buildKartTrack({
         const tp = tomatoPickups[i];
         if (tp.respawnTimer > 0) {
           tp.respawnTimer = Math.max(0, tp.respawnTimer - dt);
-          if (tp.respawnTimer <= 0) {
-            tp.group.visible = true;
-          }
+          if (tp.respawnTimer <= 0) tp.group.visible = true;
         } else {
           tp.tomatoGroup.rotation.y = elapsed * 2.4 + i;
-          tp.tomatoGroup.position.y = 0.62 + Math.sin(elapsed * 3.4 + i) * 0.14;
+          tp.tomatoGroup.position.y = 0.68 + Math.sin(elapsed * 3.4 + i) * 0.14;
         }
       }
       if (!giantPurplePickup.collected) {
         giantPurplePickup.tomatoGroup.rotation.y = elapsed * 3.2;
-        giantPurplePickup.tomatoGroup.position.y = 0.68 + Math.sin(elapsed * 4.2) * 0.18;
+        giantPurplePickup.tomatoGroup.position.y = 0.72 + Math.sin(elapsed * 4.2) * 0.18;
       }
       for (let i = 0; i < shieldPickups.length; i++) {
         const sp = shieldPickups[i];
         if (sp.respawnTimer > 0) {
           sp.respawnTimer = Math.max(0, sp.respawnTimer - dt);
-          if (sp.respawnTimer <= 0) {
-            sp.group.visible = true;
-          }
+          if (sp.respawnTimer <= 0) sp.group.visible = true;
         } else {
           sp.shieldGroup.rotation.y = elapsed * 2.8 + i;
-          sp.shieldGroup.position.y = 0.75 + Math.sin(elapsed * 3.6 + i) * 0.16;
+          sp.shieldGroup.position.y = 0.8 + Math.sin(elapsed * 3.6 + i) * 0.16;
+        }
+      }
+      for (let i = 0; i < rottenPickups.length; i++) {
+        const rp = rottenPickups[i];
+        if (rp.respawnTimer > 0) {
+          rp.respawnTimer = Math.max(0, rp.respawnTimer - dt);
+          if (rp.respawnTimer <= 0) rp.group.visible = true;
+        } else {
+          rp.tomatoGroup.rotation.y = -elapsed * 2.0 + i;
+          rp.tomatoGroup.position.y = 0.72 + Math.sin(elapsed * 3.0 + i) * 0.14;
+        }
+      }
+      for (let i = 0; i < missilePickups.length; i++) {
+        const mp = missilePickups[i];
+        if (mp.respawnTimer > 0) {
+          mp.respawnTimer = Math.max(0, mp.respawnTimer - dt);
+          if (mp.respawnTimer <= 0) mp.group.visible = true;
+        } else {
+          mp.missileGroup.rotation.y = elapsed * 3.4 + i;
+          mp.missileGroup.position.y = 0.85 + Math.sin(elapsed * 4.4 + i) * 0.16;
         }
       }
       for (let i = 0; i < animatedScoldRigs.length; i++) {
