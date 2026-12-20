@@ -618,7 +618,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   // 1. CONTINUOUS GROUND, SURROUNDING MAP STREETS & COURTYARD
   // =========================================================================
   const outerGround = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(960, 960)),
+    trackGeo(new THREE.PlaneGeometry(1300, 1300)),
     grassMat
   );
   outerGround.rotation.x = -Math.PI / 2;

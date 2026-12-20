@@ -299,7 +299,7 @@ export const KART_TRACK_ARENA = {
   id: 'pista-bocas',
   name: 'Pista de Bocas',
   cx: 0,
-  cz: -235,
+  cz: -340,
   targetLaps: 3,
   initialApples: 0,
   maxApples: 3,
