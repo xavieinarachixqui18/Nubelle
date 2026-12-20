@@ -7,7 +7,8 @@ export type KartTrackTheme =
   | 'dark_forest'
   | 'rocks'
   | 'underwater'
-  | 'skate';
+  | 'skate'
+  | 'candy_xmas';
 
 export type KartTrackChoice = KartTrackTheme | 'random';
 
@@ -76,6 +77,14 @@ export const KART_TRACK_THEMES: KartTrackThemeMeta[] = [
     emoji: '🛹',
     desc: 'Concreto doble ancho con rampas, rieles y lámparas neón',
     bannerTitle: 'META · PISTA SKATE (3 VUELTAS)',
+  },
+  {
+    id: 'candy_xmas',
+    label: 'Dulce Navidad',
+    shortLabel: 'Navidad',
+    emoji: '🎄',
+    desc: 'Pista de caramelo con bastones dulces, árboles de Navidad y regalos',
+    bannerTitle: 'META · DULCE NAVIDAD (3 VUELTAS)',
   },
 ];
 
@@ -341,6 +350,25 @@ const ROAD_PALETTES: Record<KartTrackTheme, RoadPalette> = {
     bannerBorder: '#ff4fa3',
     bannerText: 'META · PISTA SKATE (3 VUELTAS)',
   },
+  candy_xmas: {
+    base: '#5e2943',
+    shoulder: '#ffd6e4',
+    groove: 'rgba(255,220,235,0.22)',
+    speckA: 'rgba(255,255,255,0.18)',
+    speckB: 'rgba(255,140,180,0.18)',
+    edge: '#fff8fa',
+    centerDash: '#ffe066',
+    laneDash: 'rgba(255, 240, 248, 0.72)',
+    crack: 'rgba(255,255,255,0.14)',
+    kerbA: 0xe6294b,
+    kerbB: 0xffffff,
+    lampPole: 0x2b7a4b,
+    lampGlow: 0xffe66d,
+    lampHalo: 0xff5c8a,
+    bannerBg: '#8f122b',
+    bannerBorder: '#ffe066',
+    bannerText: 'META · DULCE NAVIDAD (3 VUELTAS)',
+  },
 };
 
 function createDetailedRoadTexture(
@@ -570,8 +598,8 @@ function createScoldBubbleTexture(maxAniso: number): THREE.CanvasTexture {
 }
 
 /**
- * Reusable composite 3D mesh for a dropped Rotten Tomato Hazard Splat on the track.
- * Drives opponents into a 2-second drift & spinout when touched!
+ * Reusable composite 3D mesh for a huge Rotten Tomato Stink Cloud on the track.
+ * Slows any player driving through it to 50% speed!
  */
 export function buildRottenTomatoHazardMesh(): {
   group: THREE.Group;
@@ -594,7 +622,9 @@ export function buildRottenTomatoHazardMesh(): {
       color: 0x5c6e22,
       emissive: 0x2f3b0c,
       emissiveIntensity: 0.45,
-      roughness: 0.25,
+      roughness: 0.3,
+      transparent: true,
+      opacity: 0.9,
     })
   );
   const bodyMat = tm(
@@ -606,65 +636,176 @@ export function buildRottenTomatoHazardMesh(): {
   const stemMat = tm(
     new THREE.MeshStandardMaterial({ color: 0x2b3312, roughness: 0.75 })
   );
-  const stinkMat = tm(
+  const cloudMat = tm(
     new THREE.MeshBasicMaterial({
-      color: 0xb7f24b,
+      color: 0x9be63c,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.42,
+      depthWrite: false,
+    })
+  );
+  const cloudCoreMat = tm(
+    new THREE.MeshBasicMaterial({
+      color: 0x6ca828,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
     })
   );
 
-  // Splat puddle on road
+  // Wide toxic puddle base
   const puddle = new THREE.Mesh(
-    tg(new THREE.CylinderGeometry(1.45, 1.65, 0.08, 12)),
+    tg(new THREE.CylinderGeometry(3.8, 4.3, 0.09, 18)),
     puddleMat
   );
-  puddle.position.y = 0.06;
+  puddle.position.y = 0.05;
   g.add(puddle);
 
-  // Squished rotten tomato chunks
+  // Squished rotten tomato core in the middle
   const mainBlob = new THREE.Mesh(
-    tg(new THREE.SphereGeometry(0.68, 10, 8)),
+    tg(new THREE.SphereGeometry(0.75, 10, 8)),
     bodyMat
   );
-  mainBlob.scale.set(1.2, 0.62, 1.15);
-  mainBlob.position.y = 0.34;
+  mainBlob.scale.set(1.25, 0.58, 1.2);
+  mainBlob.position.y = 0.32;
   g.add(mainBlob);
 
   const stem = new THREE.Mesh(
-    tg(new THREE.ConeGeometry(0.28, 0.22, 5)),
+    tg(new THREE.ConeGeometry(0.28, 0.24, 5)),
     stemMat
   );
   stem.rotation.x = Math.PI;
-  stem.position.y = 0.74;
+  stem.position.y = 0.72;
   g.add(stem);
 
-  // Floating stink bubbles
-  const puffGeo = tg(new THREE.SphereGeometry(0.18, 7, 7));
-  [
-    [-0.55, 1.1, 0.3],
-    [0.5, 1.35, -0.25],
-    [0.1, 1.6, 0.4],
-  ].forEach(([px, py, pz]) => {
-    const puff = new THREE.Mesh(puffGeo, stinkMat);
+  // Large billowing green stink cloud puffs covering the slow zone
+  const bigPuffGeo = tg(new THREE.SphereGeometry(1.55, 10, 8));
+  const midPuffGeo = tg(new THREE.SphereGeometry(1.15, 9, 8));
+  const puffSpecs: Array<[number, number, number, boolean]> = [
+    [0, 1.85, 0, true],
+    [-2.05, 1.4, 0.85, true],
+    [2.1, 1.5, -0.75, true],
+    [0.65, 1.6, 2.0, false],
+    [-0.8, 1.35, -1.95, false],
+    [-1.6, 2.55, -0.6, false],
+    [1.45, 2.45, 1.0, false],
+    [0.15, 3.0, 0.2, false],
+  ];
+  puffSpecs.forEach(([px, py, pz, isBig], idx) => {
+    const puff = new THREE.Mesh(
+      isBig ? bigPuffGeo : midPuffGeo,
+      idx % 2 === 0 ? cloudMat : cloudCoreMat
+    );
     puff.position.set(px, py, pz);
     g.add(puff);
   });
 
-  // Outer warning ring
+  // Outer warning ring matching slow radius (~4.8m)
   const ring = new THREE.Mesh(
-    tg(new THREE.RingGeometry(1.55, 1.85, 20)),
+    tg(new THREE.RingGeometry(4.35, 4.8, 28)),
     tm(
       new THREE.MeshBasicMaterial({
         color: 0xa3e635,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.72,
       })
     )
   );
   ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.075;
+  ring.position.y = 0.08;
+  g.add(ring);
+
+  return {
+    group: g,
+    dispose: () => {
+      geos.forEach((geo) => geo.dispose());
+      mats.forEach((mat) => mat.dispose());
+    },
+  };
+}
+
+/**
+ * Reusable glossy red splat puddle left behind when a basic tomato bursts after 4s.
+ * Makes ANY kart that drives over it slip and spin for 1 second!
+ */
+export function buildBasicTomatoSplatMesh(): {
+  group: THREE.Group;
+  dispose: () => void;
+} {
+  const geos: THREE.BufferGeometry[] = [];
+  const mats: THREE.Material[] = [];
+  const tg = <T extends THREE.BufferGeometry>(g: T) => {
+    geos.push(g);
+    return g;
+  };
+  const tm = <T extends THREE.Material>(m: T) => {
+    mats.push(m);
+    return m;
+  };
+
+  const g = new THREE.Group();
+  const splatMat = tm(
+    new THREE.MeshStandardMaterial({
+      color: 0xe6293d,
+      emissive: 0x7a0d18,
+      emissiveIntensity: 0.35,
+      roughness: 0.16,
+      metalness: 0.08,
+    })
+  );
+  const seedMat = tm(
+    new THREE.MeshBasicMaterial({ color: 0xffe066 })
+  );
+
+  const mainDisc = new THREE.Mesh(
+    tg(new THREE.CylinderGeometry(1.75, 1.95, 0.07, 14)),
+    splatMat
+  );
+  mainDisc.position.y = 0.04;
+  g.add(mainDisc);
+
+  // Irregular splash lobes around the puddle
+  const lobeGeo = tg(new THREE.CylinderGeometry(0.68, 0.78, 0.06, 10));
+  [
+    [1.65, 0.6],
+    [-1.4, 1.05],
+    [0.55, -1.7],
+    [-1.65, -0.75],
+  ].forEach(([lx, lz]) => {
+    const lobe = new THREE.Mesh(lobeGeo, splatMat);
+    lobe.position.set(lx, 0.04, lz);
+    g.add(lobe);
+  });
+
+  // Yellow tomato seeds
+  const seedGeo = tg(new THREE.SphereGeometry(0.11, 6, 5));
+  [
+    [0.45, 0.35],
+    [-0.6, 0.25],
+    [0.15, -0.58],
+    [-0.35, -0.55],
+    [0.85, -0.15],
+  ].forEach(([sx, sz]) => {
+    const seed = new THREE.Mesh(seedGeo, seedMat);
+    seed.scale.set(1.2, 0.45, 0.8);
+    seed.position.set(sx, 0.09, sz);
+    g.add(seed);
+  });
+
+  const ring = new THREE.Mesh(
+    tg(new THREE.RingGeometry(2.05, 2.38, 22)),
+    tm(
+      new THREE.MeshBasicMaterial({
+        color: 0xff6b7a,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.75,
+      })
+    )
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.07;
   g.add(ring);
 
   return {
@@ -1769,11 +1910,12 @@ export function buildKartTrack({
       rocks: 0xc2956b,
       underwater: 0x124957,
       skate: 0x586270,
+      candy_xmas: 0xfff0f6,
     };
     const infieldMat = dtm(
       new THREE.MeshStandardMaterial({
         color: infieldColorMap[theme],
-        roughness: theme === 'snow' ? 0.55 : 0.92,
+        roughness: theme === 'snow' || theme === 'candy_xmas' ? 0.55 : 0.92,
       })
     );
     const infield = new THREE.Mesh(infieldGeo, infieldMat);
@@ -1790,6 +1932,7 @@ export function buildKartTrack({
       rocks: 0x7c4a2d,
       underwater: 0x0e7490,
       skate: 0xff4fa3,
+      candy_xmas: 0xe6294b,
     };
     const archGroup = new THREE.Group();
     archGroup.position.set(startPt.x, 0, startPt.z);
@@ -2238,6 +2381,119 @@ export function buildKartTrack({
             leg.position.set(0, 0.47, rz);
             g.add(leg);
           });
+        }
+        themeGroup.add(g);
+      });
+    } else if (theme === 'candy_xmas') {
+      const pineMat = dtm(new THREE.MeshStandardMaterial({ color: 0x1d7a46, roughness: 0.72 }));
+      const trunkMat = dtm(new THREE.MeshStandardMaterial({ color: 0x6b3e26, roughness: 0.85 }));
+      const candyRedMat = dtm(new THREE.MeshStandardMaterial({ color: 0xff2950, roughness: 0.28 }));
+      const candyWhiteMat = dtm(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 }));
+      const candyMintMat = dtm(new THREE.MeshStandardMaterial({ color: 0x45f0c0, roughness: 0.3 }));
+      const candyPinkMat = dtm(new THREE.MeshStandardMaterial({ color: 0xff75b5, roughness: 0.3 }));
+      const goldMat = dtm(
+        new THREE.MeshStandardMaterial({
+          color: 0xffe066,
+          emissive: 0xffb703,
+          emissiveIntensity: 0.55,
+          roughness: 0.2,
+          metalness: 0.4,
+        })
+      );
+      const giftPurpleMat = dtm(new THREE.MeshStandardMaterial({ color: 0x8b5cf6, roughness: 0.4 }));
+      const coneGeo = dtg(new THREE.ConeGeometry(2.6, 3.8, 8));
+      const trunkGeo = dtg(new THREE.CylinderGeometry(0.45, 0.55, 1.5, 7));
+      const ornamentGeo = dtg(new THREE.SphereGeometry(0.28, 7, 7));
+      const caneGeo = dtg(new THREE.CylinderGeometry(0.32, 0.32, 1.0, 8));
+      const caneHookGeo = dtg(new THREE.TorusGeometry(0.9, 0.3, 8, 12, Math.PI));
+      const giftGeo = dtg(new THREE.BoxGeometry(2.2, 2.0, 2.2));
+      const ribbonGeo = dtg(new THREE.BoxGeometry(2.3, 2.08, 0.36));
+      const stickGeo = dtg(new THREE.CylinderGeometry(0.18, 0.18, 4.4, 7));
+      const discGeo = dtg(new THREE.CylinderGeometry(1.55, 1.55, 0.42, 14));
+
+      propSpots.forEach(([sx, sz, rot], idx) => {
+        const g = new THREE.Group();
+        g.position.set(sx, 0, sz);
+        g.rotation.y = rot;
+        const kind = idx % 4;
+        if (kind === 0) {
+          // Decorated Christmas tree with ornaments and golden star topper
+          const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+          trunk.position.y = 0.75;
+          g.add(trunk);
+          [
+            [2.8, 1.0],
+            [4.8, 0.78],
+            [6.4, 0.55],
+          ].forEach(([ty, sc]) => {
+            const c = new THREE.Mesh(coneGeo, pineMat);
+            c.position.y = ty;
+            c.scale.setScalar(sc);
+            c.castShadow = true;
+            g.add(c);
+          });
+          const star = new THREE.Mesh(dtg(new THREE.OctahedronGeometry(0.55, 0)), goldMat);
+          star.position.y = 7.9;
+          g.add(star);
+          [
+            [-1.3, 2.5, 1.1, candyRedMat],
+            [1.2, 2.9, -1.0, goldMat],
+            [0.8, 4.5, 0.9, candyMintMat],
+            [-0.9, 5.2, -0.7, candyPinkMat],
+          ].forEach(([ox, oy, oz, om]) => {
+            const orb = new THREE.Mesh(ornamentGeo, om as THREE.Material);
+            orb.position.set(ox as number, oy as number, oz as number);
+            g.add(orb);
+          });
+        } else if (kind === 1) {
+          // Giant striped candy cane
+          for (let seg = 0; seg < 6; seg++) {
+            const m = new THREE.Mesh(caneGeo, seg % 2 === 0 ? candyRedMat : candyWhiteMat);
+            m.position.y = 0.5 + seg;
+            g.add(m);
+          }
+          const hook = new THREE.Mesh(caneHookGeo, candyRedMat);
+          hook.position.set(0.9, 6.0, 0);
+          g.add(hook);
+          const cap = new THREE.Mesh(dtg(new THREE.SphereGeometry(0.32, 7, 7)), candyWhiteMat);
+          cap.position.set(1.8, 6.0, 0);
+          g.add(cap);
+        } else if (kind === 2) {
+          // Wrapped Christmas gift box with gold ribbon cross
+          const boxMat = idx % 8 === 2 ? candyRedMat : giftPurpleMat;
+          const box = new THREE.Mesh(giftGeo, boxMat);
+          box.position.y = 1.0;
+          box.castShadow = true;
+          addDarkEdges(box);
+          const r1 = new THREE.Mesh(ribbonGeo, goldMat);
+          r1.position.y = 1.0;
+          const r2 = new THREE.Mesh(ribbonGeo, goldMat);
+          r2.rotation.y = Math.PI / 2;
+          r2.position.y = 1.0;
+          const bow = new THREE.Mesh(dtg(new THREE.TorusGeometry(0.45, 0.14, 7, 10)), goldMat);
+          bow.position.y = 2.22;
+          bow.rotation.x = Math.PI / 2;
+          g.add(box, r1, r2, bow);
+        } else {
+          // Giant swirl peppermint lollipop
+          const stick = new THREE.Mesh(stickGeo, candyWhiteMat);
+          stick.position.y = 2.2;
+          const disc = new THREE.Mesh(discGeo, idx % 8 === 3 ? candyPinkMat : candyMintMat);
+          disc.rotation.x = Math.PI / 2;
+          disc.position.y = 5.1;
+          const inner = new THREE.Mesh(
+            dtg(new THREE.CylinderGeometry(0.92, 0.92, 0.46, 12)),
+            candyWhiteMat
+          );
+          inner.rotation.x = Math.PI / 2;
+          inner.position.y = 5.1;
+          const center = new THREE.Mesh(
+            dtg(new THREE.CylinderGeometry(0.4, 0.4, 0.5, 10)),
+            candyRedMat
+          );
+          center.rotation.x = Math.PI / 2;
+          center.position.y = 5.1;
+          g.add(stick, disc, inner, center);
         }
         themeGroup.add(g);
       });

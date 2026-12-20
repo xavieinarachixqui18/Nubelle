@@ -51,6 +51,7 @@ import {
   PetRig,
 } from '../three/buildPetsAndBackpack';
 import {
+  buildBasicTomatoSplatMesh,
   buildMouthKartRig,
   buildRottenTomatoHazardMesh,
   generateRandomTrackSequence,
@@ -1170,13 +1171,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   }, [resolution]);
 
   const [selectedRaceTheme, setSelectedRaceTheme] = useState<KartTrackChoice>(
-    sessionConfig.kartTrackTheme || 'crimson'
+    sessionConfig.kartTrackTheme || 'random'
   );
   const selectedRaceThemeRef = useRef<KartTrackChoice>(
-    sessionConfig.kartTrackTheme || 'crimson'
+    sessionConfig.kartTrackTheme || 'random'
   );
   useEffect(() => {
-    const nextTheme = sessionConfig.kartTrackTheme || 'crimson';
+    const nextTheme = sessionConfig.kartTrackTheme || 'random';
     setSelectedRaceTheme(nextTheme);
     selectedRaceThemeRef.current = nextTheme;
   }, [sessionConfig.kartTrackTheme]);
@@ -2666,6 +2667,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const raceRocksSkyColor = new THREE.Color(0xffcfa1);
     const raceUnderSkyColor = new THREE.Color(0x0c4f63);
     const raceSkateSkyColor = new THREE.Color(0xcce6ff);
+    const raceCandySkyColor = new THREE.Color(0xffe6f2);
     const dayHemiSkyColor = new THREE.Color(0xeef8ff);
     const dayHemiGroundColor = new THREE.Color(0xffdced);
     const afternoonHemiSkyColor = new THREE.Color(0xffcfa8);
@@ -2870,6 +2872,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const rottenHazards: Array<{
       id: string;
       ownerId: string;
+      kind: 'stink' | 'splat';
       x: number;
       z: number;
       age: number;
@@ -2889,20 +2892,23 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       ownerId: string,
       x: number,
       z: number,
-      ownerGrace: number
+      ownerGrace: number,
+      kind: 'stink' | 'splat' = 'stink'
     ) => {
       if (rottenHazards.some((h) => h.id === id)) return;
-      if (rottenHazards.length >= 10) {
+      if (rottenHazards.length >= 12) {
         const oldest = rottenHazards.shift()!;
         scene.remove(oldest.group);
         oldest.dispose();
       }
-      const built = buildRottenTomatoHazardMesh();
+      const built =
+        kind === 'splat' ? buildBasicTomatoSplatMesh() : buildRottenTomatoHazardMesh();
       built.group.position.set(x, 0.04, z);
       scene.add(built.group);
       rottenHazards.push({
         id,
         ownerId,
+        kind,
         x,
         z,
         age: 0,
@@ -2920,6 +2926,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }
     };
     let kartBumpCd = 0;
+    let stinkToastCd = 0;
 
     // Pre-allocated Scream Giant Rig & Tomato Juice Puddle Pool for Míniminijuego
     const screamGiant: ScreamGiantRig = createScreamGiantRig(maxAniso);
@@ -3264,6 +3271,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       vx: number;
       vy: number;
       vz: number;
+      launchFwdX: number;
+      launchFwdZ: number;
       life: number;
       age: number;
       ownerIsP1: boolean;
@@ -3292,6 +3301,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         vx: 0,
         vy: 0,
         vz: 0,
+        launchFwdX: 0,
+        launchFwdZ: 1,
         life: 0,
         age: 0,
         ownerIsP1: true,
@@ -3307,9 +3318,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       vz: number,
       ownerIsP1: boolean,
       isRemote: boolean,
-      isGiantPurple = false
+      isGiantPurple = false,
+      launchFwdX?: number,
+      launchFwdZ?: number
     ) => {
       const slot = tomatoProjPool.find((p) => !p.active) ?? tomatoProjPool[0];
+      const hLen = Math.max(0.001, Math.hypot(vx, vz));
       slot.active = true;
       slot.isGiantPurple = isGiantPurple;
       slot.scale = isGiantPurple ? 1.4 : 1.0;
@@ -3320,7 +3334,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       slot.vx = vx;
       slot.vy = vy;
       slot.vz = vz;
-      slot.life = isGiantPurple ? 7.5 : 2.6;
+      slot.launchFwdX = launchFwdX !== undefined ? launchFwdX : vx / hLen;
+      slot.launchFwdZ = launchFwdZ !== undefined ? launchFwdZ : vz / hLen;
+      slot.life = isGiantPurple ? 7.5 : 4.0;
       slot.age = 0;
       slot.ownerIsP1 = ownerIsP1;
       slot.isRemote = isRemote;
@@ -7983,8 +7999,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         jumpRopeRef.current.active = false;
         findRabbitRef.current.active = false;
         const chosenChoice: KartTrackChoice =
-          info.trackTheme || selectedRaceThemeRef.current || 'crimson';
-        const allShuffled = generateRandomTrackSequence(6);
+          info.trackTheme || selectedRaceThemeRef.current || 'random';
+        const allShuffled = generateRandomTrackSequence(KART_TRACK_THEMES.length);
         const trackSequence: KartTrackTheme[] =
           info.trackSequence && info.trackSequence.length >= 3
             ? info.trackSequence.slice(0, 3)
@@ -10003,7 +10019,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   ? raceUnderSkyColor
                   : raceTheme === 'skate'
                     ? raceSkateSkyColor
-                    : _workSkyColor
+                    : raceTheme === 'candy_xmas'
+                      ? raceCandySkyColor
+                      : _workSkyColor
           : inSunsetSoccer
             ? sunsetSkyColor
             : _workSkyColor;
@@ -11011,13 +11029,27 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             const fwdZ = Math.cos(kState.yaw);
             const spawnDist = throwingGiant ? 3.8 : 1.9;
             const sx = kState.x + fwdX * spawnDist;
-            const sy = throwingGiant ? 1.65 : 1.25;
+            const sy = throwingGiant ? 1.65 : 1.15;
             const sz = kState.z + fwdZ * spawnDist;
-            const launchSpeed = throwingGiant ? 58.0 : Math.max(26, kState.speed + 20);
+            const launchSpeed = throwingGiant
+              ? 58.0
+              : Math.max(43.7, Math.abs(kState.speed) * 1.7);
             const vx = fwdX * launchSpeed;
-            const vy = throwingGiant ? 0 : 2.6;
+            const vy = 0;
             const vz = fwdZ * launchSpeed;
-            spawnTomatoProjectile(sx, sy, sz, vx, vy, vz, req.isP1, false, throwingGiant);
+            spawnTomatoProjectile(
+              sx,
+              sy,
+              sz,
+              vx,
+              vy,
+              vz,
+              req.isP1,
+              false,
+              throwingGiant,
+              fwdX,
+              fwdZ
+            );
             if (throwingGiant) {
               retroAudio.playGiantTomatoLaunch(
                 settingsRef.current.sfxEnabled,
@@ -11174,17 +11206,30 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             kState.speed *= Math.exp(-2.4 * delta);
           } else {
             kState.spinAccum = 0;
+            // Check if kart is passing through a big green stink cloud (halves speed unless shielded/missile)
+            const inStinkCloud =
+              kState.shieldTimer <= 0 &&
+              kState.missileTimer <= 0 &&
+              rottenHazards.some(
+                (h) => h.kind === 'stink' && Math.hypot(kState.x - h.x, kState.z - h.z) < 4.8
+              );
+            const stinkMult = inStinkCloud ? 0.5 : 1.0;
             // +7% base speed & accel boost across all karts
-            const maxSpd = kState.turboTimer > 0 ? 39.6 : 25.7;
-            const accel = kState.turboTimer > 0 ? 47.1 : 26.8;
+            const maxSpd = (kState.turboTimer > 0 ? 39.6 : 25.7) * stinkMult;
+            const accel = (kState.turboTimer > 0 ? 47.1 : 26.8) * stinkMult;
             if (throttle > 0.1) {
               kState.speed += accel * throttle * delta;
             } else if (throttle < -0.1) {
-              kState.speed += 19.3 * throttle * delta;
+              kState.speed += 19.3 * stinkMult * throttle * delta;
             } else {
               kState.speed *= Math.exp(-2.6 * delta);
             }
-            kState.speed = THREE.MathUtils.clamp(kState.speed, -9.6, maxSpd);
+            if (inStinkCloud && Math.abs(kState.speed) > maxSpd) {
+              const targetSpd = Math.sign(kState.speed) * maxSpd;
+              kState.speed += (targetSpd - kState.speed) * Math.min(1, delta * 7.5);
+            } else {
+              kState.speed = THREE.MathUtils.clamp(kState.speed, -9.6 * stinkMult, maxSpd);
+            }
             const turnSign = kState.speed >= -0.4 ? 1 : -1;
             const turnRate =
               (2.55 * (0.4 + 0.6 * Math.min(1, Math.abs(kState.speed) / 14))) *
@@ -11220,19 +11265,6 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             }
           }
 
-          // 1x Giant Purple Homing Tomato Pickup
-          if (!kState.hasGiantPurple && world.kartTrack.tryCollectGiantPurple(kState.x, kState.z)) {
-            kState.hasGiantPurple = true;
-            retroAudio.playPowerup(
-              settingsRef.current.sfxEnabled,
-              settingsRef.current.volume
-            );
-            if (isP1) {
-              triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
-              showToast('🟣 ¡Tomate Morado Gigante recogido! Lánzalo para seguir al 1°');
-            }
-          }
-
           // Trackside Immunity Shield Pickups (2s immune when activated)
           if (kState.shieldsLeft < 2 && world.kartTrack.tryCollectShield(kState.x, kState.z)) {
             kState.shieldsLeft += 1;
@@ -11263,6 +11295,31 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
           // Rotten Tomato Pickup (EXCLUSIVE to 1st place)
           const isFirstPlace = (isP1 ? p1CurrentRank : p2CurrentRank) === 1;
+          // 1x Giant Purple Homing Tomato Pickup (BLOCKED for 1st place)
+          if (!isFirstPlace) {
+            if (!kState.hasGiantPurple && world.kartTrack.tryCollectGiantPurple(kState.x, kState.z)) {
+              kState.hasGiantPurple = true;
+              retroAudio.playPowerup(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              if (isP1) {
+                triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
+                showToast('🟣 ¡Tomate Morado Gigante recogido! Lánzalo hacia adelante');
+              }
+            }
+          } else if (
+            isP1 &&
+            kState.rottenHintCd <= 0 &&
+            !world.kartTrack.giantPurplePickup.collected &&
+            Math.hypot(
+              kState.x - world.kartTrack.giantPurplePickup.x,
+              kState.z - world.kartTrack.giantPurplePickup.z
+            ) < 2.85
+          ) {
+            kState.rottenHintCd = 3.0;
+            showToast('🟣 El Tomate Morado Gigante no puede recogerlo el 1° lugar');
+          }
           if (isFirstPlace) {
             if (
               !kState.hasRottenTomato &&
@@ -11275,7 +11332,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               );
               if (isP1) {
                 triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 22);
-                showToast('🤢 ¡Tomate Podrido recogido! Tíralo atrás para derrapar (2s)');
+                showToast('🤢 ¡Tomate Podrido recogido! Tíralo para nube de peste');
               }
             }
           } else if (isP1 && kState.rottenHintCd <= 0) {
@@ -11579,20 +11636,48 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           removeRottenHazardById(rc.hazardId);
         }
         const selfOwnerId = kr.isLocal ? 'local-p1' : onlineClient?.selfId || 'self';
+        stinkToastCd = Math.max(0, stinkToastCd - delta);
         for (let hi = rottenHazards.length - 1; hi >= 0; hi--) {
           const h = rottenHazards[hi];
           h.age += delta;
           h.ownerGrace = Math.max(0, h.ownerGrace - delta);
-          h.group.rotation.y += delta * 1.4;
-          if (h.age > 25) {
+          if (h.kind === 'stink') {
+            h.group.rotation.y += delta * 0.45;
+            const pulseX = 1 + Math.sin(h.age * 2.4 + hi) * 0.04;
+            const pulseY = 1 + Math.cos(h.age * 2.0 + hi) * 0.06;
+            h.group.scale.set(pulseX, pulseY, pulseX);
+          }
+          const maxLife = h.kind === 'stink' ? 14 : 25;
+          if (h.age > maxLife) {
             scene.remove(h.group);
             h.dispose();
             rottenHazards.splice(hi, 1);
             continue;
           }
           if (kr.phase !== 'racing') continue;
-          const checkHazardHit = (kState: typeof kr.p1, kOwnerId: string, label: string) => {
-            if (h.ownerId === kOwnerId && h.ownerGrace > 0) return false;
+          if (h.kind === 'stink') {
+            // Giant stink cloud slows anyone traversing it by half (does NOT vanish on touch)
+            const warnStink = (kState: typeof kr.p1, kOwnerId: string, label: string) => {
+              if (h.ownerId === kOwnerId && h.ownerGrace > 0) return;
+              if (Math.hypot(kState.x - h.x, kState.z - h.z) < 4.8) {
+                if (kState.shieldTimer <= 0 && kState.missileTimer <= 0 && stinkToastCd <= 0) {
+                  stinkToastCd = 2.4;
+                  retroAudio.playSillySlip(
+                    settingsRef.current.sfxEnabled,
+                    settingsRef.current.volume
+                  );
+                  showToast(`🤢 ¡${label} entró en la nube de peste! Velocidad a la mitad`);
+                }
+              }
+            };
+            warnStink(kr.p1, selfOwnerId, sessionConfig.p1Name);
+            if (kr.isLocal && (isLocalSplit || soloAiActiveRef.current)) {
+              warnStink(kr.p2, 'local-p2', sessionConfig.p2Name);
+            }
+            continue;
+          }
+          // Basic tomato red splat puddle: affects ANY player (no owner grace!) -> 1s spin
+          const checkSplatHit = (kState: typeof kr.p1, label: string) => {
             if (Math.hypot(kState.x - h.x, kState.z - h.z) < 2.45) {
               if (kState.shieldTimer > 0 || kState.missileTimer > 0) {
                 retroAudio.playCoin(
@@ -11601,29 +11686,29 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 );
                 showToast(
                   kState.missileTimer > 0
-                    ? `🚀 ¡${label} atravesó el tomate podrido con el misil!`
-                    : `🛡️ ¡El escudo de ${label} bloqueó el tomate podrido!`
+                    ? `🚀 ¡${label} ignoró la mancha de tomate con el misil!`
+                    : `🛡️ ¡El escudo de ${label} bloqueó la mancha de tomate!`
                 );
               } else {
                 kState.turboTimer = 0;
-                kState.spinTimer = 2.0;
+                kState.spinTimer = 1.0;
                 kState.spinAccum = 0;
-                kState.speed = Math.min(kState.speed, 6.0);
+                kState.speed = Math.min(kState.speed, 6.5);
                 retroAudio.playSillySlip(
                   settingsRef.current.sfxEnabled,
                   settingsRef.current.volume
                 );
-                triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 34);
-                showToast(`🤢 ¡${label} pisó un tomate podrido y derrapa por 2s!`);
+                triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 28);
+                showToast(`🍅 ¡${label} resbaló en la mancha de tomate y gira 1s!`);
               }
               return true;
             }
             return false;
           };
-          const hitP1 = checkHazardHit(kr.p1, selfOwnerId, sessionConfig.p1Name);
+          const hitP1 = checkSplatHit(kr.p1, sessionConfig.p1Name);
           const hitP2 =
             !hitP1 && kr.isLocal && (isLocalSplit || soloAiActiveRef.current)
-              ? checkHazardHit(kr.p2, 'local-p2', sessionConfig.p2Name)
+              ? checkSplatHit(kr.p2, sessionConfig.p2Name)
               : false;
           if (hitP1 || hitP2) {
             const clearedId = h.id;
@@ -12512,6 +12597,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         tp.life -= delta;
         tp.age += delta;
         if (tp.life <= 0) {
+          if (!tp.isGiantPurple && kartRaceRef.current.active) {
+            // Basic tomato bursts after 4s and leaves a slippery red splat puddle
+            spawnShards(tp.x, 0.5, tp.z, 'appleRed', 10);
+            retroAudio.playTomatoSplat(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            spawnRottenHazard(
+              `splat-${Date.now()}-${i}-${Math.floor(Math.random() * 999)}`,
+              '',
+              tp.x,
+              tp.z,
+              0,
+              'splat'
+            );
+          }
           tp.active = false;
           tp.group.visible = false;
           continue;
@@ -12541,18 +12642,30 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               }
             }
           }
+          const chaseSpd = 52.0;
           if (targetRival) {
             const dx = targetRival.x - tp.x;
             const dz = targetRival.z - tp.z;
             const dist = Math.max(0.05, Math.hypot(dx, dz));
-            const chaseSpd = 52.0;
-            tp.vx = (dx / dist) * chaseSpd;
-            tp.vz = (dz / dist) * chaseSpd;
+            const forwardDot = dx * tp.launchFwdX + dz * tp.launchFwdZ;
+            // Never whip or launch backward behind the thrower on initial surge
+            if (tp.age < 1.1 && forwardDot < 0) {
+              tp.vx = tp.launchFwdX * chaseSpd;
+              tp.vz = tp.launchFwdZ * chaseSpd;
+            } else {
+              tp.vx = (dx / dist) * chaseSpd;
+              tp.vz = (dz / dist) * chaseSpd;
+            }
+          } else {
+            tp.vx = tp.launchFwdX * chaseSpd;
+            tp.vz = tp.launchFwdZ * chaseSpd;
           }
           tp.vy = 0;
           tp.y = 1.65;
         } else {
-          tp.vy -= 14.5 * delta;
+          // Basic tomatoes fly in a flat straight line (no gravity drop)
+          tp.vy = 0;
+          tp.y = 1.15;
         }
         tp.x += tp.vx * delta;
         tp.y += tp.vy * delta;
@@ -12639,13 +12752,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           continue;
         }
         if (!tp.isGiantPurple) {
-          const floorH = groundHeightAt(tp.x, tp.z);
-          if (collidesAt(tp.x, tp.z, 0.25) || tp.y <= floorH + 0.24) {
-            spawnShards(tp.x, Math.max(0.32, tp.y), tp.z, 'appleRed', 5);
+          if (collidesAt(tp.x, tp.z, 0.25)) {
+            spawnShards(tp.x, Math.max(0.32, tp.y), tp.z, 'appleRed', 8);
             retroAudio.playTomatoSplat(
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
+            if (kartRaceRef.current.active) {
+              spawnRottenHazard(
+                `splat-${Date.now()}-${i}-${Math.floor(Math.random() * 999)}`,
+                '',
+                tp.x,
+                tp.z,
+                0,
+                'splat'
+              );
+            }
             tp.active = false;
             tp.group.visible = false;
           }

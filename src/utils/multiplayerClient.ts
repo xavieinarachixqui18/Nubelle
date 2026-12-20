@@ -2298,13 +2298,13 @@ export class OnlineRoomClient {
         const accepted = Boolean(msg.accepted);
         const rawChoice = String(msg.trackTheme || '');
         const trackChoice = (
-          ['random', 'crimson', 'snow', 'dark_forest', 'rocks', 'underwater', 'skate'].includes(
+          ['random', 'crimson', 'snow', 'dark_forest', 'rocks', 'underwater', 'skate', 'candy_xmas'].includes(
             rawChoice
           )
             ? rawChoice
-            : 'crimson'
+            : 'random'
         ) as KartTrackChoice;
-        const allShuffled = generateRandomTrackSequence(6);
+        const allShuffled = generateRandomTrackSequence(7);
         const trackSequence: KartTrackTheme[] =
           trackChoice === 'random'
             ? allShuffled.slice(0, 3)
@@ -3005,6 +3005,7 @@ export class OnlineRoomClient {
         'rocks',
         'underwater',
         'skate',
+        'candy_xmas',
       ].includes(String(msg.trackTheme || ''))
         ? (String(msg.trackTheme) as KartTrackChoice)
         : undefined;
@@ -3014,7 +3015,7 @@ export class OnlineRoomClient {
         trackTheme,
       });
     } else if (kind === 'race:start') {
-      const validThemes = ['crimson', 'snow', 'dark_forest', 'rocks', 'underwater', 'skate'];
+      const validThemes = ['crimson', 'snow', 'dark_forest', 'rocks', 'underwater', 'skate', 'candy_xmas'];
       const trackTheme = validThemes.includes(String(msg.trackTheme || ''))
         ? (String(msg.trackTheme) as KartTrackTheme)
         : undefined;
@@ -3120,7 +3121,7 @@ export class OnlineRoomClient {
         laps: (msg.laps as Record<string, number>) || {},
       });
     } else if (kind === 'race:next_track') {
-      const validThemes = ['crimson', 'snow', 'dark_forest', 'rocks', 'underwater', 'skate'];
+      const validThemes = ['crimson', 'snow', 'dark_forest', 'rocks', 'underwater', 'skate', 'candy_xmas'];
       const finishedTrack = validThemes.includes(String(msg.finishedTrack || ''))
         ? (String(msg.finishedTrack) as KartTrackTheme)
         : 'crimson';
