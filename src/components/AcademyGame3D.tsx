@@ -11027,13 +11027,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             kState.appleCd = 0.45;
             const fwdX = Math.sin(kState.yaw);
             const fwdZ = Math.cos(kState.yaw);
-            const spawnDist = throwingGiant ? 3.8 : 1.9;
+            const spawnDist = throwingGiant ? 4.2 : 5.0;
             const sx = kState.x + fwdX * spawnDist;
             const sy = throwingGiant ? 1.65 : 1.15;
             const sz = kState.z + fwdZ * spawnDist;
             const launchSpeed = throwingGiant
               ? 58.0
-              : Math.max(43.7, Math.abs(kState.speed) * 1.7);
+              : Math.max(65.6, Math.abs(kState.speed) * 2.55);
             const vx = fwdX * launchSpeed;
             const vy = 0;
             const vz = fwdZ * launchSpeed;
@@ -12752,22 +12752,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           continue;
         }
         if (!tp.isGiantPurple) {
-          if (collidesAt(tp.x, tp.z, 0.25)) {
+          // Avoid hitting the old schoolyard z<-335 bound on the kart track (cz: -340)
+          const hitWorldWall = kartRaceRef.current.active
+            ? false
+            : collidesAt(tp.x, tp.z, 0.25);
+          if (hitWorldWall) {
             spawnShards(tp.x, Math.max(0.32, tp.y), tp.z, 'appleRed', 8);
             retroAudio.playTomatoSplat(
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
-            if (kartRaceRef.current.active) {
-              spawnRottenHazard(
-                `splat-${Date.now()}-${i}-${Math.floor(Math.random() * 999)}`,
-                '',
-                tp.x,
-                tp.z,
-                0,
-                'splat'
-              );
-            }
             tp.active = false;
             tp.group.visible = false;
           }
