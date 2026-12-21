@@ -50,7 +50,8 @@ export type InteractiveKind =
   | 'npc'
   | 'seesaw'
   | 'slide'
-  | 'shop';
+  | 'shop'
+  | 'park_seat';
 
 export type BreakableMaterialKind = 'door' | 'window' | 'wood' | 'plant';
 

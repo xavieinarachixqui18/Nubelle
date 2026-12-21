@@ -54,7 +54,7 @@ const CharacterSelector: React.FC<CharacterCardProps> = ({
 }) => (
   <div className="space-y-1.5">
     <span className="block font-pixel text-[11px] text-[#9b446e]">{label}</span>
-    <div className="grid grid-cols-3 gap-1.5">
+    <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
       {/* Option 1: Nubelle */}
       <button
         type="button"
@@ -76,7 +76,7 @@ const CharacterSelector: React.FC<CharacterCardProps> = ({
           <span className="text-[9px] leading-none mt-0.5">★</span>
         </div>
         <div className="min-w-0 w-full">
-          <p className="font-pixel text-[11px] text-[#9e3366] truncate">Nubelle</p>
+          <p className="font-pixel text-[10px] text-[#9e3366] truncate">Nubelle</p>
           <p className="font-body text-[9px] text-[#7c5875] leading-tight truncate">
             Arcoíris
           </p>
@@ -105,7 +105,7 @@ const CharacterSelector: React.FC<CharacterCardProps> = ({
           <div className="w-5 h-1.5 bg-[#0c0d12] border-t border-[#3a3e4d] mt-0.5" />
         </div>
         <div className="min-w-0 w-full">
-          <p className="font-pixel text-[11px] text-[#1f2029] truncate">Perrito</p>
+          <p className="font-pixel text-[10px] text-[#1f2029] truncate">Perrito</p>
           <p className="font-body text-[9px] text-[#55576b] leading-tight truncate">
             Roblox negro
           </p>
@@ -133,9 +133,64 @@ const CharacterSelector: React.FC<CharacterCardProps> = ({
           <span className="font-pixel text-[8px] leading-none mt-1 text-white">V</span>
         </div>
         <div className="min-w-0 w-full">
-          <p className="font-pixel text-[11px] text-[#8f0d1b] truncate">Turno Man</p>
+          <p className="font-pixel text-[10px] text-[#8f0d1b] truncate">Turno Man</p>
           <p className="font-body text-[9px] text-[#5e2329] leading-tight truncate">
             Negro/Rojo
+          </p>
+        </div>
+      </button>
+
+      {/* Option 4: Robotina (Gold when real player!) */}
+      <button
+        type="button"
+        onClick={() => {
+          onSound();
+          onSelect('robotina');
+        }}
+        className={`p-1.5 border-2 flex flex-col items-center gap-1 text-center transition-all active:scale-[0.98] ${
+          selected === 'robotina'
+            ? 'bg-[#fff3cc] border-[#c48b00] shadow-[2px_2px_0_#8a6000]'
+            : 'bg-white border-[#e6b3ca] hover:bg-[#fffaf0]'
+        }`}
+      >
+        <div className="w-9 h-9 shrink-0 rounded bg-gradient-to-b from-[#ffe47a] to-[#d49400] border-2 border-[#704900] flex flex-col items-center justify-center">
+          <div className="w-5 h-3 rounded-sm bg-[#232b36] border border-[#ffdf75] flex items-center justify-around px-0.5">
+            <span className="w-1 h-1 rounded-full bg-[#4bf0ff]" />
+            <span className="w-1 h-1 rounded-full bg-[#4bf0ff]" />
+          </div>
+          <div className="w-4 h-2 rounded-t-full bg-white border-t border-[#704900] mt-0.5" />
+        </div>
+        <div className="min-w-0 w-full">
+          <p className="font-pixel text-[10px] text-[#7a5400] truncate">Robotina</p>
+          <p className="font-body text-[9px] text-[#966a00] leading-tight truncate">
+            Dorada
+          </p>
+        </div>
+      </button>
+
+      {/* Option 5: Alfa-5 (Gold when real player!) */}
+      <button
+        type="button"
+        onClick={() => {
+          onSound();
+          onSelect('alfa5');
+        }}
+        className={`p-1.5 border-2 flex flex-col items-center gap-1 text-center transition-all active:scale-[0.98] ${
+          selected === 'alfa5'
+            ? 'bg-[#fff3cc] border-[#c48b00] shadow-[2px_2px_0_#8a6000]'
+            : 'bg-white border-[#e6b3ca] hover:bg-[#fffaf0]'
+        }`}
+      >
+        <div className="w-9 h-9 shrink-0 rounded bg-gradient-to-b from-[#ffd95a] to-[#b87d00] border-2 border-[#6e4800] flex flex-col items-center justify-center">
+          <div className="w-7 h-2.5 rounded-full bg-[#ffe585] border border-[#6e4800] flex items-center justify-center">
+            <span className="w-4 h-1 rounded-full bg-[#38e8ff]" />
+          </div>
+          <span className="text-[8px] font-bold text-[#ff2b55] leading-none mt-0.5">◆</span>
+        </div>
+        <div className="min-w-0 w-full">
+          <p className="font-pixel text-[10px] text-[#7a5400] truncate">Alfa-5</p>
+          <p className="font-body text-[9px] text-[#966a00] leading-tight truncate">
+            Dorado
           </p>
         </div>
       </button>
@@ -180,7 +235,9 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   onConfirm,
   onClose,
 }) => {
-  const [mode, setMode] = useState<MultiplayerMode>(initialConfig.mode);
+  const [mode, setMode] = useState<MultiplayerMode>(
+    initialConfig.mode === 'online' ? 'online' : 'solo'
+  );
   const [gameMode, setGameMode] = useState<MultiplayerGameId>(
     initialConfig.gameMode || 'free'
   );
@@ -194,13 +251,6 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   const [p1TurnoColor, setP1TurnoColor] = useState<TurnoColorModeId>(
     normalizeTurnoColorMode(initialConfig.p1TurnoColor)
   );
-  const [p2Name, setP2Name] = useState(initialConfig.p2Name || 'Perrito');
-  const [p2Character, setP2Character] = useState<CharacterId>(
-    initialConfig.p2Character || 'perrito'
-  );
-  const [p2TurnoColor, setP2TurnoColor] = useState<TurnoColorModeId>(
-    normalizeTurnoColorMode(initialConfig.p2TurnoColor)
-  );
   const [roomCode, setRoomCode] = useState(initialConfig.roomCode || '');
   const [lobbyConnected, setLobbyConnected] = useState(false);
   const [openRooms, setOpenRooms] = useState<OpenLobbyRoom[]>([]);
@@ -208,15 +258,12 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    setMode(initialConfig.mode);
+    setMode(initialConfig.mode === 'online' ? 'online' : 'solo');
     setGameMode(initialConfig.gameMode || 'free');
     setTrackTheme(initialConfig.kartTrackTheme || 'crimson');
     setP1Name(initialConfig.p1Name || 'Nubelle');
     setP1Character(initialConfig.p1Character || 'nubelle');
     setP1TurnoColor(normalizeTurnoColorMode(initialConfig.p1TurnoColor));
-    setP2Name(initialConfig.p2Name || 'Perrito');
-    setP2Character(initialConfig.p2Character || 'perrito');
-    setP2TurnoColor(normalizeTurnoColorMode(initialConfig.p2TurnoColor));
     setRoomCode(
       initialConfig.roomCode && initialConfig.roomCode !== 'SOL1'
         ? initialConfig.roomCode
@@ -256,9 +303,9 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
       p1Name: p1Name.trim() || getCharacterDefaultName(p1Character),
       p1Character,
       p1TurnoColor,
-      p2Name: p2Name.trim() || getCharacterDefaultName(p2Character),
-      p2Character,
-      p2TurnoColor,
+      p2Name: initialConfig.p2Name || 'Perrito',
+      p2Character: initialConfig.p2Character || 'perrito',
+      p2TurnoColor: initialConfig.p2TurnoColor || 'red_black',
       roomCode: createNewRoom ? chosenCode : chosenCode || 'SOL1',
       createNewRoom,
     });
@@ -304,38 +351,22 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
-          {/* Mode Tabs */}
-          <div className="grid grid-cols-3 gap-1.5">
+          {/* Mode Tabs (1 Jugador & Multijugador only) */}
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => {
                 tapFeedback();
                 setMode('solo');
               }}
-              className={`min-h-[42px] px-2 border-2 font-pixel text-[11px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
+              className={`min-h-[46px] px-3 border-2 font-pixel text-xs flex items-center justify-center gap-2 transition-colors ${
                 mode === 'solo'
-                  ? 'bg-[#ffe678] border-[#d49e1c] text-[#5e4104]'
+                  ? 'bg-[#ffe678] border-[#d49e1c] text-[#5e4104] shadow-[2px_2px_0_#d49e1c]'
                   : 'bg-white border-[#e6b3ca] text-[#9e4c73]'
               }`}
             >
-              <User className="w-3.5 h-3.5" />
-              <span>Solo 1J</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                tapFeedback();
-                setMode('local');
-              }}
-              className={`min-h-[42px] px-2 border-2 font-pixel text-[11px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                mode === 'local'
-                  ? 'bg-[#9bf0b8] border-[#2d9957] text-[#0e4724]'
-                  : 'bg-white border-[#e6b3ca] text-[#9e4c73]'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>Local 2J</span>
+              <User className="w-4 h-4" />
+              <span>1 Jugador</span>
             </button>
 
             <button
@@ -344,25 +375,25 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                 tapFeedback();
                 setMode('online');
               }}
-              className={`min-h-[42px] px-2 border-2 font-pixel text-[11px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
+              className={`min-h-[46px] px-3 border-2 font-pixel text-xs flex items-center justify-center gap-2 transition-colors ${
                 mode === 'online'
-                  ? 'bg-[#9cd8ff] border-[#2e7ec2] text-[#0f385e]'
+                  ? 'bg-[#9cd8ff] border-[#2e7ec2] text-[#0f385e] shadow-[2px_2px_0_#2e7ec2]'
                   : 'bg-white border-[#e6b3ca] text-[#9e4c73]'
               }`}
             >
-              <Globe className="w-3.5 h-3.5" />
-              <span>En Línea 4J</span>
+              <Globe className="w-4 h-4" />
+              <span>Multijugador</span>
             </button>
           </div>
 
-          {/* Player 1 Name & Character */}
+          {/* Player Name & Character */}
           <div className="p-2.5 bg-white border-2 border-[#f2c4da] space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="mp-p1-name"
                 className="font-pixel text-[11px] text-[#9b446e] shrink-0"
               >
-                {mode === 'local' ? 'Nombre J1:' : 'Tu Nombre:'}
+                Tu Nombre:
               </label>
               <input
                 id="mp-p1-name"
@@ -375,7 +406,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
             </div>
 
             <CharacterSelector
-              label={mode === 'local' ? 'Personaje Jugador 1:' : 'Elige tu Personaje:'}
+              label="Elige tu Personaje (Robots dorados = jugador real):"
               selected={p1Character}
               turnoColor={p1TurnoColor}
               onSelect={setP1Character}
@@ -383,41 +414,6 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
               onSound={tapFeedback}
             />
           </div>
-
-          {/* Player 2 Selector (only in Local Split-Screen mode) */}
-          {mode === 'local' && (
-            <div className="p-2.5 bg-[#f2fff7] border-2 border-[#7ad49b] space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="mp-p2-name"
-                  className="font-pixel text-[11px] text-[#175e34] shrink-0"
-                >
-                  Nombre J2:
-                </label>
-                <input
-                  id="mp-p2-name"
-                  type="text"
-                  maxLength={14}
-                  value={p2Name}
-                  onChange={(e) => setP2Name(e.target.value)}
-                  className="w-40 px-2 py-1 border-2 border-[#7ad49b] bg-white font-body text-xs text-[#194a2d] focus:outline-none focus:border-[#2d9957]"
-                />
-              </div>
-
-              <CharacterSelector
-                label="Personaje Jugador 2:"
-                selected={p2Character}
-                turnoColor={p2TurnoColor}
-                onSelect={setP2Character}
-                onSelectTurnoColor={setP2TurnoColor}
-                onSound={tapFeedback}
-              />
-
-              <p className="font-body text-[11px] text-[#1e6139] leading-snug">
-                Pantalla dividida: J1 usa WASD + Espacio + F/E · J2 usa Flechas + Enter + K/L (o controles táctiles a cada lado).
-              </p>
-            </div>
-          )}
 
           {/* Multiplayer Games List (Local 2J & Online) */}
           {mode !== 'solo' && (
@@ -669,11 +665,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
               className="w-full min-h-[44px] bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-[#d96c98] shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm text-white flex items-center justify-center gap-2 active:scale-95 transition-transform"
             >
               <Play className="w-4 h-4 fill-white" />
-              <span>
-                {mode === 'local'
-                  ? '¡Iniciar Pantalla Dividida!'
-                  : '¡Entrar a la Academia!'}
-              </span>
+              <span>¡Entrar a la Academia!</span>
             </button>
           </div>
         )}

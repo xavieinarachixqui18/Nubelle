@@ -45,6 +45,11 @@ import {
 } from '../three/buildTurnoManModel';
 import { PowerUpQuestKind, SHOP_POSITION } from '../three/buildCollectiblesAndShop';
 import {
+  OXXO_PARK_BOT_SPOTS,
+  OXXO_PARK_CENTER,
+  OXXO_PARK_SEATS,
+} from '../three/buildOxxoParkLobby';
+import {
   buildFluffyDogPet,
   buildSphynxCatPet,
   PetKind,
@@ -89,6 +94,7 @@ import {
   EmoteId,
   GameSessionConfig,
   getDefaultWsUrl,
+  MultiplayerGameId,
   OnlineClientCallbacks,
   OnlineRoomClient,
   OnlineStatus,
@@ -1255,6 +1261,54 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [minigamesOpen, setMinigamesOpen] = useState(false);
   const [mpModalOpen, setMpModalOpen] = useState(false);
+  const [newPlayerJoinBanner, setNewPlayerJoinBanner] = useState<{
+    name: string;
+    character: CharacterId;
+  } | null>(null);
+  const newPlayerBannerTimerRef = useRef<number | null>(null);
+  const [parkLobbyOpen, setParkLobbyOpen] = useState(false);
+  const [parkSeatIndex, setParkSeatIndex] = useState<number>(-1);
+  const [parkReady, setParkReady] = useState(false);
+  const [parkSelectedGame, setParkSelectedGame] =
+    useState<MultiplayerGameId>('jump_rope');
+  const [parkBotCount, setParkBotCount] = useState<number>(0);
+  const [parkStartPromptOpen, setParkStartPromptOpen] = useState(false);
+  const [parkRemoteSeats, setParkRemoteSeats] = useState<
+    Record<
+      string,
+      {
+        name: string;
+        character: CharacterId;
+        seatIndex: number;
+        ready: boolean;
+        selectedGame: MultiplayerGameId;
+        botCount: number;
+      }
+    >
+  >({});
+  const parkLobbyStateRef = useRef({
+    seatIndex: -1,
+    ready: false,
+    selectedGame: 'jump_rope' as MultiplayerGameId,
+    botCount: 0,
+  });
+  const parkBotCountRef = useRef(0);
+  const parkBeepTimerRef = useRef(2.8);
+  const triggerNewPlayerBanner = (name: string, character: CharacterId) => {
+    setNewPlayerJoinBanner({ name, character });
+    retroAudio.playNewPlayerJoinFanfare(
+      settingsRef.current.sfxEnabled,
+      settingsRef.current.volume
+    );
+    triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 32);
+    if (newPlayerBannerTimerRef.current !== null) {
+      window.clearTimeout(newPlayerBannerTimerRef.current);
+    }
+    newPlayerBannerTimerRef.current = window.setTimeout(() => {
+      setNewPlayerJoinBanner(null);
+      newPlayerBannerTimerRef.current = null;
+    }, 4200);
+  };
   const [healthHud, setHealthHud] = useState({
     player: 100,
     pet: 100,
@@ -4164,6 +4218,36 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       scene.add(p2Rig.root);
     }
 
+    // 2 Smart AI Park Robot Bots (always metallic GRAY with periodic robot beeps!)
+    const parkBots = [
+      {
+        id: 'bot-robotina',
+        name: 'Robotina',
+        character: 'robotina' as CharacterId,
+        rig: createCharacterRig('robotina', maxAniso, true),
+        tag: createNameTagSprite('🤖 Robotina (Bot)', '#2a303a', '#cbd5e1'),
+        spot: OXXO_PARK_BOT_SPOTS[0],
+        phase: 0,
+      },
+      {
+        id: 'bot-alfa5',
+        name: 'Alfa-5',
+        character: 'alfa5' as CharacterId,
+        rig: createCharacterRig('alfa5', maxAniso, true),
+        tag: createNameTagSprite('🤖 Alfa-5 (Bot)', '#2a303a', '#cbd5e1'),
+        spot: OXXO_PARK_BOT_SPOTS[1],
+        phase: Math.PI * 0.8,
+      },
+    ];
+    parkBots.forEach((b) => {
+      b.rig.setColorMode?.('gray');
+      b.rig.root.scale.setScalar(0.84);
+      b.rig.root.position.set(b.spot.x, 0.14, b.spot.z);
+      b.rig.root.rotation.y = b.spot.yaw;
+      b.rig.root.add(b.tag.sprite);
+      scene.add(b.rig.root);
+    });
+
     // Companion Pets (Fluffy Dog with fur physics & Glossy Hairless Sphynx Cat with giant detailed eyes)
     const petRigs: Record<PetKind, PetRig> = {
       fluffyDog: buildFluffyDogPet(),
@@ -4673,7 +4757,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           },
           onPlayerJoined: (rp) => {
             spawnOrUpdateRemotePlayer(rp);
-            showToast(`${rp.name} entró a la sala`);
+            triggerNewPlayerBanner(rp.name, rp.character);
+            showToast(`🎉 ¡${rp.name} se acaba de unir a la sala!`);
             if (
               sessionConfig.gameMode === 'manzanotas' &&
               !manzanotasRef.current.active &&
@@ -4747,6 +4832,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             const left = remotePlayers.get(id);
             if (left) showToast(`${left.state.name} salió de la sala`);
             removeRemotePlayer(id);
+            setParkRemoteSeats((prev) => {
+              if (!(id in prev)) return prev;
+              const next = { ...prev };
+              delete next[id];
+              return next;
+            });
           },
           onWorldDoor: (id, isOpen) => {
             const item = world.interactives.find((it) => it.id === id);
@@ -5269,6 +5360,100 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             );
             triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 34);
             showToast(`👋 ¡${payload.fromName} te dio una bofetada!`);
+          },
+          onParkLobbyUpdate: (payload) => {
+            setParkRemoteSeats((prev) => {
+              const next = { ...prev };
+              if (payload.seatIndex < 0) {
+                delete next[payload.fromId];
+              } else {
+                next[payload.fromId] = {
+                  name: payload.fromName,
+                  character: payload.character,
+                  seatIndex: payload.seatIndex,
+                  ready: payload.ready,
+                  selectedGame: payload.selectedGame,
+                  botCount: payload.botCount,
+                };
+              }
+              return next;
+            });
+          },
+          onParkLaunch: (payload) => {
+            setParkLobbyOpen(false);
+            setParkStartPromptOpen(false);
+            setParkBotCount(payload.botCount);
+            parkBotCountRef.current = payload.botCount;
+            showToast(
+              `🎮 ¡${payload.fromName} inició partida multijugador${payload.botCount > 0 ? ` con ${payload.botCount} bot(s)` : ''}!`
+            );
+            const g = payload.selectedGame;
+            if (
+              g === 'kart_race' ||
+              g === 'tomato_soccer' ||
+              g === 'manzanotas' ||
+              g === 'window_duel' ||
+              g === 'jump_rope' ||
+              g === 'find_rabbit' ||
+              g === 'floor_lava' ||
+              g === 'mini_scream' ||
+              g === 'tag' ||
+              g === 'parkour' ||
+              g === 'equilibrion'
+            ) {
+              if (g === 'parkour') {
+                teleportQueueRef.current = {
+                  x: RAINBOW_PARKOUR_ARENA.startX,
+                  z: RAINBOW_PARKOUR_ARENA.startZ,
+                };
+              } else if (g === 'equilibrion') {
+                equilibrionStartQueueRef.current = {
+                  opponentName: payload.fromName,
+                  isLocal: true,
+                };
+              } else if (g === 'jump_rope') {
+                ropeStartQueueRef.current = { opponentName: payload.fromName };
+              } else if (g === 'kart_race') {
+                raceStartQueueRef.current = {
+                  opponentName: payload.fromName,
+                  isLocal: true,
+                  challengerSlot: false,
+                  trackTheme: selectedRaceThemeRef.current,
+                };
+              } else if (g === 'manzanotas') {
+                manzanotasStartQueueRef.current = { opponentName: payload.fromName };
+              } else if (g === 'window_duel') {
+                localDuelStartQueueRef.current = { opponentName: payload.fromName };
+              } else if (g === 'find_rabbit') {
+                rabbitStartQueueRef.current = {
+                  opponentName: payload.fromName,
+                  isLocal: true,
+                };
+              } else if (g === 'floor_lava') {
+                lavaStartQueueRef.current = {
+                  opponentName: payload.fromName,
+                  isLocal: true,
+                };
+              } else if (g === 'mini_scream') {
+                miniStartQueueRef.current = {
+                  opponentName: payload.fromName,
+                  isLocal: true,
+                  playerIsScream: false,
+                };
+              } else if (g === 'tag') {
+                tagStartQueueRef.current = {
+                  opponentName: payload.fromName,
+                  isLocal: true,
+                  challengerIsIt: false,
+                };
+              } else if (g === 'tomato_soccer') {
+                soccerStartQueueRef.current = {
+                  isLocal: false,
+                  isSolo: false,
+                  opponentName: payload.fromName,
+                };
+              }
+            }
           },
           onRaceInvite: (payload) => {
             setIncomingRaceInvite({
@@ -6404,6 +6589,24 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       setSleepingFlag(false);
       setMirrorFlag(false);
       setSeesawFlag(false);
+      if (isP1 && parkLobbyStateRef.current.seatIndex >= 0) {
+        parkLobbyStateRef.current = {
+          ...parkLobbyStateRef.current,
+          seatIndex: -1,
+          ready: false,
+        };
+        setParkSeatIndex(-1);
+        setParkReady(false);
+        setParkLobbyOpen(false);
+        setParkStartPromptOpen(false);
+        onlineClientRef.current?.sendParkLobbyState({
+          seatIndex: -1,
+          ready: false,
+          selectedGame: parkLobbyStateRef.current.selectedGame,
+          botCount: parkLobbyStateRef.current.botCount,
+          character: sessionConfig.p1Character,
+        });
+      }
 
       if (actor.preSitPos && !collidesAt(actor.preSitPos.x, actor.preSitPos.z, r)) {
         actor.x = actor.preSitPos.x;
@@ -6685,6 +6888,45 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         retroAudio.playClick(sfx, vol);
         triggerAndroidHaptic(hap, 12);
         setShopOpen(true);
+      } else if (item.kind === 'park_seat' && item.seatPos) {
+        if (actor.sittingOn?.id === item.id) {
+          exitSeatCleanly(actor, actorRig, isP1);
+          retroAudio.playBack(sfx, vol);
+          showToast('Saliste del lobby del parque');
+        } else {
+          if (actor.lyingOn || actor.mirrorTarget) {
+            exitSeatCleanly(actor, actorRig, isP1);
+          } else if (!actor.sittingOn) {
+            actor.preSitPos = { x: actor.x, z: actor.z };
+          }
+          actor.sittingOn = item;
+          actor.x = item.seatPos.x;
+          actor.y = item.seatPos.y;
+          actor.z = item.seatPos.z;
+          actor.yaw = item.seatYaw ?? 0;
+          setSittingFlag(true);
+          retroAudio.playSit(sfx, vol);
+          triggerAndroidHaptic(hap, 16);
+          if (isP1) {
+            const seatIdx = Number(item.id.split('-').pop() || '0');
+            parkLobbyStateRef.current = {
+              ...parkLobbyStateRef.current,
+              seatIndex: seatIdx,
+              ready: false,
+            };
+            setParkSeatIndex(seatIdx);
+            setParkReady(false);
+            setParkLobbyOpen(true);
+            setParkStartPromptOpen(false);
+            onlineClientRef.current?.sendParkLobbyState({
+              seatIndex: seatIdx,
+              ready: false,
+              selectedGame: parkLobbyStateRef.current.selectedGame,
+              botCount: parkLobbyStateRef.current.botCount,
+              character: sessionConfig.p1Character,
+            });
+          }
+        }
       }
     };
 
@@ -14559,6 +14801,32 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
       if (!inKartRace && !inParkourOnly && !inEquilibrionOnly && !inScreamOnly) {
         world.updateNPCs(delta, t);
+        // Animate the 2 metallic gray park bots (Robotina & Alfa-5) & play robot beeps ONLY for bots!
+        const distToPark = Math.hypot(
+          player.x - OXXO_PARK_CENTER.x,
+          player.z - OXXO_PARK_CENTER.z
+        );
+        parkBots.forEach((b, idx) => {
+          const botActive =
+            parkBotCountRef.current > idx || parkLobbyStateRef.current.seatIndex >= 0 || distToPark < 28;
+          b.rig.root.visible = botActive;
+          if (!botActive) return;
+          const sway = Math.sin(t * 2.2 + b.phase);
+          b.rig.root.position.y = 0.14 + Math.max(0, sway) * 0.05;
+          b.rig.headGroup.rotation.y = Math.sin(t * 1.4 + b.phase) * 0.35;
+          b.rig.leftArmGroup.rotation.x = -0.25 + sway * 0.25;
+          b.rig.rightArmGroup.rotation.x = -0.25 - sway * 0.25;
+        });
+        if (distToPark < 16) {
+          parkBeepTimerRef.current -= delta;
+          if (parkBeepTimerRef.current <= 0) {
+            parkBeepTimerRef.current = 3.4 + Math.random() * 2.8;
+            retroAudio.playRobotBeep(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume * 0.75
+            );
+          }
+        }
       }
       const activeSeesawId =
         player.sittingOn?.kind === 'seesaw'
@@ -15947,6 +16215,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }
       mirrorReflectorGeo.dispose();
       p2Rig?.dispose();
+      parkBots.forEach((b) => {
+        b.tag.dispose();
+        b.rig.dispose();
+      });
       remotePlayers.forEach((rp) => {
         rp.tag.dispose();
         rp.sleepZzz.dispose();
@@ -21430,6 +21702,313 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 className="w-full min-h-[42px] px-3 bg-[#ffeaf4] hover:bg-[#ffd6ea] border-2 border-[#d94884] font-pixel text-xs text-[#9c2a5d]"
               >
                 🌈 Las Traes (60s vs IA)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* BIG Announcement Banner when a new real player joins the room */}
+      {newPlayerJoinBanner && (
+        <div
+          className="pointer-events-none fixed inset-x-0 top-16 z-50 flex justify-center px-3"
+          role="status"
+          aria-live="assertive"
+        >
+          <div className="w-full max-w-[680px] px-5 py-4 bg-[#fff4b8] border-[4px] border-[#d94884] shadow-[0_8px_0_rgba(140,25,75,0.55)] text-center">
+            <p className="font-pixel text-[11px] sm:text-xs text-[#9c2a5d] uppercase tracking-wider">
+              🎉 ¡AVISO DE SALA!
+            </p>
+            <p className="font-pixel text-base sm:text-2xl text-[#5e1033] leading-tight mt-1">
+              ¡SE ACABA DE UNIR UN JUGADOR NUEVO: {newPlayerJoinBanner.name}!
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* OXXO Park In-Game Multiplayer Lobby Panel (4 Seats + up to 2 Robot Bots) */}
+      {parkLobbyOpen && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#1e1229]/65 p-3"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Lobby del Parque frente al OXXO"
+        >
+          <div className="w-full max-w-[440px] max-h-[90dvh] flex flex-col bg-[#fff7fb] border-[3px] border-[#e68cb0] shadow-[6px_6px_0_rgba(217,108,152,0.45)] overflow-hidden">
+            <div className="flex items-center justify-between px-3.5 py-2.5 bg-white border-b-2 border-[#f4cde0] shrink-0">
+              <div>
+                <h2 className="font-pixel text-sm text-[#c84d82]">
+                  ⛱️ Lobby del Parque OXXO
+                </h2>
+                <p className="font-body text-[10px] text-[#7c5875]">
+                  4 sillas reales + hasta 2 Bots Robot grises
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setParkLobbyOpen(false);
+                  setParkStartPromptOpen(false);
+                }}
+                className="min-h-[34px] min-w-[34px] bg-[#ffe8f2] text-[#c84d82] border border-[#e68cb0] flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+              {/* 4 Chair Seats */}
+              <div className="grid grid-cols-2 gap-2">
+                {OXXO_PARK_SEATS.map((s) => {
+                  const isSelf = parkSeatIndex === s.index;
+                  const remote = Object.values(parkRemoteSeats).find(
+                    (r) => r.seatIndex === s.index
+                  );
+                  const occupied = isSelf || Boolean(remote);
+                  const seatName = isSelf
+                    ? `${sessionConfig.p1Name} (Tú)`
+                    : remote
+                      ? remote.name
+                      : 'Silla libre';
+                  const seatReady = isSelf ? parkReady : Boolean(remote?.ready);
+                  return (
+                    <div
+                      key={s.index}
+                      className={`p-2 border-2 text-left ${
+                        occupied
+                          ? seatReady
+                            ? 'bg-[#e6ffef] border-[#2d9957]'
+                            : 'bg-[#fff2f8] border-[#d94884]'
+                          : 'bg-white border-dashed border-[#d8b4c8]'
+                      }`}
+                    >
+                      <p className="font-pixel text-[10px] text-[#5e2a45]">
+                        🪑 Silla {s.index + 1}
+                      </p>
+                      <p className="font-body text-xs font-bold text-[#2f1d2e] truncate">
+                        {seatName}
+                      </p>
+                      <p className="font-pixel text-[9px] mt-0.5 text-[#1f7a44]">
+                        {occupied ? (seatReady ? '✓ ¡Listo!' : '⏳ Esperando...') : 'Vacía'}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Optional 0 / 1 / 2 Smart Robot Bots */}
+              <div className="p-2.5 bg-[#f2f4f8] border-2 border-[#7c8798] space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-pixel text-[10px] text-[#2f3642]">
+                    🤖 Bots Inteligentes (grises):
+                  </span>
+                  <div className="flex gap-1">
+                    {[0, 1, 2].map((count) => (
+                      <button
+                        key={count}
+                        type="button"
+                        onClick={() => {
+                          retroAudio.playClick(sfxEnabled, volume);
+                          if (count > 0) retroAudio.playRobotBeep(sfxEnabled, volume);
+                          setParkBotCount(count);
+                          parkBotCountRef.current = count;
+                          parkLobbyStateRef.current.botCount = count;
+                          onlineClientRef.current?.sendParkLobbyState({
+                            seatIndex: parkSeatIndex,
+                            ready: parkReady,
+                            selectedGame: parkSelectedGame,
+                            botCount: count,
+                            character: sessionConfig.p1Character,
+                          });
+                        }}
+                        className={`px-2 py-1 border font-pixel text-[10px] ${
+                          parkBotCount === count
+                            ? 'bg-[#5c6470] text-white border-[#2a303a]'
+                            : 'bg-white text-[#4b5360] border-[#a8b0bd]'
+                        }`}
+                      >
+                        {count}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="font-body text-[10px] text-[#4e5663]">
+                  {parkBotCount === 0
+                    ? 'Sin bots (solo jugadores reales).'
+                    : parkBotCount === 1
+                      ? 'Se une Robotina (gris, hace ruiditos de robot).'
+                      : 'Se unen Robotina y Alfa-5 (grises, hacen ruiditos de robot).'}
+                </p>
+              </div>
+
+              {/* Game Picker */}
+              <div className="space-y-1.5">
+                <span className="block font-pixel text-[10px] text-[#7a5408]">
+                  🎮 Elige el minijuego multijugador:
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      ['jump_rope', '🌲 Salta la Cuerda'],
+                      ['kart_race', '🏎️ Carreras Bocas'],
+                      ['parkour', '☁️ Parkour 50'],
+                      ['equilibrion', '🌋 Equilibrion'],
+                      ['mini_scream', '👻 El Scream'],
+                      ['manzanotas', '🍎 Manzanotas'],
+                      ['find_rabbit', '🐰 Conejo'],
+                      ['tag', '🌈 Las Traes'],
+                      ['floor_lava', '🔥 Piso es Lava'],
+                      ['tomato_soccer', '🍅 Fútbol Tomate'],
+                    ] as Array<[MultiplayerGameId, string]>
+                  ).map(([gid, label]) => (
+                    <button
+                      key={gid}
+                      type="button"
+                      onClick={() => {
+                        retroAudio.playClick(sfxEnabled, volume);
+                        setParkSelectedGame(gid);
+                        parkLobbyStateRef.current.selectedGame = gid;
+                        onlineClientRef.current?.sendParkLobbyState({
+                          seatIndex: parkSeatIndex,
+                          ready: parkReady,
+                          selectedGame: gid,
+                          botCount: parkBotCount,
+                          character: sessionConfig.p1Character,
+                        });
+                      }}
+                      className={`px-2 py-1.5 border-2 font-pixel text-[10px] text-left truncate ${
+                        parkSelectedGame === gid
+                          ? 'bg-[#ffe678] border-[#c48312] text-[#5e3a04]'
+                          : 'bg-white border-[#ebd899] text-[#6b5020]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Auto Prompt when fewer than 4 real players */}
+              {parkStartPromptOpen && (
+                <div className="p-2.5 bg-[#fff4cf] border-2 border-[#d49e1c] space-y-2">
+                  <p className="font-pixel text-[11px] text-[#5e3a04]">
+                    Hay {1 + Object.keys(parkRemoteSeats).length} jugador(es) real(es) en la mesa (menos de 4). ¿Cómo empezamos?
+                  </p>
+                  <div className="flex flex-col gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        retroAudio.playRobotBeep(sfxEnabled, volume);
+                        setParkBotCount(2);
+                        parkBotCountRef.current = 2;
+                        parkLobbyStateRef.current.botCount = 2;
+                        const participants = [
+                          onlineClientRef.current?.selfId || 'self',
+                          ...Object.keys(parkRemoteSeats),
+                        ];
+                        onlineClientRef.current?.sendParkLaunch({
+                          selectedGame: parkSelectedGame,
+                          botCount: 2,
+                          participants,
+                        });
+                        setParkLobbyOpen(false);
+                        setParkStartPromptOpen(false);
+                        if (parkSelectedGame !== 'free') {
+                          launchSoloMinigame(parkSelectedGame);
+                        }
+                      }}
+                      className="w-full py-2 bg-[#5c6470] hover:bg-[#49505a] border-2 border-[#2a303a] font-pixel text-[11px] text-white"
+                    >
+                      🤖 Sí, agregar 2 Bots y empezar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        retroAudio.playStart(sfxEnabled, volume);
+                        const participants = [
+                          onlineClientRef.current?.selfId || 'self',
+                          ...Object.keys(parkRemoteSeats),
+                        ];
+                        onlineClientRef.current?.sendParkLaunch({
+                          selectedGame: parkSelectedGame,
+                          botCount: 0,
+                          participants,
+                        });
+                        setParkBotCount(0);
+                        parkBotCountRef.current = 0;
+                        setParkLobbyOpen(false);
+                        setParkStartPromptOpen(false);
+                        if (parkSelectedGame !== 'free') {
+                          launchSoloMinigame(parkSelectedGame);
+                        }
+                      }}
+                      className="w-full py-2 bg-[#38a162] hover:bg-[#2f8c54] border-2 border-[#1b5e36] font-pixel text-[11px] text-white"
+                    >
+                      👥 Solo jugadores reales
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setParkStartPromptOpen(false)}
+                      className="w-full py-1.5 bg-white border border-[#c48312] font-pixel text-[10px] text-[#7a5408]"
+                    >
+                      ⏳ Esperar más jugadores
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Footer Ready + Start */}
+            <div className="p-3 bg-white border-t-2 border-[#f4cde0] flex gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const nextReady = !parkReady;
+                  retroAudio.playClick(sfxEnabled, volume);
+                  setParkReady(nextReady);
+                  parkLobbyStateRef.current.ready = nextReady;
+                  onlineClientRef.current?.sendParkLobbyState({
+                    seatIndex: parkSeatIndex,
+                    ready: nextReady,
+                    selectedGame: parkSelectedGame,
+                    botCount: parkBotCount,
+                    character: sessionConfig.p1Character,
+                  });
+                }}
+                className={`flex-1 min-h-[42px] border-2 font-pixel text-xs ${
+                  parkReady
+                    ? 'bg-[#7ee69b] border-[#2d9957] text-[#0e4724]'
+                    : 'bg-[#ffe8f2] border-[#d94884] text-[#9c2a5d]'
+                }`}
+              >
+                {parkReady ? '✓ ¡Estoy Listo!' : 'Marcar ¡Listo!'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const seatedReal = 1 + Object.keys(parkRemoteSeats).length;
+                  if (seatedReal < 4 && !parkStartPromptOpen) {
+                    setParkStartPromptOpen(true);
+                    return;
+                  }
+                  const participants = [
+                    onlineClientRef.current?.selfId || 'self',
+                    ...Object.keys(parkRemoteSeats),
+                  ];
+                  onlineClientRef.current?.sendParkLaunch({
+                    selectedGame: parkSelectedGame,
+                    botCount: parkBotCount,
+                    participants,
+                  });
+                  setParkLobbyOpen(false);
+                  setParkStartPromptOpen(false);
+                  if (parkSelectedGame !== 'free') {
+                    launchSoloMinigame(parkSelectedGame);
+                  }
+                }}
+                className="flex-1 min-h-[42px] bg-[#ffe678] hover:bg-[#ffdf52] border-2 border-[#c48312] font-pixel text-xs text-[#5e3a04]"
+              >
+                ▶ ¡Iniciar!
               </button>
             </div>
           </div>

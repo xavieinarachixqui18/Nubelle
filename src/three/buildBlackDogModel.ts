@@ -7,19 +7,24 @@ import {
   NubelleRig,
 } from './buildNubelleModel';
 import { buildTurnoManModel } from './buildTurnoManModel';
+import { buildAlfa5Model, buildRobotinaModel } from './buildRobotModels';
 import { buildRainbowTomatoBackpack } from './buildPetsAndBackpack';
 
-export type CharacterId = 'nubelle' | 'perrito' | 'turnoman';
+export type CharacterId = 'nubelle' | 'perrito' | 'turnoman' | 'robotina' | 'alfa5';
 
 export function normalizeCharacterId(val: unknown): CharacterId {
   if (val === 'perrito') return 'perrito';
   if (val === 'turnoman') return 'turnoman';
+  if (val === 'robotina') return 'robotina';
+  if (val === 'alfa5') return 'alfa5';
   return 'nubelle';
 }
 
 export function getCharacterDefaultName(id: CharacterId): string {
   if (id === 'perrito') return 'Perrito';
   if (id === 'turnoman') return 'Turno Man';
+  if (id === 'robotina') return 'Robotina';
+  if (id === 'alfa5') return 'Alfa-5';
   return 'Nubelle';
 }
 
@@ -497,13 +502,20 @@ export function buildBlackDogModel(maxAnisotropy = 4): NubelleRig {
 
 export function createCharacterRig(
   characterId: CharacterId,
-  maxAnisotropy = 4
+  maxAnisotropy = 4,
+  isBot = false
 ): NubelleRig {
   if (characterId === 'perrito') {
     return buildBlackDogModel(maxAnisotropy);
   }
   if (characterId === 'turnoman') {
     return buildTurnoManModel(maxAnisotropy);
+  }
+  if (characterId === 'robotina') {
+    return buildRobotinaModel(maxAnisotropy, isBot);
+  }
+  if (characterId === 'alfa5') {
+    return buildAlfa5Model(maxAnisotropy, isBot);
   }
   return buildNubelleModel(maxAnisotropy);
 }

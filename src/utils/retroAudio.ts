@@ -1694,6 +1694,27 @@ class RetroAudioEngine {
     this.playTone(520, 0.06, 'sine', 0.07 * volume, 0.04);
   }
 
+  /** Cute metallic beep-boop sound played ONLY for AI robot bots (never real players). */
+  playRobotBeep(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const base = 760 + Math.random() * 280;
+    const step2 = Math.random() > 0.5 ? base * 1.32 : base * 0.76;
+    this.playTone(base, 0.065, 'square', 0.055 * volume, 0);
+    this.playTone(step2, 0.08, 'square', 0.05 * volume, 0.075);
+    if (Math.random() > 0.45) {
+      this.playTone(base * 1.5, 0.055, 'triangle', 0.045 * volume, 0.16);
+    }
+  }
+
+  /** Bright arrival fanfare when a new real player joins the room. */
+  playNewPlayerJoinFanfare(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    this.playTone(523.25, 0.11, 'triangle', 0.11 * volume, 0);
+    this.playTone(659.25, 0.11, 'triangle', 0.11 * volume, 0.09);
+    this.playTone(783.99, 0.12, 'triangle', 0.12 * volume, 0.18);
+    this.playTone(1046.5, 0.26, 'sine', 0.13 * volume, 0.28);
+  }
+
   stopBgm() {
     if (this.bgmTimer !== null) {
       window.clearInterval(this.bgmTimer);

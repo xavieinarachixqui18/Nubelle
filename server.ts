@@ -10,7 +10,7 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const isProd = process.env.NODE_ENV === 'production';
 
-type CharacterId = 'nubelle' | 'perrito';
+type CharacterId = 'nubelle' | 'perrito' | 'turnoman' | 'robotina' | 'alfa5';
 
 interface PlayerState {
   id: string;
@@ -112,7 +112,11 @@ function sanitizeName(raw: unknown): string {
 }
 
 function sanitizeCharacter(raw: unknown): CharacterId {
-  return raw === 'perrito' ? 'perrito' : 'nubelle';
+  if (raw === 'perrito') return 'perrito';
+  if (raw === 'turnoman') return 'turnoman';
+  if (raw === 'robotina') return 'robotina';
+  if (raw === 'alfa5') return 'alfa5';
+  return 'nubelle';
 }
 
 function generateRoomCode(): string {
@@ -987,6 +991,26 @@ async function startServer() {
           targetId,
           dirX: rawDx / mag,
           dirZ: rawDz / mag,
+        });
+      } else if (type === 'park:lobby') {
+        broadcastRoom(currentRoom, {
+          type: 'park:lobby',
+          fromId: clientId,
+          fromName: entry.state.name,
+          character: entry.state.character,
+          seatIndex: typeof msg.seatIndex === 'number' ? msg.seatIndex : -1,
+          ready: Boolean(msg.ready),
+          selectedGame: String(msg.selectedGame || 'jump_rope').slice(0, 32),
+          botCount: Math.max(0, Math.min(2, Number(msg.botCount) || 0)),
+        });
+      } else if (type === 'park:launch') {
+        broadcastRoom(currentRoom, {
+          type: 'park:launch',
+          fromId: clientId,
+          fromName: entry.state.name,
+          selectedGame: String(msg.selectedGame || 'jump_rope').slice(0, 32),
+          botCount: Math.max(0, Math.min(2, Number(msg.botCount) || 0)),
+          participants: Array.isArray(msg.participants) ? msg.participants.slice(0, 4) : [],
         });
       } else if (type === 'race:invite') {
         const targetId = String(msg.targetId || '').slice(0, 80);

@@ -272,6 +272,22 @@ export interface OnlineClientCallbacks {
     dirX: number;
     dirZ: number;
   }) => void;
+  onParkLobbyUpdate?: (payload: {
+    fromId: string;
+    fromName: string;
+    character: CharacterId;
+    seatIndex: number;
+    ready: boolean;
+    selectedGame: MultiplayerGameId;
+    botCount: number;
+  }) => void;
+  onParkLaunch?: (payload: {
+    fromId: string;
+    fromName: string;
+    selectedGame: MultiplayerGameId;
+    botCount: number;
+    participants: string[];
+  }) => void;
   onRaceInvite?: (payload: {
     fromId: string;
     fromName: string;
@@ -3105,6 +3121,26 @@ export class OnlineRoomClient {
         dirX: Number(msg.dirX) || 0,
         dirZ: Number(msg.dirZ) || 0,
       });
+    } else if (kind === 'park:lobby' && fromOther) {
+      this.callbacks.onParkLobbyUpdate?.({
+        fromId: senderUid,
+        fromName: String(msg.fromName || senderName),
+        character: normalizeCharacterId(msg.character),
+        seatIndex: typeof msg.seatIndex === 'number' ? msg.seatIndex : -1,
+        ready: Boolean(msg.ready),
+        selectedGame: String(msg.selectedGame || 'jump_rope') as MultiplayerGameId,
+        botCount: Math.max(0, Math.min(2, Number(msg.botCount) || 0)),
+      });
+    } else if (kind === 'park:launch' && fromOther) {
+      this.callbacks.onParkLaunch?.({
+        fromId: senderUid,
+        fromName: String(msg.fromName || senderName),
+        selectedGame: String(msg.selectedGame || 'jump_rope') as MultiplayerGameId,
+        botCount: Math.max(0, Math.min(2, Number(msg.botCount) || 0)),
+        participants: Array.isArray(msg.participants)
+          ? msg.participants.map((x) => String(x)).slice(0, 4)
+          : [],
+      });
     } else if (kind === 'race:invite' && fromOther) {
       const trackTheme = [
         'random',
@@ -3894,6 +3930,24 @@ export class OnlineRoomClient {
 
   public sendPlayerSlap(targetId: string, dirX: number, dirZ: number) {
     this.emitEvent('player:slap', { targetId, dirX, dirZ });
+  }
+
+  public sendParkLobbyState(payload: {
+    seatIndex: number;
+    ready: boolean;
+    selectedGame: MultiplayerGameId;
+    botCount: number;
+    character: CharacterId;
+  }) {
+    this.emitEvent('park:lobby', payload);
+  }
+
+  public sendParkLaunch(payload: {
+    selectedGame: MultiplayerGameId;
+    botCount: number;
+    participants: string[];
+  }) {
+    this.emitEvent('park:launch', payload);
   }
 
   public sendRaceInvite(targetId: string, trackTheme?: KartTrackChoice) {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AABB } from './schoolMapData';
 import type { BuildingRuntime, ElevatedSurface, InteractiveObject } from './buildSchoolWorld';
+import { buildOxxoParkLobby, OXXO_PARK_SEATS } from './buildOxxoParkLobby';
 
 export type PowerUpQuestKind = 'highJump' | 'superSpeed' | 'tinyMode';
 
@@ -979,6 +980,36 @@ export function buildCollectiblesAndShop(
     },
     shopG
   );
+
+  // =========================================================================
+  // 2B. LITTLE PARK LOBBY IN FRONT OF OXXO (1 Table, 4 Chairs, Big Umbrella)
+  // =========================================================================
+  const oxxoPark = buildOxxoParkLobby({
+    parent: shopG,
+    oxxoOriginX: sx,
+    oxxoOriginZ: sz,
+    colliders,
+    trackGeo,
+    trackMat,
+    trackTex,
+    maxAnisotropy,
+  });
+  OXXO_PARK_SEATS.forEach((seat) => {
+    registerInteractive(
+      {
+        id: `oxxo-park-seat-${seat.index}`,
+        kind: 'park_seat',
+        label: `Silla ${seat.index + 1} · Parque Multijugador`,
+        actionLabel: 'Sentarse en Lobby (Multijugador)',
+        mesh: oxxoPark.group,
+        worldPos: new THREE.Vector3(seat.x, seat.y, seat.z),
+        radius: 2.35,
+        seatPos: new THREE.Vector3(seat.x, seat.y, seat.z),
+        seatYaw: seat.yaw,
+      },
+      oxxoPark.group
+    );
+  });
 
   // =========================================================================
   // 3. POWER-UP BONUS ROUTE + 20-COIN TREASURE CLUSTER (Pre-allocated Pool)
