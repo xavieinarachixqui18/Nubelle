@@ -63,32 +63,37 @@ jobs:
             g = g.replace(/versionName\s+"[^"]*"/, "versionName \"1.0.${{ github.run_number }}\"");
             g = g.replace(/minifyEnabled\s+true/g, "minifyEnabled false");
             if (!g.includes("pixelheartReleaseSigning")) {
-              g += `
-// pixelheartReleaseSigning
-android {
-    signingConfigs {
-        release {
-            def ksPath = System.getenv("KEYSTORE_PATH")
-            def ksPass = System.getenv("KS_PASS")
-            if (ksPath) {
-                storeFile file(ksPath)
-                storePassword ksPass
-                keyAlias "pixelheart"
-                keyPassword ksPass
-                enableV1Signing = true
-                enableV2Signing = true
-                enableV3Signing = true
-                enableV4Signing = false
-            }
-        }
-    }
-    buildTypes {
-        release {
-            signingConfig signingConfigs.release
-        }
-    }
-}
-`;
+              const signingBlock = [
+                "",
+                "// pixelheartReleaseSigning",
+                "android {",
+                "    signingConfigs {",
+                "        release {",
+                "            def ksPath = System.getenv(\"KEYSTORE_PATH\")",
+                "            def ksPass = System.getenv(\"KS_PASS\")",
+                "            if (ksPath && new File(ksPath).exists()) {",
+                "                storeFile file(ksPath)",
+                "                storePassword ksPass",
+                "                keyAlias \"pixelheart\"",
+                "                keyPassword ksPass",
+                "                enableV1Signing = true",
+                "                enableV2Signing = true",
+                "                enableV3Signing = true",
+                "                enableV4Signing = false",
+                "            }",
+                "        }",
+                "    }",
+                "    buildTypes {",
+                "        release {",
+                "            if (signingConfigs.release.storeFile != null) {",
+                "                signingConfig signingConfigs.release",
+                "            }",
+                "        }",
+                "    }",
+                "}",
+                ""
+              ].join("\n");
+              g += signingBlock;
             }
             fs.writeFileSync(p, g);
 
