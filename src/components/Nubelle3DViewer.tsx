@@ -279,15 +279,32 @@ export const Nubelle3DViewer: React.FC<Nubelle3DViewerProps> = ({
 
     const handleResize = () => {
       if (!mountEl) return;
-      const w = mountEl.clientWidth || 390;
-      const h = mountEl.clientHeight || 740;
+      const w = mountEl.clientWidth || window.innerWidth || 390;
+      const h = mountEl.clientHeight || window.innerHeight || 740;
+      if (w < 16 || h < 16) return;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setPixelRatio(calcPixelRatioTarget(w, h));
       renderer.setSize(w, h);
     };
     applyResolutionRef.current = handleResize;
+    let orientationTimerId = 0;
+    const onOrientationResize = () => {
+      handleResize();
+      window.clearTimeout(orientationTimerId);
+      orientationTimerId = window.setTimeout(handleResize, 140);
+    };
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            handleResize();
+          })
+        : null;
+    if (resizeObserver && mountEl) {
+      resizeObserver.observe(mountEl);
+    }
     window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', onOrientationResize);
 
     // Animation loop (paced with afterDraw on software WebGL)
     const clock = new THREE.Clock();
@@ -474,6 +491,9 @@ export const Nubelle3DViewer: React.FC<Nubelle3DViewerProps> = ({
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('orientationchange', onOrientationResize);
+      window.clearTimeout(orientationTimerId);
+      resizeObserver?.disconnect();
       controls.removeEventListener('start', cancelCameraTransition);
       controls.dispose();
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);

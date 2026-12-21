@@ -1318,56 +1318,17 @@ export function buildKartTrack({
   };
   syncHorizonPalette('crimson');
 
-  // 7 distinct Grand Prix circuit shapes within the exact same ~300×180m arena footprint (zero pinched hairpins!)
-  const TRACK_SHAPES: Record<KartTrackTheme, Array<[number, number]>> = {
-    // 1. Pista Roja: Classic sweeping Grand Prix oval with eastern chicane
-    crimson: [
-      [-60, 78], [15, 78], [90, 76], [140, 48], [142, 0], [110, -24],
-      [74, -6], [42, -32], [82, -74], [122, -84], [48, -90], [-36, -86],
-      [-114, -76], [-146, -34], [-134, 24], [-116, 68],
-    ],
-    // 2. Nevado: Wide kidney / twin-bowl winter circuit
-    snow: [
-      [-55, 80], [20, 82], [95, 74], [142, 32], [136, -34], [96, -82],
-      [34, -88], [0, -52], [-34, -88], [-100, -80], [-144, -30],
-      [-140, 34], [-108, 72],
-    ],
-    // 3. Bosque Oscuro: Sweeping woodland snake with wide S-curves
-    dark_forest: [
-      [-58, 78], [18, 76], [88, 82], [142, 52], [138, 2], [84, -8],
-      [36, 18], [-12, 4], [-16, -42], [44, -62], [112, -52], [136, -84],
-      [56, -92], [-36, -86], [-112, -78], [-146, -24], [-132, 38], [-110, 72],
-    ],
-    // 4. Rocas: Giant horseshoe canyon sweep
-    rocks: [
-      [-52, 80], [24, 80], [104, 78], [146, 38], [144, -36], [112, -84],
-      [48, -92], [-22, -88], [-22, -26], [30, -8], [30, 34], [-34, 34],
-      [-56, -12], [-72, -76], [-124, -74], [-148, -20], [-136, 42], [-104, 76],
-    ],
-    // 5. Submarina: Rounded 3-lobe ocean clover triangle
-    underwater: [
-      [-48, 82], [28, 82], [102, 74], [146, 26], [122, -22], [72, -28],
-      [38, -76], [-4, -92], [-48, -76], [-78, -26], [-126, -18],
-      [-146, 28], [-104, 74],
-    ],
-    // 6. Skate: High-speed D-bowl stadium with wide straightaway
-    skate: [
-      [-80, 82], [0, 82], [80, 82], [136, 62], [148, 8], [136, -48],
-      [90, -86], [24, -92], [-36, -88], [-102, -80], [-144, -40],
-      [-146, 18], [-130, 68],
-    ],
-    // 7. Dulce Navidad: Festive rounded 4-point star circuit
-    candy_xmas: [
-      [-44, 82], [24, 80], [72, 42], [134, 46], [148, 0], [124, -46],
-      [68, -42], [26, -88], [-26, -88], [-68, -42], [-128, -46],
-      [-148, 0], [-128, 46], [-76, 44],
-    ],
-  };
+  // Original classic Grand Prix circuit shape shared consistently across all 7 themes
+  const CLASSIC_TRACK_POINTS: Array<[number, number]> = [
+    [-60, 78], [15, 78], [90, 76], [140, 48], [142, 0], [110, -24],
+    [74, -6], [42, -32], [82, -74], [122, -84], [48, -90], [-36, -86],
+    [-114, -76], [-146, -34], [-134, 24], [-116, 68],
+  ];
 
-  // Resample & smoothly relax control points so every bend flows uniformly with zero self-overlap
-  const makeCurveForTheme = (theme: KartTrackTheme) => {
+  // Relax control points smoothly while preserving the classic circuit proportions
+  const makeCurveForTheme = (_theme: KartTrackTheme) => {
     const rawCurve = new THREE.CatmullRomCurve3(
-      TRACK_SHAPES[theme].map(([ox, oz]) => new THREE.Vector3(cx + ox, 0.06, cz + oz)),
+      CLASSIC_TRACK_POINTS.map(([ox, oz]) => new THREE.Vector3(cx + ox, 0.06, cz + oz)),
       true,
       'centripetal',
       0.5
@@ -1378,16 +1339,15 @@ export function buildKartTrack({
       const p = rawCurve.getPointAt(i / SAMPLE_N);
       pts.push([p.x, p.z]);
     }
-    // Generous Laplacian smoothing passes so inner corners stay wide & crease-free
-    for (let pass = 0; pass < 18; pass++) {
+    for (let pass = 0; pass < 14; pass++) {
       const next: Array<[number, number]> = new Array(SAMPLE_N);
       for (let i = 0; i < SAMPLE_N; i++) {
         const prev = pts[(i - 1 + SAMPLE_N) % SAMPLE_N];
         const cur = pts[i];
         const nxt = pts[(i + 1) % SAMPLE_N];
         next[i] = [
-          cur[0] * 0.52 + (prev[0] + nxt[0]) * 0.24,
-          cur[1] * 0.52 + (prev[1] + nxt[1]) * 0.24,
+          cur[0] * 0.54 + (prev[0] + nxt[0]) * 0.23,
+          cur[1] * 0.54 + (prev[1] + nxt[1]) * 0.23,
         ];
       }
       pts = next;
@@ -1405,8 +1365,19 @@ export function buildKartTrack({
   const SEGMENTS = 560;
   const halfW = trackWidth / 2;
 
-  // Build strictly non-folding road edge ribbons using local curvature clamp + monotonic forward progression
-  const sampleSafeRibbonFrames = (c: THREE.CatmullRomCurve3, maxSideOffset: number) => {
+  interface CurveRibbonCache {
+    roadLeft: Array<[number, number]>;
+    roadRight: Array<[number, number]>;
+    kerbLeftIn: Array<[number, number]>;
+    kerbLeftOut: Array<[number, number]>;
+    kerbRightIn: Array<[number, number]>;
+    kerbRightOut: Array<[number, number]>;
+    apronLeft: Array<[number, number]>;
+    apronRight: Array<[number, number]>;
+  }
+
+  // Coupled curvature-safe ribbon computation: road, kerbs, and apron NEVER collide or fold on tight turns
+  const buildCurveRibbonCache = (c: THREE.CatmullRomCurve3): CurveRibbonCache => {
     const centers: Array<{ x: number; z: number; tx: number; tz: number; nx: number; nz: number; k: number }> = [];
     for (let i = 0; i <= SEGMENTS; i++) {
       const t = (i / SEGMENTS) % 1;
@@ -1422,7 +1393,6 @@ export function buildKartTrack({
         k: 0,
       });
     }
-    // Estimate signed curvature at each sample to clamp inner edge offset BEFORE any fold can happen
     for (let i = 0; i < SEGMENTS; i++) {
       const prev = centers[(i - 1 + SEGMENTS) % SEGMENTS];
       const nxt = centers[(i + 1) % SEGMENTS];
@@ -1433,50 +1403,81 @@ export function buildKartTrack({
     }
     centers[SEGMENTS].k = centers[0].k;
 
-    const leftPts: Array<[number, number]> = [];
-    const rightPts: Array<[number, number]> = [];
+    // Smooth signed curvature across neighbors so inner edge offsets transition seamlessly
+    let ks = centers.map((f) => f.k);
+    for (let pass = 0; pass < 8; pass++) {
+      const nextK = new Array<number>(SEGMENTS + 1);
+      for (let i = 0; i < SEGMENTS; i++) {
+        const kp = ks[(i - 1 + SEGMENTS) % SEGMENTS];
+        const kc = ks[i];
+        const kn = ks[(i + 1) % SEGMENTS];
+        nextK[i] = kc * 0.5 + (kp + kn) * 0.25;
+      }
+      nextK[SEGMENTS] = nextK[0];
+      ks = nextK;
+    }
+
+    const roadLeft: Array<[number, number]> = [];
+    const roadRight: Array<[number, number]> = [];
+    const kerbLeftIn: Array<[number, number]> = [];
+    const kerbLeftOut: Array<[number, number]> = [];
+    const kerbRightIn: Array<[number, number]> = [];
+    const kerbRightOut: Array<[number, number]> = [];
+    const apronLeft: Array<[number, number]> = [];
+    const apronRight: Array<[number, number]> = [];
+
     for (let i = 0; i <= SEGMENTS; i++) {
       const f = centers[i];
-      // Clamp inner side to 70% of local radius of curvature (1/|k|) so triangles NEVER cross/overlap!
-      const rad = Math.abs(f.k) > 0.002 ? 0.72 / Math.abs(f.k) : 999;
-      const safeLeft = f.k < 0 ? Math.min(maxSideOffset, Math.max(halfW * 0.45, rad)) : maxSideOffset;
-      const safeRight = f.k > 0 ? Math.min(maxSideOffset, Math.max(halfW * 0.45, rad)) : maxSideOffset;
-      leftPts.push([f.x - f.nx * safeLeft, f.z - f.nz * safeLeft]);
-      rightPts.push([f.x + f.nx * safeRight, f.z + f.nz * safeRight]);
+      const k = ks[i];
+      // Leave 2.45m clearance inside the curvature radius so kerb & apron remain strictly non-overlapping
+      const maxCurvRadius = Math.abs(k) > 0.002 ? 0.78 / Math.abs(k) : 999;
+      const innerSafeRoad = Math.min(halfW, Math.max(5.2, maxCurvRadius - 2.45));
+      const leftRoadOff = k < 0 ? innerSafeRoad : halfW;
+      const rightRoadOff = k > 0 ? innerSafeRoad : halfW;
+
+      roadLeft.push([f.x - f.nx * leftRoadOff, f.z - f.nz * leftRoadOff]);
+      roadRight.push([f.x + f.nx * rightRoadOff, f.z + f.nz * rightRoadOff]);
+
+      kerbLeftIn.push([f.x - f.nx * (leftRoadOff - 0.06), f.z - f.nz * (leftRoadOff - 0.06)]);
+      kerbLeftOut.push([f.x - f.nx * (leftRoadOff + 1.32), f.z - f.nz * (leftRoadOff + 1.32)]);
+
+      kerbRightIn.push([f.x + f.nx * (rightRoadOff - 0.06), f.z + f.nz * (rightRoadOff - 0.06)]);
+      kerbRightOut.push([f.x + f.nx * (rightRoadOff + 1.32), f.z + f.nz * (rightRoadOff + 1.32)]);
+
+      apronLeft.push([f.x - f.nx * (leftRoadOff + 2.28), f.z - f.nz * (leftRoadOff + 2.28)]);
+      apronRight.push([f.x + f.nx * (rightRoadOff + 2.28), f.z + f.nz * (rightRoadOff + 2.28)]);
     }
-    // Final gentle smoothing pass so edge transitions flow silkily around every apex
-    const smoothEdge = (edge: Array<[number, number]>) => {
-      for (let pass = 0; pass < 4; pass++) {
-        const copy = edge.map((p) => [p[0], p[1]] as [number, number]);
-        for (let i = 0; i < SEGMENTS; i++) {
-          const prev = copy[(i - 1 + SEGMENTS) % SEGMENTS];
-          const cur = copy[i];
-          const nxt = copy[(i + 1) % SEGMENTS];
-          edge[i] = [
-            cur[0] * 0.56 + (prev[0] + nxt[0]) * 0.22,
-            cur[1] * 0.56 + (prev[1] + nxt[1]) * 0.22,
-          ];
-        }
-        edge[SEGMENTS] = [edge[0][0], edge[0][1]];
-      }
+
+    return {
+      roadLeft,
+      roadRight,
+      kerbLeftIn,
+      kerbLeftOut,
+      kerbRightIn,
+      kerbRightOut,
+      apronLeft,
+      apronRight,
     };
-    smoothEdge(leftPts);
-    smoothEdge(rightPts);
-    return { centers, leftPts, rightPts };
   };
 
-  const buildRoadGeoFromCurve = (c: THREE.CatmullRomCurve3, extraWidth = 0, yHeight = 0.085) => {
-    const { leftPts, rightPts } = sampleSafeRibbonFrames(c, halfW + extraWidth);
+  let ribbonCache = buildCurveRibbonCache(curve);
+
+  const buildStripGeo = (
+    edgeA: Array<[number, number]>,
+    edgeB: Array<[number, number]>,
+    yA: number,
+    yB: number
+  ) => {
     const positions: number[] = [];
     const normals: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
     for (let i = 0; i <= SEGMENTS; i++) {
       const t = i / SEGMENTS;
-      const lp = leftPts[i];
-      const rp = rightPts[i];
-      positions.push(lp[0], yHeight, lp[1]);
-      positions.push(rp[0], yHeight, rp[1]);
+      const lp = edgeA[i];
+      const rp = edgeB[i];
+      positions.push(lp[0], yA, lp[1]);
+      positions.push(rp[0], yB, rp[1]);
       normals.push(0, 1, 0, 0, 1, 0);
       uvs.push(0, t);
       uvs.push(1, t);
@@ -1504,19 +1505,24 @@ export function buildKartTrack({
     return g;
   };
 
+  const buildRoadGeoFromCurve = (_c: THREE.CatmullRomCurve3, extraWidth = 0, yHeight = 0.085) => {
+    if (extraWidth > 0) {
+      return buildStripGeo(ribbonCache.apronLeft, ribbonCache.apronRight, yHeight, yHeight);
+    }
+    return buildStripGeo(ribbonCache.roadLeft, ribbonCache.roadRight, yHeight, yHeight);
+  };
+
   // Continuous 3D Kerb / Rumble Strip Geometries raised cleanly above road edge (zero Z-fighting!)
-  const buildKerbGeo = (c: THREE.CatmullRomCurve3, side: 1 | -1) => {
-    const innerR = sampleSafeRibbonFrames(c, halfW - 0.08);
-    const outerR = sampleSafeRibbonFrames(c, halfW + 1.45);
-    const inEdge = side === 1 ? innerR.rightPts : innerR.leftPts;
-    const outEdge = side === 1 ? outerR.rightPts : outerR.leftPts;
+  const buildKerbGeo = (_c: THREE.CatmullRomCurve3, side: 1 | -1) => {
+    const inEdge = side === 1 ? ribbonCache.kerbRightIn : ribbonCache.kerbLeftIn;
+    const outEdge = side === 1 ? ribbonCache.kerbRightOut : ribbonCache.kerbLeftOut;
     const kp: number[] = [];
     const kn: number[] = [];
     const ki: number[] = [];
     const kc: number[] = [];
     for (let i = 0; i <= SEGMENTS; i++) {
-      kp.push(inEdge[i][0], 0.14, inEdge[i][1]);
-      kp.push(outEdge[i][0], 0.27, outEdge[i][1]);
+      kp.push(inEdge[i][0], 0.145, inEdge[i][1]);
+      kp.push(outEdge[i][0], 0.275, outEdge[i][1]);
       kn.push(0, 1, 0, 0, 1, 0);
       const alt = Math.floor(i / 4) % 2 === 0 ? 1 : 0;
       kc.push(alt, alt, alt, alt, alt, alt);
@@ -1560,7 +1566,7 @@ export function buildKartTrack({
       map: checkerTex,
       roughness: 0.45,
       polygonOffset: true,
-      polygonOffsetFactor: -1,
+      polygonOffsetFactor: -2,
     })
   );
   const chevronTex = trackTex(createTurnChevronTexture(maxAnisotropy));
@@ -1613,7 +1619,7 @@ export function buildKartTrack({
   );
   finishStrip.rotation.x = -Math.PI / 2;
   finishStrip.rotation.z = -startYaw;
-  finishStrip.position.set(startPt.x, 0.072, startPt.z);
+  finishStrip.position.set(startPt.x, 0.098, startPt.z);
   trackGroup.add(finishStrip);
 
   // Painted F1-style starting grid boxes for all 4 slots
@@ -1624,7 +1630,7 @@ export function buildKartTrack({
       transparent: true,
       opacity: 0.35,
       polygonOffset: true,
-      polygonOffsetFactor: -1,
+      polygonOffsetFactor: -2,
     })
   );
   const gridBoxMeshes: THREE.Mesh[] = [];
@@ -1640,7 +1646,7 @@ export function buildKartTrack({
     box.rotation.z = -startYaw;
     box.position.set(
       startPt.x + startNx * laneOffset - startTan.x * backOffset,
-      0.068,
+      0.094,
       startPt.z + startNz * laneOffset - startTan.z * backOffset
     );
     gridBoxMeshes.push(box);
@@ -1672,7 +1678,7 @@ export function buildKartTrack({
     const tg = curve.getTangentAt(ptVal).normalize();
     const padYaw = Math.atan2(tg.x, tg.z);
     const padG = new THREE.Group();
-    padG.position.set(p.x, 0.068, p.z);
+    padG.position.set(p.x, 0.095, p.z);
     padG.rotation.y = padYaw;
 
     const base = new THREE.Mesh(padBaseGeo, padMat);
@@ -2158,7 +2164,7 @@ export function buildKartTrack({
       placedPads.push({ x: chosenX, z: chosenZ, minDist: 16.0 });
       const g = turboPadGroups[i];
       if (g) {
-        g.position.set(chosenX, 0.068, chosenZ);
+        g.position.set(chosenX, 0.095, chosenZ);
         g.rotation.y = Math.atan2(chosenTanX, chosenTanZ);
       }
     });
@@ -2243,6 +2249,7 @@ export function buildKartTrack({
     currentTheme = theme;
     const pal = ROAD_PALETTES[theme];
     curve = makeCurveForTheme(theme);
+    ribbonCache = buildCurveRibbonCache(curve);
     rebuildCurveLut();
     jumpRamps.length = 0;
 

@@ -7405,8 +7405,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
     const onResize = () => {
       if (!mountEl) return;
-      const nw = mountEl.clientWidth || 390;
-      const nh = mountEl.clientHeight || 740;
+      const nw = mountEl.clientWidth || window.innerWidth || 390;
+      const nh = mountEl.clientHeight || window.innerHeight || 740;
+      if (nw < 16 || nh < 16) return;
       camera.aspect = isLocalSplit ? nw / 2 / nh : nw / nh;
       camera.updateProjectionMatrix();
       if (camera2) {
@@ -7417,7 +7418,23 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       renderer.setSize(nw, nh);
     };
     applyResolutionRef.current = onResize;
+    let orientationTimerId = 0;
+    const onOrientationResize = () => {
+      onResize();
+      window.clearTimeout(orientationTimerId);
+      orientationTimerId = window.setTimeout(onResize, 140);
+    };
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            onResize();
+          })
+        : null;
+    if (resizeObserver && mountEl) {
+      resizeObserver.observe(mountEl);
+    }
     window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onOrientationResize);
 
     const hasLineOfSight = (
       x1: number,
@@ -7933,16 +7950,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const eq2dActive = isP1 && eqActive && equilibrionRef.current.retro2dTimer > 0;
         let worldMoveX: number;
         let worldMoveZ: number;
-        if (eqActive && isP1) {
-          // Lock Equilibrion lateral X axis so the virtual joystick only drives backward/forward along Z!
+        if (eq2dActive) {
+          // Only lock lateral X axis during the 2D retro section; 3D Equilibrion stays unlocked!
           worldMoveX = 0;
-          worldMoveZ = eq2dActive
-            ? Math.abs(normX) >= Math.abs(normZ)
-              ? normX
-              : -normZ
-            : -normZ;
+          worldMoveZ =
+            Math.abs(normX) >= Math.abs(normZ) ? normX : -normZ;
         } else {
-          const moveYaw = eq2dActive ? -Math.PI / 2 : cs.yaw;
+          const moveYaw = cs.yaw;
           const forwardX = -Math.sin(moveYaw);
           const forwardZ = -Math.cos(moveYaw);
           const rightX = Math.cos(moveYaw);
@@ -8143,10 +8157,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const inParkourZone = !inEquilibrion && world.parkour.isInCourseBounds(actor.x, actor.z);
         if (inEquilibrion && isP1 && eqHit) {
           equilibrionRef.current.p1Zone = eqHit.zone;
-          // Dead-center the player on the active chain / swaying balance rope axis
-          if (eqHit.hit) {
-            const targetCenterX =
-              eqHit.zone === 'bank' || eqHit.zone === 'finish' ? eqHit.centerX : eqHit.centerX;
+          // Dead-center the player only during the 2D retro chain; 3D mode allows full steering!
+          if (eqHit.hit && equilibrionRef.current.retro2dTimer > 0) {
+            const targetCenterX = eqHit.centerX;
             actor.x = THREE.MathUtils.damp(actor.x, targetCenterX, actor.grounded ? 28 : 12, delta);
           }
           // Short 3D-reset platform returns immediately to normal 3D mode before the 3 finale ropes!
@@ -16770,6 +16783,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onOrientationResize);
+      window.clearTimeout(orientationTimerId);
+      resizeObserver?.disconnect();
       document.removeEventListener('visibilitychange', onVisibilityChange);
       onlineClient?.close();
       onlineClientRef.current = null;

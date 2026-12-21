@@ -25,6 +25,10 @@ import {
   OnlineRoomClient,
 } from './utils/multiplayerClient';
 import { retroAudio, triggerAndroidHaptic } from './utils/retroAudio';
+import {
+  DesiredOrientation,
+  syncScreenOrientation,
+} from './utils/screenOrientation';
 
 type ScreenPhase = 'HOME' | 'MOSAIC_TRANSITION' | 'MP_LOBBY' | 'ACADEMY_3D' | 'NUBELLE_3D' | 'SLEEP';
 
@@ -119,6 +123,56 @@ export default function App() {
     };
   }, []);
 
+  // Track viewport geometry + touch capability for responsive orientation guard
+  const [vpSize, setVpSize] = useState<{ w: number; h: number; isTouch: boolean }>(() => {
+    if (typeof window === 'undefined') {
+      return { w: 390, h: 844, isTouch: false };
+    }
+    const isTouch =
+      (navigator.maxTouchPoints ?? 0) > 0 ||
+      Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+    return {
+      w: window.innerWidth || 390,
+      h: window.innerHeight || 844,
+      isTouch,
+    };
+  });
+
+  useEffect(() => {
+    const updateViewport = () => {
+      const isTouch =
+        (navigator.maxTouchPoints ?? 0) > 0 ||
+        Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+      setVpSize({
+        w: window.innerWidth || 390,
+        h: window.innerHeight || 844,
+        isTouch,
+      });
+    };
+    let orientTimer = 0;
+    const onOrientationChange = () => {
+      updateViewport();
+      window.clearTimeout(orientTimer);
+      orientTimer = window.setTimeout(updateViewport, 150);
+    };
+    window.addEventListener('resize', updateViewport);
+    window.addEventListener('orientationchange', onOrientationChange);
+    return () => {
+      window.removeEventListener('resize', updateViewport);
+      window.removeEventListener('orientationchange', onOrientationChange);
+      window.clearTimeout(orientTimer);
+    };
+  }, []);
+
+  const desiredOrientation: DesiredOrientation =
+    phase === 'ACADEMY_3D' || phase === 'MP_LOBBY' || phase === 'MOSAIC_TRANSITION'
+      ? 'landscape'
+      : 'portrait';
+
+  useEffect(() => {
+    void syncScreenOrientation(desiredOrientation);
+  }, [desiredOrientation]);
+
   // Persist settings
   useEffect(() => {
     try {
@@ -158,6 +212,7 @@ export default function App() {
     registerGesture();
     retroAudio.playStart(settings.sfx, settings.volume);
     triggerAndroidHaptic(settings.haptics, 24);
+    void syncScreenOrientation('landscape');
     if (sessionConfig.mode === 'online' || sessionConfig.mode === 'local') {
       if (activeMpClient) {
         activeMpClient.close();
@@ -209,9 +264,30 @@ export default function App() {
       activeMpClient.close();
       setActiveMpClient(null);
     }
+    void syncScreenOrientation('portrait');
     setShowDialog(true);
     setPhase('HOME');
   };
+
+  const handleForceOrientationSync = async () => {
+    registerGesture();
+    retroAudio.playClick(settings.sfx, settings.volume);
+    triggerAndroidHaptic(settings.haptics, 14);
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen().catch(() => {});
+      }
+    } catch {
+      // Ignore fullscreen denial on unsupported browsers
+    }
+    await syncScreenOrientation(desiredOrientation);
+  };
+
+  const orientationMismatch =
+    vpSize.isTouch &&
+    phase !== 'MOSAIC_TRANSITION' &&
+    ((desiredOrientation === 'landscape' && vpSize.h > vpSize.w + 40) ||
+      (desiredOrientation === 'portrait' && vpSize.w > vpSize.h + 40));
 
   const isEs = settings.language === 'es';
   const playLabel = isEs ? 'INICIO' : 'PLAY';
@@ -227,12 +303,12 @@ export default function App() {
         <PastelGameBackdrop />
       </div>
 
-      {/* Android 9:16 Game Viewport (expands on desktop during 3D school exploration) */}
+      {/* Android Game Viewport (portrait in menus, landscape horizontal in-game) */}
       <section
         aria-label="Pantalla principal del juego"
         className={`relative w-full h-full ${
           phase === 'ACADEMY_3D' || phase === 'MP_LOBBY'
-            ? 'sm:w-[min(96vw,960px)] sm:h-[min(94dvh,780px)]'
+            ? 'sm:w-[min(96vw,1080px)] sm:h-[min(94dvh,680px)]'
             : 'sm:w-[min(92vw,420px)] sm:h-[min(94dvh,800px)]'
         } sm:rounded-[34px] sm:border-[6px] sm:border-white/85 sm:shadow-[0_24px_65px_rgba(222,110,162,0.34)] overflow-hidden flex flex-col transition-all duration-300`}
       >
@@ -570,6 +646,7 @@ export default function App() {
                 }
                 setSessionConfig(nextCfg);
                 setMpOpen(false);
+                void syncScreenOrientation('landscape');
                 if (nextCfg.mode === 'online' || nextCfg.mode === 'local') {
                   setPhase('MP_LOBBY');
                 } else {
@@ -619,6 +696,7 @@ export default function App() {
             onCancel={() => {
               activeMpClient?.close();
               setActiveMpClient(null);
+              void syncScreenOrientation('portrait');
               setPhase('HOME');
             }}
             sfxEnabled={settings.sfx}
@@ -634,6 +712,7 @@ export default function App() {
             onBackHome={handleReturnHome}
             onOpenModelViewer={() => {
               retroAudio.playClick(settings.sfx, settings.volume);
+              void syncScreenOrientation('portrait');
               setPhase('NUBELLE_3D');
             }}
             sessionConfig={sessionConfig}
@@ -646,6 +725,7 @@ export default function App() {
               }
               setSessionConfig(nextCfg);
               if (nextCfg.mode === 'online' || nextCfg.mode === 'local') {
+                void syncScreenOrientation('landscape');
                 setPhase('MP_LOBBY');
               }
             }}
@@ -691,6 +771,31 @@ export default function App() {
                 className="min-h-[44px] px-6 bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-[#df78a3] text-white font-pixel text-base tracking-wider active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-white"
               >
                 {isEs ? 'DESPERTAR' : 'WAKE UP'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* TOUCH ORIENTATION HELPER OVERLAY (only if mobile browser blocks programmatic OS lock) */}
+        {orientationMismatch && (
+          <div className="absolute inset-0 z-[90] bg-[#361629] flex flex-col items-center justify-center p-6 text-center">
+            <div className="w-full max-w-[300px] bg-[#fff5fa] border-[3px] border-[#e678a8] px-5 py-6 shadow-[4px_4px_0_#1b141a]">
+              <p className="font-pixel text-base text-[#b83770] mb-2">
+                {desiredOrientation === 'landscape'
+                  ? 'GIRA TU PANTALLA EN HORIZONTAL'
+                  : 'GIRA TU PANTALLA EN VERTICAL'}
+              </p>
+              <p className="font-pixel text-[11px] text-[#5c3648] leading-relaxed mb-4">
+                {desiredOrientation === 'landscape'
+                  ? 'El juego usa modo horizontal para evitar distorsión de cámara.'
+                  : 'El menú principal usa modo vertical.'}
+              </p>
+              <button
+                type="button"
+                onClick={handleForceOrientationSync}
+                className="min-h-[44px] w-full px-4 bg-[#f59ec4] hover:bg-[#ef86b4] border-2 border-[#1b141a] shadow-[2px_2px_0_#1b141a] font-pixel text-xs text-white tracking-wide active:scale-95"
+              >
+                BLOQUEAR ORIENTACIÓN
               </button>
             </div>
           </div>

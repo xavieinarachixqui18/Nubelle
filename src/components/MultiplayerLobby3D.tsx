@@ -718,15 +718,32 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
 
     const handleResize = () => {
       if (!container) return;
-      const w = container.clientWidth || 360;
-      const h = container.clientHeight || 480;
+      const w = container.clientWidth || window.innerWidth || 360;
+      const h = container.clientHeight || window.innerHeight || 480;
+      if (w < 16 || h < 16) return;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setPixelRatio(calcPixelRatioTarget(w, h));
       renderer.setSize(w, h);
     };
     applyResolutionRef.current = handleResize;
+    let orientationTimerId = 0;
+    const onOrientationResize = () => {
+      handleResize();
+      window.clearTimeout(orientationTimerId);
+      orientationTimerId = window.setTimeout(handleResize, 140);
+    };
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            handleResize();
+          })
+        : null;
+    if (resizeObserver && container) {
+      resizeObserver.observe(container);
+    }
     window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', onOrientationResize);
 
     const clock = new THREE.Clock();
     let frameId = 0;
@@ -877,6 +894,9 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
       window.cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('orientationchange', onOrientationResize);
+      window.clearTimeout(orientationTimerId);
+      resizeObserver?.disconnect();
 
       entries.forEach((entry) => {
         entry.rig.dispose();
