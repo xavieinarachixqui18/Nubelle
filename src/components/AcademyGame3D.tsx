@@ -3008,10 +3008,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       48,
       isLocalSplit ? w / 2 / h : w / h,
       0.15,
-      360
+      720
     );
     const camera2 = isLocalSplit
-      ? new THREE.PerspectiveCamera(48, w / 2 / h, 0.15, 360)
+      ? new THREE.PerspectiveCamera(48, w / 2 / h, 0.15, 720)
       : null;
 
     const renderer = new THREE.WebGLRenderer({
@@ -4187,12 +4187,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       scene.add(mirrorReflector);
     }
 
-    // Spawn Player 2 for Local Split-Screen (or pooled Solo AI Rival for single-player minigames)
+    // Spawn Player 2 for Local Split-Screen (or pooled metallic GRAY Robotina Bot for minigames)
     const p2Rig: NubelleRig | null =
       isLocalSplit || !isOnline
         ? createCharacterRig(
-            isLocalSplit ? sessionConfig.p2Character : 'perrito',
-            maxAniso
+            isLocalSplit ? sessionConfig.p2Character : 'robotina',
+            maxAniso,
+            !isLocalSplit
           )
         : null;
     let p2Tag: NameTagRuntime | null = null;
@@ -4204,11 +4205,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       p2Rig.root.position.set(-15.8, 0, 4.2);
       p2Rig.root.rotation.y = Math.PI / 2;
       p2Rig.root.visible = isLocalSplit;
-      p2Rig.setColorMode?.(p2TurnoColorRef.current);
+      p2Rig.setColorMode?.(isLocalSplit ? p2TurnoColorRef.current : 'gray');
       p2Tag = createNameTagSprite(
-        isLocalSplit ? `J2 · ${sessionConfig.p2Name}` : '🤖 Rival IA',
-        isLocalSplit && sessionConfig.p2Character === 'turnoman' ? '#240b12' : '#effff5',
-        isLocalSplit && sessionConfig.p2Character === 'turnoman' ? '#ff162c' : '#1d8a4b'
+        isLocalSplit ? `J2 · ${sessionConfig.p2Name}` : '🤖 Robotina (Bot)',
+        isLocalSplit && sessionConfig.p2Character === 'turnoman' ? '#240b12' : '#2a303a',
+        isLocalSplit && sessionConfig.p2Character === 'turnoman' ? '#ff162c' : '#e2e8f0'
       );
       p2Rig.root.add(p2Tag.sprite);
       p2SleepZzz = createSleepZzzSprite();
@@ -11668,6 +11669,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       const baseSunInt =
         dc.cycle === 'night' ? 0.35 : dc.cycle === 'afternoon' ? 1.15 : 1.35;
       const weatherDim = dc.weather === 'rain' || dc.weather === 'dust' ? 0.82 : 1.0;
+      world.updateDayCycleLamps(dc.cycle, t);
       hemi.intensity = THREE.MathUtils.damp(
         hemi.intensity,
         inKartDarkForest
@@ -11762,6 +11764,31 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         jr.laughTimer = Math.max(0, jr.laughTimer - delta);
       }
       if (jr.active) {
+        // Optional 2nd Smart Bot (gray Alfa-5) jumping alongside Robotina & players in Salta la Cuerda!
+        const alfaBot = parkBots[1];
+        const showAlfaInRope = parkBotCountRef.current >= 2;
+        if (alfaBot) {
+          alfaBot.rig.root.visible = showAlfaInRope;
+          if (showAlfaInRope) {
+            const ropeLow = Math.max(0, Math.sin(jr.ropeAngle - Math.PI * 0.5));
+            const hopY = jr.phase === 'playing' ? Math.pow(ropeLow, 1.8) * 1.45 : 0;
+            const jrStarts = world.jumpRope.getStartPositions();
+            alfaBot.rig.root.position.set(jrStarts.p2.x + 2.6, hopY, jrStarts.p2.z);
+            alfaBot.rig.root.rotation.y = jrStarts.p2.yaw;
+            alfaBot.rig.leftArmGroup.rotation.x = -0.35 - hopY * 0.4;
+            alfaBot.rig.rightArmGroup.rotation.x = -0.35 - hopY * 0.4;
+          }
+        }
+        if (parkBotCountRef.current >= 1 && jr.phase === 'playing') {
+          parkBeepTimerRef.current -= delta;
+          if (parkBeepTimerRef.current <= 0) {
+            parkBeepTimerRef.current = 4.2 + Math.random() * 2.5;
+            retroAudio.playRobotBeep(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume * 0.55
+            );
+          }
+        }
         if (jr.phase === 'countdown') {
           const prevC = Math.ceil(jr.countdown);
           jr.countdown = Math.max(0, jr.countdown - delta);
@@ -14159,7 +14186,30 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         syncKartVisual(p1KartRig, kr.p1, nubelle, player);
         if (kr.isLocal && p2Rig) {
           syncKartVisual(p2KartRig, kr.p2, p2Rig, player2);
-          p3KartRig.root.visible = false;
+          // Optional 2nd Smart Bot (gray Alfa-5) driving p3KartRig on the race track!
+          const showAlfaKart = parkBotCountRef.current >= 2;
+          p3KartRig.root.visible = showAlfaKart;
+          if (showAlfaKart) {
+            const alfaPt = world.kartTrack.curve.getPointAt(
+              ((world.kartTrack.sampleProgressAt(kr.p2.x, kr.p2.z).t + 0.988) % 1)
+            );
+            const alfaNext = world.kartTrack.curve.getPointAt(
+              ((world.kartTrack.sampleProgressAt(kr.p2.x, kr.p2.z).t + 0.004) % 1)
+            );
+            const alfaYaw = Math.atan2(alfaNext.x - alfaPt.x, alfaNext.z - alfaPt.z);
+            p3KartRig.setHeadlights(useKartLights);
+            p3KartRig.root.position.set(alfaPt.x + 2.1, alfaPt.y + 0.16, alfaPt.z);
+            p3KartRig.root.rotation.set(0, alfaYaw, 0);
+            const alfaBot = parkBots[1];
+            if (alfaBot) {
+              alfaBot.rig.root.visible = true;
+              alfaBot.rig.root.scale.setScalar(0.56);
+              alfaBot.rig.root.position.set(alfaPt.x + 2.1, alfaPt.y + 0.72, alfaPt.z);
+              alfaBot.rig.root.rotation.set(0, alfaYaw, 0);
+            }
+          } else if (parkBots[1]) {
+            parkBots[1].rig.root.visible = false;
+          }
           p4KartRig.root.visible = false;
         } else {
           const oppEntry = remotePlayers.get(kr.opponentId);
@@ -14807,12 +14857,19 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           player.z - OXXO_PARK_CENTER.z
         );
         parkBots.forEach((b, idx) => {
+          if (idx === 1 && jumpRopeRef.current.active) return;
           const botActive =
             parkBotCountRef.current > idx || parkLobbyStateRef.current.seatIndex >= 0 || distToPark < 28;
           b.rig.root.visible = botActive;
           if (!botActive) return;
           const sway = Math.sin(t * 2.2 + b.phase);
-          b.rig.root.position.y = 0.14 + Math.max(0, sway) * 0.05;
+          b.rig.root.scale.setScalar(0.84);
+          b.rig.root.position.set(
+            b.spot.x,
+            0.14 + Math.max(0, sway) * 0.05,
+            b.spot.z
+          );
+          b.rig.root.rotation.set(0, b.spot.yaw, 0);
           b.rig.headGroup.rotation.y = Math.sin(t * 1.4 + b.phase) * 0.35;
           b.rig.leftArmGroup.rotation.x = -0.25 + sway * 0.25;
           b.rig.rightArmGroup.rotation.x = -0.25 - sway * 0.25;
@@ -16631,8 +16688,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     retroAudio.playStart(sfxEnabled, volume);
     triggerAndroidHaptic(hapticsEnabled, 20);
     setMinigamesOpen(false);
-    soloAiActiveRef.current = sessionConfig.mode === 'solo';
-    const oppName = isLocalSplit ? sessionConfig.p2Name : '🤖 Rival IA';
+    soloAiActiveRef.current = parkBotCountRef.current > 0;
+    const oppName = isLocalSplit
+      ? sessionConfig.p2Name
+      : parkBotCountRef.current >= 2
+        ? '🤖 Robotina y Alfa-5'
+        : parkBotCountRef.current === 1
+          ? '🤖 Robotina (Bot)'
+          : 'Solo';
 
     if (id === 'parkour') {
       teleportQueueRef.current = {
@@ -21580,6 +21643,43 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             </div>
 
             <div className="flex-1 overflow-y-auto p-3 space-y-2">
+              {/* Choose 0 / 1 / 2 Smart Robot Bots (Robotina & Alfa-5 ONLY) for ALL minigames */}
+              <div className="p-2 bg-[#f1f5f9] border-2 border-[#64748b] flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-pixel text-[10px] text-[#1e293b]">
+                    🤖 Bots Robot (grises)
+                  </p>
+                  <p className="font-body text-[9px] text-[#475569] truncate">
+                    {parkBotCount === 0
+                      ? 'Sin bots (solo tú / jugadores reales)'
+                      : parkBotCount === 1
+                        ? 'Robotina'
+                        : 'Robotina + Alfa-5'}
+                  </p>
+                </div>
+                <div className="flex gap-1 shrink-0">
+                  {[0, 1, 2].map((count) => (
+                    <button
+                      key={count}
+                      type="button"
+                      onClick={() => {
+                        retroAudio.playClick(sfxEnabled, volume);
+                        if (count > 0) retroAudio.playRobotBeep(sfxEnabled, volume);
+                        setParkBotCount(count);
+                        parkBotCountRef.current = count;
+                        parkLobbyStateRef.current.botCount = count;
+                      }}
+                      className={`px-2 py-1 border-2 font-pixel text-[10px] ${
+                        parkBotCount === count
+                          ? 'bg-[#475569] border-[#0f172a] text-white'
+                          : 'bg-white border-[#94a3b8] text-[#334155]'
+                      }`}
+                    >
+                      {count}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="p-2 bg-[#fff5f6] border-2 border-[#c81f37] space-y-1.5">
                 <div className="grid grid-cols-3 gap-1">
                   {KART_TRACK_CHOICES.map((tOpt) => (

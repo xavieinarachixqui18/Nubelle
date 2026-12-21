@@ -825,7 +825,19 @@ async function startServer() {
         const accepted = Boolean(msg.accepted);
         const targetEntry = currentRoom.players.get(targetId);
         if (accepted && targetEntry) {
-          stopRopeMatch(currentRoom);
+          const roomRef = currentRoom;
+          stopRopeMatch(roomRef);
+          const roomEntries = Array.from(roomRef.players.entries()).slice(0, 4);
+          const participants = roomEntries.map(([id]) => id);
+          if (!participants.includes(targetId)) participants[0] = targetId;
+          if (!participants.includes(clientId) && participants.length < 4) participants.push(clientId);
+          const names: Record<string, string> = {};
+          const wins: Record<string, number> = {};
+          participants.forEach((pid) => {
+            const pEnt = roomRef.players.get(pid);
+            names[pid] = pEnt?.state.name || 'Jugador';
+            wins[pid] = 0;
+          });
           const ropeMatch: RopeMatchState = {
             active: true,
             phase: 'countdown',
@@ -833,34 +845,29 @@ async function startServer() {
             level: 1,
             radPerSec: 3.1,
             startedAtMs: 0,
-            participants: [targetId, clientId],
-            names: {
-              [targetId]: targetEntry.state.name,
-              [clientId]: entry.state.name,
-            },
-            wins: {
-              [targetId]: 0,
-              [clientId]: 0,
-            },
+            participants,
+            names,
+            wins,
             countdownTimer: null,
             speedInterval: null,
           };
-          currentRoom.ropeMatch = ropeMatch;
+          roomRef.ropeMatch = ropeMatch;
           const startPayload = {
             type: 'rope:start',
             challengerId: targetId,
             challengerName: targetEntry.state.name,
             opponentId: clientId,
             opponentName: entry.state.name,
+            participantIds: participants,
+            participantNames: names,
             countdownSec: 3,
           };
-          if (targetEntry.ws.readyState === WebSocket.OPEN) {
-            targetEntry.ws.send(JSON.stringify(startPayload));
-          }
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify(startPayload));
-          }
-          const roomRef = currentRoom;
+          participants.forEach((pid) => {
+            const pEnt = roomRef.players.get(pid);
+            if (pEnt && pEnt.ws.readyState === WebSocket.OPEN) {
+              pEnt.ws.send(JSON.stringify(startPayload));
+            }
+          });
           ropeMatch.countdownTimer = setTimeout(() => {
             if (!roomRef.ropeMatch || !roomRef.ropeMatch.active) return;
             roomRef.ropeMatch.phase = 'playing';
@@ -1029,39 +1036,46 @@ async function startServer() {
         const accepted = Boolean(msg.accepted);
         const targetEntry = currentRoom.players.get(targetId);
         if (accepted && targetEntry) {
-          stopRaceMatch(currentRoom);
+          const roomRef = currentRoom;
+          stopRaceMatch(roomRef);
+          const roomEntries = Array.from(roomRef.players.entries()).slice(0, 4);
+          const participants = roomEntries.map(([id]) => id);
+          if (!participants.includes(targetId)) participants[0] = targetId;
+          if (!participants.includes(clientId) && participants.length < 4) participants.push(clientId);
+          const names: Record<string, string> = {};
+          const laps: Record<string, number> = {};
+          participants.forEach((pid) => {
+            const pEnt = roomRef.players.get(pid);
+            names[pid] = pEnt?.state.name || 'Corredor';
+            laps[pid] = 1;
+          });
           const raceMatch: RaceMatchState = {
             active: true,
             phase: 'countdown',
             targetLaps: 3,
-            participants: [targetId, clientId],
-            names: {
-              [targetId]: targetEntry.state.name,
-              [clientId]: entry.state.name,
-            },
-            laps: {
-              [targetId]: 1,
-              [clientId]: 1,
-            },
+            participants,
+            names,
+            laps,
             timer: null,
           };
-          currentRoom.raceMatch = raceMatch;
+          roomRef.raceMatch = raceMatch;
           const startPayload = {
             type: 'race:start',
             challengerId: targetId,
             challengerName: targetEntry.state.name,
             opponentId: clientId,
             opponentName: entry.state.name,
+            participantIds: participants,
+            participantNames: names,
             countdownSec: 3,
             targetLaps: 3,
           };
-          if (targetEntry.ws.readyState === WebSocket.OPEN) {
-            targetEntry.ws.send(JSON.stringify(startPayload));
-          }
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify(startPayload));
-          }
-          const roomRef = currentRoom;
+          participants.forEach((pid) => {
+            const pEnt = roomRef.players.get(pid);
+            if (pEnt && pEnt.ws.readyState === WebSocket.OPEN) {
+              pEnt.ws.send(JSON.stringify(startPayload));
+            }
+          });
           raceMatch.timer = setTimeout(() => {
             if (!roomRef.raceMatch || !roomRef.raceMatch.active) return;
             roomRef.raceMatch.phase = 'racing';

@@ -335,7 +335,7 @@ export const EQUILIBRION_ARENA = {
   name: 'Equilibrion · Volcán y Cadena',
   cx: -320,
   cz: 260,
-  chainLength: 74,
+  chainLength: 480,
   bankY: 6.2,
   chainY: 6.1,
 };

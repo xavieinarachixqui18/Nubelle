@@ -310,38 +310,32 @@ export function buildEquilibrionArena(
   const bankTopY = EQUILIBRION_ARENA.bankY;
   const chainTopY = EQUILIBRION_ARENA.chainY;
 
-  // Each of the 12 main platforms is 30% longer while keeping crisp 1.2m jump gaps between them.
-  // Followed by:
-  // - 1 short 3D-reset platform (70% shorter: 1.56m vs 5.2m) that exits 8-bit 2D mode back to 3D
-  // - 3 finale swaying tightrope balance cords in 3D before the finish crown!
+  // Equilibrion jump physics: speed = 10.5 m/s, jump vy = 11.4 m/s, gravity = 21.0 m/s²
+  // Max flat horizontal jump distance = 10.5 * (2 * 11.4 / 21.0) = 11.40m
+  // Gap = EXACT 95% of max jump distance = 10.83m!
+  // 32 platforms (28 main + 1 short 3D-reset pad + 3 finale swaying tightropes) => ~485m (~5x longer!)
   interface PlatformDef {
     rawLen: number;
     scaledLen?: number;
     yOff: number;
     kind: 'main' | 'reset3d' | 'balance_rope';
   }
-  const BASE_PLATFORM_SPECS: PlatformDef[] = [
-    { rawLen: 4.0, yOff: 0.0, kind: 'main' },
-    { rawLen: 4.0, yOff: 1.35, kind: 'main' },
-    { rawLen: 4.0, yOff: -0.15, kind: 'main' },
-    { rawLen: 4.0, yOff: 1.5, kind: 'main' },
-    { rawLen: 4.0, yOff: 0.05, kind: 'main' },
-    { rawLen: 4.2, yOff: 1.7, kind: 'main' },
-    { rawLen: 4.0, yOff: -0.1, kind: 'main' },
-    { rawLen: 4.0, yOff: 1.55, kind: 'main' },
-    { rawLen: 4.0, yOff: -0.15, kind: 'main' },
-    { rawLen: 4.0, yOff: 1.4, kind: 'main' },
-    { rawLen: 3.6, yOff: 0.05, kind: 'main' },
-    { rawLen: 3.0, yOff: 1.05, kind: 'main' },
-    // Short 3D-reset platform (70% shorter than a standard 5.2m platform -> 1.56m)
-    { rawLen: 5.2, scaledLen: 5.2 * 0.3, yOff: 0.25, kind: 'reset3d' },
-    // 3 finale swaying tightrope balance platforms in 3D
-    { rawLen: 5.4, scaledLen: 5.4, yOff: 0.45, kind: 'balance_rope' },
-    { rawLen: 5.4, scaledLen: 5.4, yOff: 0.95, kind: 'balance_rope' },
-    { rawLen: 5.4, scaledLen: 5.4, yOff: 0.55, kind: 'balance_rope' },
-  ];
+  const BASE_PLATFORM_SPECS: PlatformDef[] = [];
+  for (let i = 0; i < 28; i++) {
+    // Gentle vertical wave (±0.28m) so every 10.83m (95%) jump gap stays fair & clearable!
+    const yOff = i === 0 || i === 27 ? 0.0 : Math.sin(i * 0.85) * 0.28;
+    const rawLen = i % 5 === 0 ? 4.1 : i % 3 === 0 ? 3.6 : 3.4;
+    BASE_PLATFORM_SPECS.push({ rawLen, yOff, kind: 'main' });
+  }
+  // Short 3D-reset platform (70% shorter than a standard 5.2m platform -> 1.56m)
+  BASE_PLATFORM_SPECS.push({ rawLen: 5.2, scaledLen: 5.2 * 0.3, yOff: 0.05, kind: 'reset3d' });
+  // 3 finale swaying tightrope balance platforms in 3D
+  BASE_PLATFORM_SPECS.push({ rawLen: 5.4, scaledLen: 5.4, yOff: 0.1, kind: 'balance_rope' });
+  BASE_PLATFORM_SPECS.push({ rawLen: 5.4, scaledLen: 5.4, yOff: 0.2, kind: 'balance_rope' });
+  BASE_PLATFORM_SPECS.push({ rawLen: 5.4, scaledLen: 5.4, yOff: 0.1, kind: 'balance_rope' });
+
   const LENGTH_MULT = 1.3;
-  const JUMP_GAP = 1.2;
+  const JUMP_GAP = 10.83; // Exact 95% of 11.40m max horizontal jump distance
   const scaledLengths = BASE_PLATFORM_SPECS.map((d) =>
     d.scaledLen !== undefined ? d.scaledLen : d.rawLen * LENGTH_MULT
   );
@@ -503,9 +497,9 @@ export function buildEquilibrionArena(
     retroSwapList.push({ mesh, mat3d, mat8bit });
   };
 
-  // 1. Molten Lava Lake (Caldera Floor)
+  // 1. Molten Lava Lake (Elongated 5x Caldera Canyon Floor)
   const lavaLake = new THREE.Mesh(
-    tGeo(new THREE.CircleGeometry(162, 36)),
+    tGeo(new THREE.PlaneGeometry(240, totalChainSpan + 140)),
     lavaMat
   );
   lavaLake.rotation.x = -Math.PI / 2;
@@ -513,46 +507,44 @@ export function buildEquilibrionArena(
   group.add(lavaLake);
   regSwap(lavaLake, lavaMat, retroLavaMat);
 
-  // 2. Towering Volcanic Crater Wall Ring (sloped basalt ridges + glowing cracks)
-  const wallSegments = 24;
-  const wallGeo = tGeo(new THREE.ConeGeometry(16, 46, 6));
+  // 2. Towering Volcanic Canyon Wall Ring (elongated around the 5x longer chain, shared geo for FPS!)
+  const wallSegments = 30;
+  const wallGeo = tGeo(new THREE.ConeGeometry(22, 52, 6));
+  const veinMat = tMat(new THREE.MeshBasicMaterial({ color: 0xff5e14 }));
+  const veinGeo = tGeo(new THREE.BoxGeometry(1.6, 28, 0.9));
   const ventPositions: Array<[number, number]> = [];
   for (let i = 0; i < wallSegments; i++) {
     const a = (i / wallSegments) * Math.PI * 2;
-    const dist = 94 + (i % 3) * 9;
-    const wx = cx + Math.cos(a) * dist;
-    const wz = cz + Math.sin(a) * dist;
+    const radX = 88 + (i % 3) * 12;
+    const radZ = chainHalfLen + 48 + (i % 2) * 10;
+    const wx = cx + Math.cos(a) * radX;
+    const wz = cz + Math.sin(a) * radZ;
     const peakMat = i % 2 === 0 ? basaltMat : darkRockMat;
     const peak = new THREE.Mesh(wallGeo, peakMat);
-    peak.position.set(wx, 18 + (i % 4) * 3, wz);
-    peak.scale.set(1.75 + (i % 3) * 0.35, 1.0 + (i % 3) * 0.24, 1.6);
+    peak.position.set(wx, 20 + (i % 4) * 3, wz);
+    peak.scale.set(1.9 + (i % 3) * 0.3, 1.0 + (i % 3) * 0.22, 1.8);
     peak.rotation.y = a + i * 0.4;
     group.add(peak);
     regSwap(peak, peakMat, i % 2 === 0 ? retroBasaltMat : retroDarkRockMat);
 
     if (i % 3 === 0) {
-      // Glowing lava vein running down crater inner wall
-      const veinMat = tMat(new THREE.MeshBasicMaterial({ color: 0xff5e14 }));
-      const vein = new THREE.Mesh(
-        tGeo(new THREE.BoxGeometry(1.4, 24, 0.8)),
-        veinMat
-      );
+      const vein = new THREE.Mesh(veinGeo, veinMat);
       vein.position.set(
-        cx + Math.cos(a) * (dist - 10),
-        10.5,
-        cz + Math.sin(a) * (dist - 10)
+        cx + Math.cos(a) * (radX - 10),
+        12,
+        cz + Math.sin(a) * (radZ - 10)
       );
       vein.lookAt(cx, 8, cz);
-      vein.rotation.x += 0.28;
+      vein.rotation.x += 0.24;
       group.add(vein);
       ventPositions.push([
-        cx + Math.cos(a) * (dist - 6),
-        cz + Math.sin(a) * (dist - 6),
+        cx + Math.cos(a) * (radX - 6),
+        cz + Math.sin(a) * (radZ - 6),
       ]);
     }
   }
 
-  // Outer low-poly dark caldera rim so horizon feels closed & dramatic
+  // Outer low-poly dark caldera rim enclosing the entire 5x canyon
   const rimMat3d = tMat(
     new THREE.MeshBasicMaterial({
       color: 0x261519,
@@ -561,10 +553,11 @@ export function buildEquilibrionArena(
     })
   );
   const rimRing = new THREE.Mesh(
-    tGeo(new THREE.CylinderGeometry(120, 138, 24, 24, 1, true)),
+    tGeo(new THREE.CylinderGeometry(chainHalfLen + 78, chainHalfLen + 92, 32, 24, 1, true)),
     rimMat3d
   );
-  rimRing.position.set(cx, 11, cz);
+  rimRing.scale.set(0.42, 1, 1);
+  rimRing.position.set(cx, 15, cz);
   group.add(rimRing);
   regSwap(rimRing, rimMat3d, retroRimMat);
 
@@ -670,58 +663,23 @@ export function buildEquilibrionArena(
     cursorZ += segLen + JUMP_GAP;
   }
 
-  // Anchor sway zones (segments 2..3, 7..8) + 3 individual swaying finale balance ropes (13, 14, 15)!
+  // Anchor sway zones spread along the 5x course + 3 individual swaying finale balance ropes!
+  const ropeStartIdx = rawSegBounds.length - 3;
   const swayZones: SwayZone[] = [
-    {
-      zMin: rawSegBounds[2][0] - 0.3,
-      zMax: rawSegBounds[3][1] + 0.3,
-      freq: 2.35,
-      phase: 0,
-      amp: 2.1,
-      currentX: 0,
-      prevX: 0,
-    },
-    {
-      zMin: rawSegBounds[7][0] - 0.3,
-      zMax: rawSegBounds[8][1] + 0.3,
-      freq: 2.7,
-      phase: 1.8,
-      amp: 2.3,
-      currentX: 0,
-      prevX: 0,
-    },
-    // Finale balance ropes (#13, #14, #15) sway dynamically in 3D as a true balance gauntlet!
-    {
-      zMin: rawSegBounds[13][0] - 0.25,
-      zMax: rawSegBounds[13][1] + 0.25,
-      freq: 2.25,
-      phase: 0.4,
-      amp: 2.4,
-      currentX: 0,
-      prevX: 0,
-    },
-    {
-      zMin: rawSegBounds[14][0] - 0.25,
-      zMax: rawSegBounds[14][1] + 0.25,
-      freq: 2.85,
-      phase: 2.1,
-      amp: 2.85,
-      currentX: 0,
-      prevX: 0,
-    },
-    {
-      zMin: rawSegBounds[15][0] - 0.25,
-      zMax: rawSegBounds[15][1] + 0.25,
-      freq: 2.55,
-      phase: 4.0,
-      amp: 2.2,
-      currentX: 0,
-      prevX: 0,
-    },
+    { zMin: rawSegBounds[2][0] - 0.3, zMax: rawSegBounds[4][1] + 0.3, freq: 2.1, phase: 0, amp: 2.0, currentX: 0, prevX: 0 },
+    { zMin: rawSegBounds[9][0] - 0.3, zMax: rawSegBounds[11][1] + 0.3, freq: 2.35, phase: 1.4, amp: 2.15, currentX: 0, prevX: 0 },
+    { zMin: rawSegBounds[16][0] - 0.3, zMax: rawSegBounds[18][1] + 0.3, freq: 2.55, phase: 2.6, amp: 2.25, currentX: 0, prevX: 0 },
+    { zMin: rawSegBounds[22][0] - 0.3, zMax: rawSegBounds[24][1] + 0.3, freq: 2.7, phase: 0.9, amp: 2.35, currentX: 0, prevX: 0 },
+    // Finale balance ropes sway dynamically in 3D as a true balance gauntlet!
+    { zMin: rawSegBounds[ropeStartIdx][0] - 0.25, zMax: rawSegBounds[ropeStartIdx][1] + 0.25, freq: 2.25, phase: 0.4, amp: 2.4, currentX: 0, prevX: 0 },
+    { zMin: rawSegBounds[ropeStartIdx + 1][0] - 0.25, zMax: rawSegBounds[ropeStartIdx + 1][1] + 0.25, freq: 2.85, phase: 2.1, amp: 2.85, currentX: 0, prevX: 0 },
+    { zMin: rawSegBounds[ropeStartIdx + 2][0] - 0.25, zMax: rawSegBounds[ropeStartIdx + 2][1] + 0.25, freq: 2.55, phase: 4.0, amp: 2.2, currentX: 0, prevX: 0 },
   ];
   const skullZoneRanges: Array<[number, number]> = [
-    [rawSegBounds[5][0] - 0.6, rawSegBounds[5][1] + 0.6],
-    [rawSegBounds[9][0] - 0.6, rawSegBounds[10][1] + 0.6],
+    [rawSegBounds[5][0] - 0.6, rawSegBounds[7][1] + 0.6],
+    [rawSegBounds[12][0] - 0.6, rawSegBounds[14][1] + 0.6],
+    [rawSegBounds[19][0] - 0.6, rawSegBounds[21][1] + 0.6],
+    [rawSegBounds[25][0] - 0.6, rawSegBounds[27][1] + 0.6],
   ];
 
   const isInSkullZone = (z: number) =>
@@ -905,8 +863,9 @@ export function buildEquilibrionArena(
   const retroPinkMat = tMat(
     new THREE.MeshBasicMaterial({ color: 0xff2ad4 })
   );
-  [2, 7].forEach((segIdx) => {
+  [3, 10, 17, 23].forEach((segIdx) => {
     const seg = chainSegments[segIdx];
+    if (!seg) return;
     const rz = (seg.z0 + seg.z1) * 0.5;
     const ry = seg.baseY + 1.45;
     const rg = new THREE.Group();
@@ -926,14 +885,14 @@ export function buildEquilibrionArena(
     });
   });
 
-  // 5. Jumping Skulls erupting out of the lava right inside scaled jump gaps! (Always crisp 3D!)
+  // 5. Jumping Skulls erupting out of the lava inside the 95% jump gaps! (Always crisp 3D!)
   const skulls: SkullHazard[] = [];
-  const skullCoords: Array<[number, number, number]> = [
-    [cx, chainSegments[4].z1 + JUMP_GAP * 0.5, 0.0],
-    [cx, chainSegments[5].z1 + JUMP_GAP * 0.5, 2.2],
-    [cx, chainSegments[9].z1 + JUMP_GAP * 0.5, 1.1],
-    [cx, chainSegments[10].z1 + JUMP_GAP * 0.5, 3.6],
-  ];
+  const skullGapIndices = [5, 7, 12, 14, 19, 21, 25, 27];
+  const skullCoords: Array<[number, number, number]> = skullGapIndices.map((gi, k) => [
+    cx,
+    chainSegments[gi].z1 + JUMP_GAP * 0.5,
+    (k * 1.15) % (Math.PI * 2),
+  ]);
   const craniumGeo = tGeo(new THREE.SphereGeometry(0.95, 16, 14));
   const jawGeo = tGeo(new THREE.BoxGeometry(1.12, 0.72, 0.92));
   const eyeGeo = tGeo(new THREE.SphereGeometry(0.24, 10, 8));
@@ -1137,11 +1096,11 @@ export function buildEquilibrionArena(
       // Movement mode:
       // - Normal 3D: keep side-to-side horizontal sway (X) and static stepped elevations (Y)
       // - 8-bit 2D:  center X smoothly on main platforms and move them UP & DOWN vertically (Y)!
-      // - Finale balance ropes (swayZone index >= 2) always sway in 3D!
+      // - Finale balance ropes (last 3 swayZones) always sway in 3D!
       for (let i = 0; i < swayZones.length; i++) {
         const sz = swayZones[i];
         sz.prevX = sz.currentX;
-        const isFinaleRope = i >= 2;
+        const isFinaleRope = i >= swayZones.length - 3;
         sz.currentX = isRetroMode && !isFinaleRope
           ? THREE.MathUtils.damp(sz.currentX, 0, 10, dt)
           : Math.sin(elapsed * sz.freq + sz.phase) * sz.amp;
@@ -1268,7 +1227,7 @@ export function buildEquilibrionArena(
     getStartPos: () => ({ x: cx, y: bankTopY, z: startBankZ - 1.5 }),
     getFinishPos: () => ({ x: cx, y: bankTopY, z: finishBankZ }),
     isInArenaBounds: (x: number, z: number) =>
-      Math.hypot(x - cx, z - cz) <= 116,
+      Math.abs(x - cx) <= 86 && Math.abs(z - cz) <= chainHalfLen + 42,
     sampleSurfaceAt: (
       x: number,
       z: number,

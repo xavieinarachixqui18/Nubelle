@@ -27,6 +27,13 @@ import {
   EquilibrionArenaSystem,
 } from './buildEquilibrionArena';
 import {
+  buildCampusLuminarias,
+  CampusDayCycle,
+  createCobblestoneCourtyardTexture,
+  createRealisticAsphaltTexture,
+  createStonePaverTexture,
+} from './buildCampusMaterialsAndLamps';
+import {
   AABB,
   CAMPUS_BOUNDS,
   CAMPUS_STREETS,
@@ -199,6 +206,7 @@ export interface SchoolWorld {
     activeSeesawId?: string | null,
     seesawBoostPhase?: number
   ) => void;
+  updateDayCycleLamps: (cycle: CampusDayCycle, elapsed: number) => void;
   dispose: () => void;
 }
 
@@ -544,20 +552,38 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     fadeOccluders.push({ ...box, entries, doorColliderIndex });
   };
 
+  const courtyardCobbleTex = trackTex(
+    createCobblestoneCourtyardTexture(maxAnisotropy, 16, 13)
+  );
+  const walkwayPaverTex = trackTex(
+    createStonePaverTexture(maxAnisotropy, 6, 14, '#f2dde7')
+  );
+  const sidewalkPaverTex = trackTex(
+    createStonePaverTexture(maxAnisotropy, 18, 14, '#d9e0ea')
+  );
+  const asphaltHorizTex = trackTex(
+    createRealisticAsphaltTexture(maxAnisotropy, true, 16)
+  );
+  const asphaltVertTex = trackTex(
+    createRealisticAsphaltTexture(maxAnisotropy, false, 16)
+  );
   const grassMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xb9efc1, roughness: 0.92, metalness: 0 })
   );
   const courtyardMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xfff3f8, roughness: 0.8, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ map: courtyardCobbleTex, roughness: 0.86, metalness: 0.03 })
   );
   const walkwayMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xffe0ee, roughness: 0.72, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ map: walkwayPaverTex, roughness: 0.8, metalness: 0.03 })
   );
   const asphaltMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x3b4459, roughness: 0.88, metalness: 0.04 })
+    new THREE.MeshStandardMaterial({ map: asphaltHorizTex, roughness: 0.92, metalness: 0.05 })
+  );
+  const asphaltVertMat = trackMat(
+    new THREE.MeshStandardMaterial({ map: asphaltVertTex, roughness: 0.92, metalness: 0.05 })
   );
   const sidewalkMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xd9e0ee, roughness: 0.78, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ map: sidewalkPaverTex, roughness: 0.84, metalness: 0.03 })
   );
   const whiteMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.05 })
@@ -662,12 +688,16 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
 
   const westRoad = new THREE.Mesh(
     trackGeo(new THREE.PlaneGeometry(26, 420)),
-    asphaltMat
+    asphaltVertMat
   );
   westRoad.rotation.x = -Math.PI / 2;
   westRoad.position.set(-121, -0.02, 0);
   westRoad.receiveShadow = true;
   group.add(westRoad);
+
+  // Real street & courtyard luminarias with dynamic day-cycle lighting
+  const campusLuminarias = buildCampusLuminarias({ trackGeo, trackMat });
+  group.add(campusLuminarias.group);
 
   // Sidewalks around school block
   const sidewalk = new THREE.Mesh(
@@ -2502,6 +2532,10 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       kartTrack.update(elapsed, dt);
       findRabbit.update(elapsed);
       parkour.update(elapsed);
+    },
+    updateDayCycleLamps: (cycle: CampusDayCycle, elapsed: number) => {
+      if (isolatedMode !== 'none') return;
+      campusLuminarias.updateDayCycle(cycle, elapsed);
     },
     dispose: () => {
       kartTrack.dispose();
