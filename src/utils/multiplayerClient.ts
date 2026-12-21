@@ -19,7 +19,8 @@ export type MultiplayerGameId =
   | 'mini_scream'
   | 'tag'
   | 'parkour'
-  | 'tomato_soccer';
+  | 'tomato_soccer'
+  | 'equilibrion';
 
 export interface GameSessionConfig {
   mode: MultiplayerMode;

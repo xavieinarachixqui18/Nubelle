@@ -23,6 +23,10 @@ import {
   RainbowParkourSystem,
 } from './buildRainbowParkour';
 import {
+  buildEquilibrionArena,
+  EquilibrionArenaSystem,
+} from './buildEquilibrionArena';
+import {
   AABB,
   CAMPUS_BOUNDS,
   CAMPUS_STREETS,
@@ -176,6 +180,7 @@ export interface SchoolWorld {
   kartTrack: KartTrackSystem;
   findRabbit: FindRabbitRoomSystem;
   parkour: RainbowParkourSystem;
+  equilibrion: EquilibrionArenaSystem;
   getPrefects: () => PrefectSnapshot[];
   updateNPCs: (dt: number, elapsed: number) => void;
   transformNearestNpcToSheep: (
@@ -185,6 +190,7 @@ export interface SchoolWorld {
   ) => { hit: boolean; name: string; x: number; z: number };
   setRaceOnlyMode: (active: boolean) => void;
   setParkourOnlyMode: (active: boolean) => void;
+  setEquilibrionOnlyMode: (active: boolean) => void;
   updateDynamicProps: (
     dt: number,
     elapsed: number,
@@ -2336,6 +2342,16 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     maxAnisotropy,
   });
 
+  // 11. EQUILIBRION (Volcano + Chain Balance Arena, hidden unless playing)
+  const equilibrion = buildEquilibrionArena({
+    trackGeo,
+    trackMat,
+    trackTex,
+    maxAnisotropy,
+  });
+  equilibrion.group.visible = false;
+  group.add(equilibrion.group);
+
   const repairAllBreakables = () => {
     for (let i = 0; i < breakables.length; i++) {
       const b = breakables[i];
@@ -2360,9 +2376,9 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     }
   };
 
-  let isolatedMode: 'none' | 'race' | 'parkour' = 'none';
+  let isolatedMode: 'none' | 'race' | 'parkour' | 'equilibrion' = 'none';
   const savedWorldChildVis = new Map<THREE.Object3D, boolean>();
-  const applyIsolatedMode = (next: 'none' | 'race' | 'parkour') => {
+  const applyIsolatedMode = (next: 'none' | 'race' | 'parkour' | 'equilibrion') => {
     if (next === isolatedMode) return;
     // Restore previous visibility first before switching or disabling
     if (isolatedMode !== 'none') {
@@ -2372,10 +2388,16 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       savedWorldChildVis.clear();
       kartTrack.setRaceHorizonVisible(false);
       parkour.setParkourHorizonVisible(false);
+      equilibrion.group.visible = false;
     }
     isolatedMode = next;
-    if (next === 'race' || next === 'parkour') {
-      const keepGroup = next === 'race' ? kartTrack.group : parkour.group;
+    if (next === 'race' || next === 'parkour' || next === 'equilibrion') {
+      const keepGroup =
+        next === 'race'
+          ? kartTrack.group
+          : next === 'parkour'
+            ? parkour.group
+            : equilibrion.group;
       for (let i = 0; i < group.children.length; i++) {
         const ch = group.children[i];
         if (ch === keepGroup) continue;
@@ -2384,7 +2406,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       }
       keepGroup.visible = true;
       if (next === 'race') kartTrack.setRaceHorizonVisible(true);
-      else parkour.setParkourHorizonVisible(true);
+      else if (next === 'parkour') parkour.setParkourHorizonVisible(true);
     }
   };
   const setRaceOnlyMode = (active: boolean) => {
@@ -2392,6 +2414,9 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   };
   const setParkourOnlyMode = (active: boolean) => {
     applyIsolatedMode(active ? 'parkour' : isolatedMode === 'parkour' ? 'none' : isolatedMode);
+  };
+  const setEquilibrionOnlyMode = (active: boolean) => {
+    applyIsolatedMode(active ? 'equilibrion' : isolatedMode === 'equilibrion' ? 'none' : isolatedMode);
   };
 
   return {
@@ -2415,11 +2440,13 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     jumpRope,
     findRabbit,
     parkour,
+    equilibrion,
     getPrefects: npcSystem.getPrefects,
     updateNPCs: npcSystem.update,
     transformNearestNpcToSheep: npcSystem.transformNearestToSheep,
     setRaceOnlyMode,
     setParkourOnlyMode,
+    setEquilibrionOnlyMode,
     updateDynamicProps: (
       dt: number,
       elapsed: number,
@@ -2432,6 +2459,10 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       }
       if (isolatedMode === 'parkour') {
         parkour.update(elapsed);
+        return;
+      }
+      if (isolatedMode === 'equilibrion') {
+        equilibrion.update(elapsed, dt);
         return;
       }
       for (let i = 0; i < breakables.length; i++) {

@@ -464,8 +464,8 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                   },
                   {
                     id: 'mini_scream' as MultiplayerGameId,
-                    title: '👻 Míniminijuego (Scream Gigante)',
-                    desc: 'Enanismo contra un Scream 2x cuyos pies crecen cada 10s. ¡Esquívalo o te aplasta con jugo de tomate (3 veces = pierdes)!',
+                    title: '👻 El Scream (Pisotón y Mímica)',
+                    desc: '¡Ahora puedes ser El Scream! Lanza Pisotón (-15% salud o cráter y pie atorado 2s) o Mímica (+15% velocidad y Salto con máscara).',
                   },
                   {
                     id: 'tag' as MultiplayerGameId,
@@ -476,6 +476,11 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                     id: 'parkour' as MultiplayerGameId,
                     title: '☁️ Parkour Arcoíris 50 (Figuras y Giros)',
                     desc: '50 plataformas con formas geométricas, plataformas giratorias, físicas de salto exactas, checkpoints y nube voladora por 1 min 30 s al final. ¡Hasta 4 jugadores!',
+                  },
+                  {
+                    id: 'equilibrion' as MultiplayerGameId,
+                    title: '🌋⛓️ Equilibrion (Volcán y Cadena)',
+                    desc: 'Escenario optimizado de volcán con rocas saltarinas, burbujas, humo y lagartos. ¡Cruza la cadena temblorosa evitando las calaveras!',
                   },
                   {
                     id: 'tomato_soccer' as MultiplayerGameId,

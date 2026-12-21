@@ -329,3 +329,13 @@ export const RAINBOW_PARKOUR_ARENA = {
   endY: 8.4,
   cloudDurationSec: 90,
 };
+
+export const EQUILIBRION_ARENA = {
+  id: 'equilibrion',
+  name: 'Equilibrion · Volcán y Cadena',
+  cx: -320,
+  cz: 260,
+  chainLength: 60,
+  bankY: 6.2,
+  chainY: 6.1,
+};

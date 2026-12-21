@@ -74,6 +74,7 @@ import {
 import {
   ClassSubject,
   DETENTION_ROOM_ID,
+  EQUILIBRION_ARENA,
   generateBalancedLavaBoard,
   JUMP_ROPE_ARENA,
   KART_TRACK_ARENA,
@@ -1970,6 +1971,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   } | null>(null);
 
   // 5. Míniminijuego (Enanismo + Scream Gigante con Pies Crecientes + Jugo de Tomate)
+  const [miniScreamRoleChoice, setMiniScreamRoleChoice] = useState<'survivor' | 'scream'>('survivor');
   const [miniScreamHud, setMiniScreamHud] = useState<{
     active: boolean;
     phase: 'countdown' | 'playing';
@@ -1979,6 +1981,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     p1Stomps: number;
     p2Stomps: number;
     opponentName: string;
+    playerIsScream: boolean;
+    survivorHp: number;
+    timeLeft: number;
+    pisotonCd: number;
+    pisotonPhase: 'none' | 'windup' | 'slam' | 'stuck';
+    pisotonBanner: boolean;
+    mimicActive: boolean;
+    leapCd: number;
   }>({
     active: false,
     phase: 'countdown',
@@ -1988,6 +1998,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     p1Stomps: 0,
     p2Stomps: 0,
     opponentName: '',
+    playerIsScream: false,
+    survivorHp: 100,
+    timeLeft: 60,
+    pisotonCd: 0,
+    pisotonPhase: 'none',
+    pisotonBanner: false,
+    mimicActive: false,
+    leapCd: 0,
   });
   const [incomingMiniInvite, setIncomingMiniInvite] = useState<{
     fromId: string;
@@ -2001,6 +2019,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     opponentId: string;
     opponentName: string;
     isLocal: boolean;
+    reasonText?: string;
   } | null>(null);
   const [tomatoSplashFlash, setTomatoSplashFlash] = useState(false);
   const miniScreamRef = useRef<{
@@ -2025,6 +2044,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     opponentName: string;
     isLocal: boolean;
     autoInvitedOnline: boolean;
+    playerIsScream: boolean;
+    survivorHp: number;
+    timeLeft: number;
+    pisotonPhase: 'none' | 'windup' | 'slam' | 'stuck';
+    pisotonTimer: number;
+    pisotonCd: number;
+    pisotonTargetX: number;
+    pisotonTargetZ: number;
+    mimicActive: boolean;
+    leapCd: number;
+    leapTimer: number;
+    leapVx: number;
+    leapVz: number;
+    survivorMaskTimer: number;
+    craters: Array<{ x: number; z: number; r: number }>;
   }>({
     active: false,
     phase: 'idle',
@@ -2047,10 +2081,76 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     opponentName: '',
     isLocal: false,
     autoInvitedOnline: false,
+    playerIsScream: false,
+    survivorHp: 100,
+    timeLeft: 60,
+    pisotonPhase: 'none',
+    pisotonTimer: 0,
+    pisotonCd: 0,
+    pisotonTargetX: SOCCER_FIELD.cx,
+    pisotonTargetZ: SOCCER_FIELD.cz,
+    mimicActive: false,
+    leapCd: 0,
+    leapTimer: 0,
+    leapVx: 0,
+    leapVz: 0,
+    survivorMaskTimer: 0,
+    craters: [],
   });
   const miniStartQueueRef = useRef<{
     opponentName: string;
     opponentId?: string;
+    isLocal: boolean;
+    playerIsScream?: boolean;
+  } | null>(null);
+  const screamPisotonQueueRef = useRef(false);
+  const screamMimicQueueRef = useRef(false);
+  const screamLeapQueueRef = useRef(false);
+
+  // Equilibrion (Volcán y Cadena — escenario aislado optimizado)
+  const [equilibrionHud, setEquilibrionHud] = useState<{
+    active: boolean;
+    phase: 'countdown' | 'playing';
+    countdown: number;
+    zone: 'bank' | 'chain' | 'sway' | 'skull' | 'finish';
+    progressPct: number;
+    falls: number;
+    opponentName: string;
+  }>({
+    active: false,
+    phase: 'countdown',
+    countdown: 3,
+    zone: 'bank',
+    progressPct: 0,
+    falls: 0,
+    opponentName: '',
+  });
+  const [equilibrionWinner, setEquilibrionWinner] = useState<{
+    winnerName: string;
+    iWon: boolean;
+    falls: number;
+    opponentName: string;
+    isLocal: boolean;
+  } | null>(null);
+  const equilibrionRef = useRef<{
+    active: boolean;
+    phase: 'idle' | 'countdown' | 'playing';
+    countdown: number;
+    falls: number;
+    p1Zone: 'bank' | 'chain' | 'sway' | 'skull' | 'finish';
+    opponentName: string;
+    isLocal: boolean;
+  }>({
+    active: false,
+    phase: 'idle',
+    countdown: 3,
+    falls: 0,
+    p1Zone: 'bank',
+    opponentName: '',
+    isLocal: false,
+  });
+  const equilibrionStartQueueRef = useRef<{
+    opponentName: string;
     isLocal: boolean;
   } | null>(null);
 
@@ -2550,6 +2650,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       opponentName: '',
       isLocal: isLocalSplit,
       autoInvitedOnline: false,
+      playerIsScream: false,
+      survivorHp: 100,
+      timeLeft: 60,
+      pisotonPhase: 'none',
+      pisotonTimer: 0,
+      pisotonCd: 0,
+      pisotonTargetX: SOCCER_FIELD.cx,
+      pisotonTargetZ: SOCCER_FIELD.cz,
+      mimicActive: false,
+      leapCd: 0,
+      leapTimer: 0,
+      leapVx: 0,
+      leapVz: 0,
+      survivorMaskTimer: 0,
+      craters: [],
     };
     setMiniScreamHud({
       active: false,
@@ -2560,8 +2675,35 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       p1Stomps: 0,
       p2Stomps: 0,
       opponentName: '',
+      playerIsScream: false,
+      survivorHp: 100,
+      timeLeft: 60,
+      pisotonCd: 0,
+      pisotonPhase: 'none',
+      pisotonBanner: false,
+      mimicActive: false,
+      leapCd: 0,
     });
     setMiniScreamWinner(null);
+    equilibrionRef.current = {
+      active: false,
+      phase: 'idle',
+      countdown: 3,
+      falls: 0,
+      p1Zone: 'bank',
+      opponentName: '',
+      isLocal: isLocalSplit,
+    };
+    setEquilibrionHud({
+      active: false,
+      phase: 'countdown',
+      countdown: 3,
+      zone: 'bank',
+      progressPct: 0,
+      falls: 0,
+      opponentName: '',
+    });
+    setEquilibrionWinner(null);
 
     if (isLocalSplit && sessionConfig.gameMode === 'manzanotas') {
       manzanotasStartQueueRef.current = { opponentName: sessionConfig.p2Name };
@@ -2601,6 +2743,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       teleportQueueRef.current = {
         x: RAINBOW_PARKOUR_ARENA.startX,
         z: RAINBOW_PARKOUR_ARENA.startZ,
+      };
+    } else if (sessionConfig.gameMode === 'equilibrion') {
+      equilibrionStartQueueRef.current = {
+        opponentName: isLocalSplit ? sessionConfig.p2Name : '🤖 Rival IA',
+        isLocal: true,
       };
     } else if (sessionConfig.gameMode === 'tomato_soccer' && !isOnline) {
       soccerStartQueueRef.current = {
@@ -2931,11 +3078,87 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     let kartBumpCd = 0;
     let stinkToastCd = 0;
 
-    // Pre-allocated Scream Giant Rig & Tomato Juice Puddle Pool for Míniminijuego
+    // Pre-allocated Scream Giant Rig, Pisoton Shadow, Craters, Mask Slap & Tomato Juice Puddle Pool
     const screamGiant: ScreamGiantRig = createScreamGiantRig(maxAniso);
     screamGiant.root.scale.setScalar(1.68);
     screamGiant.root.visible = false;
     scene.add(screamGiant.root);
+
+    // Big foot shadow decal telegraphing exact Pisotón landing spot
+    const pisotonShadowGroup = new THREE.Group();
+    const psInner = new THREE.Mesh(
+      new THREE.CircleGeometry(2.5, 24),
+      new THREE.MeshBasicMaterial({ color: 0x1a0308, transparent: true, opacity: 0.72 })
+    );
+    psInner.rotation.x = -Math.PI / 2;
+    const psRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.28, 2.72, 24),
+      new THREE.MeshBasicMaterial({ color: 0xff1e3c, transparent: true, opacity: 0.92 })
+    );
+    psRing.rotation.x = -Math.PI / 2;
+    psRing.position.y = 0.015;
+    pisotonShadowGroup.add(psInner, psRing);
+    pisotonShadowGroup.position.set(SOCCER_FIELD.cx, 0.09, SOCCER_FIELD.cz);
+    pisotonShadowGroup.visible = false;
+    scene.add(pisotonShadowGroup);
+
+    // Permanent crater meshes created when Scream misses a Pisotón
+    const craterMeshes: THREE.Group[] = [];
+    const craterPitGeo = new THREE.CircleGeometry(2.15, 20);
+    const craterPitMat = new THREE.MeshBasicMaterial({ color: 0x140d0f });
+    const craterRimGeo = new THREE.TorusGeometry(2.18, 0.34, 8, 20);
+    craterRimGeo.rotateX(Math.PI / 2);
+    const craterRimMat = new THREE.MeshStandardMaterial({ color: 0x453538, roughness: 0.95 });
+    const clearScreamCraters = () => {
+      miniScreamRef.current.craters = [];
+      for (let i = 0; i < craterMeshes.length; i++) {
+        scene.remove(craterMeshes[i]);
+      }
+      craterMeshes.length = 0;
+    };
+    const spawnScreamCrater = (cxPos: number, czPos: number) => {
+      miniScreamRef.current.craters.push({ x: cxPos, z: czPos, r: 2.2 });
+      const cg = new THREE.Group();
+      const pit = new THREE.Mesh(craterPitGeo, craterPitMat);
+      pit.rotation.x = -Math.PI / 2;
+      pit.position.y = 0.08;
+      const rim = new THREE.Mesh(craterRimGeo, craterRimMat);
+      rim.position.y = 0.14;
+      cg.add(pit, rim);
+      cg.position.set(cxPos, 0, czPos);
+      scene.add(cg);
+      craterMeshes.push(cg);
+    };
+
+    // Slapped Scream mask visual that floats on the survivor's face after Mimic Leap hit
+    const maskSlapCanvas = document.createElement('canvas');
+    maskSlapCanvas.width = 128;
+    maskSlapCanvas.height = 128;
+    const mctx = maskSlapCanvas.getContext('2d');
+    if (mctx) {
+      mctx.fillStyle = '#f8f7fc';
+      mctx.beginPath();
+      mctx.ellipse(64, 64, 42, 56, 0, 0, Math.PI * 2);
+      mctx.fill();
+      mctx.fillStyle = '#09090d';
+      mctx.beginPath();
+      mctx.ellipse(46, 48, 11, 16, 0.2, 0, Math.PI * 2);
+      mctx.ellipse(82, 48, 11, 16, -0.2, 0, Math.PI * 2);
+      mctx.fill();
+      mctx.beginPath();
+      mctx.ellipse(64, 92, 11, 20, 0, 0, Math.PI * 2);
+      mctx.fill();
+    }
+    const maskSlapTex = new THREE.CanvasTexture(maskSlapCanvas);
+    maskSlapTex.colorSpace = THREE.SRGBColorSpace;
+    const slappedMaskSprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: maskSlapTex, transparent: true })
+    );
+    slappedMaskSprite.scale.set(0.68, 0.84, 1);
+    slappedMaskSprite.visible = false;
+    scene.add(slappedMaskSprite);
+
+    const volcanoSkyColor = new THREE.Color(0x2d0f12);
 
     const tomatoPuddleGeo = new THREE.CircleGeometry(0.65, 16);
     const tomatoPuddleMat = new THREE.MeshStandardMaterial({
@@ -5124,6 +5347,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               opponentName: oppName,
               isLocal: false,
               autoInvitedOnline: true,
+              playerIsScream: false,
+              survivorHp: 100,
+              timeLeft: 60,
+              mimicActive: false,
+              pisotonPhase: 'none',
+              pisotonTimer: 0,
+              pisotonCd: 0,
+              pisotonTargetX: SOCCER_FIELD.cx,
+              pisotonTargetZ: SOCCER_FIELD.cz,
+              leapTimer: 0,
+              leapCd: 0,
+              leapVx: 0,
+              leapVz: 0,
+              survivorMaskTimer: 0,
+              craters: [],
             };
             setMiniScreamWinner(null);
             setTalkModalTarget(null);
@@ -5137,6 +5375,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               p1Stomps: 0,
               p2Stomps: 0,
               opponentName: oppName,
+              playerIsScream: false,
+              survivorHp: 100,
+              timeLeft: 60,
+              mimicActive: false,
+              pisotonPhase: 'none',
+              pisotonCd: 0,
+              leapCd: 0,
+              pisotonBanner: false,
             });
             retroAudio.playCountdownBeep(
               false,
@@ -5582,6 +5828,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
     // Collision check helper (circle vs AABB) + Walkable bridge elevation lookup
     const collidesAt = (nx: number, nz: number, r = 0.42): boolean => {
+      if (equilibrionRef.current.active) return false;
+      if (miniScreamRef.current.active && miniScreamRef.current.craters.length > 0) {
+        const cr = miniScreamRef.current.craters;
+        for (let ci = 0; ci < cr.length; ci++) {
+          if (Math.hypot(nx - cr[ci].x, nz - cr[ci].z) < cr[ci].r + r) {
+            return true;
+          }
+        }
+      }
       if (nx < -335 || nx > 335 || nz < -335 || nz > 335) return true;
       const activeQKind = world.getPowerUpQuestInfo().kind;
       for (let i = 0; i < world.colliders.length; i++) {
@@ -6829,6 +7084,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             baseSpeed *= 1.06;
           }
         }
+        if (miniScreamRef.current.active && isP1 && miniScreamRef.current.playerIsScream) {
+          const msRole = miniScreamRef.current;
+          if (msRole.pisotonPhase === 'stuck' || msRole.pisotonPhase === 'windup') {
+            baseSpeed = 0; // Rooted during Pisotón windup or 2s stuck foot struggle
+          } else if (msRole.mimicActive) {
+            baseSpeed = 10.5 * 1.15; // +15% faster in tiny Mímica form
+          } else {
+            baseSpeed = 10.5 * 0.90; // 10% slower than survivor in normal Scream form
+          }
+        }
         const speed = baseSpeed * Math.min(1, mag);
         const stepX = worldMoveX * speed * delta;
         const stepZ = worldMoveZ * speed * delta;
@@ -6947,17 +7212,33 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       } else {
         const prevY = actor.y;
-        const floorY = groundHeightAt(actor.x, actor.z);
-        const pkHit = world.parkour.sampleSurfaceAt(
-          actor.x,
-          actor.y,
-          actor.z,
-          colR,
-          prevY,
-          delta
-        );
+        const inEquilibrion = equilibrionRef.current.active;
+        const eqHit = inEquilibrion
+          ? world.equilibrion.sampleSurfaceAt(actor.x, actor.z, colR)
+          : null;
+        const floorY = inEquilibrion
+          ? eqHit && eqHit.hit
+            ? eqHit.y
+            : -6
+          : groundHeightAt(actor.x, actor.z);
+        const pkHit = inEquilibrion
+          ? { hit: false, y: 0, platformIndex: -1, isRotating: false, carryDx: 0, carryDz: 0, carryYaw: 0 }
+          : world.parkour.sampleSurfaceAt(
+              actor.x,
+              actor.y,
+              actor.z,
+              colR,
+              prevY,
+              delta
+            );
         const supportY = pkHit.hit && pkHit.y >= floorY ? pkHit.y : floorY;
-        const inParkourZone = world.parkour.isInCourseBounds(actor.x, actor.z);
+        const inParkourZone = !inEquilibrion && world.parkour.isInCourseBounds(actor.x, actor.z);
+        if (eqHit && eqHit.hit && eqHit.zone === 'sway' && actor.grounded && !actor.sittingOn) {
+          actor.x += eqHit.swayDx;
+        }
+        if (inEquilibrion && isP1 && eqHit) {
+          equilibrionRef.current.p1Zone = eqHit.zone;
+        }
 
         // Apply physical carry when standing on a rotating parkour platform
         if (
@@ -7439,6 +7720,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
     let prevRaceOnlyMode = false;
     let prevParkourOnlyMode = false;
+    let prevEquilibrionOnlyMode = false;
     const kartAirMap = new WeakMap<object, { y: number; vy: number; rampCd: number }>();
     const getKartAir = (ks: object) => {
       let st = kartAirMap.get(ks);
@@ -8524,6 +8806,24 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           player2.yaw = -Math.PI * 0.75;
         }
         screamGiant.setFootScale(1);
+        screamGiant.root.scale.setScalar(1.68);
+        clearScreamCraters();
+        pisotonShadowGroup.visible = false;
+        slappedMaskSprite.visible = false;
+        const isP1Scream = Boolean(info.playerIsScream);
+        if (isP1Scream) {
+          player.x = SOCCER_FIELD.cx;
+          player.z = SOCCER_FIELD.cz;
+          player.yaw = 0;
+          nubelle.root.visible = false;
+          if ((isLocalSplit || soloAiActiveRef.current) && p2Rig) {
+            player2.x = SOCCER_FIELD.cx + 7.5;
+            player2.z = SOCCER_FIELD.cz + 6.5;
+            player2.y = 0;
+          }
+        } else {
+          nubelle.root.visible = true;
+        }
         miniScreamRef.current = {
           active: true,
           phase: 'countdown',
@@ -8546,6 +8846,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           opponentName: info.opponentName,
           isLocal: info.isLocal,
           autoInvitedOnline: !info.isLocal,
+          playerIsScream: isP1Scream,
+          survivorHp: 100,
+          timeLeft: 60,
+          pisotonPhase: 'none',
+          pisotonTimer: 0,
+          pisotonCd: 0,
+          pisotonTargetX: SOCCER_FIELD.cx,
+          pisotonTargetZ: SOCCER_FIELD.cz,
+          mimicActive: false,
+          leapCd: 0,
+          leapTimer: 0,
+          leapVx: 0,
+          leapVz: 0,
+          survivorMaskTimer: 0,
+          craters: [],
         };
         setMiniScreamWinner(null);
         setTalkModalTarget(null);
@@ -8558,13 +8873,88 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           p1Stomps: 0,
           p2Stomps: 0,
           opponentName: info.opponentName,
+          playerIsScream: isP1Scream,
+          survivorHp: 100,
+          timeLeft: 60,
+          pisotonCd: 0,
+          pisotonPhase: 'none',
+          pisotonBanner: false,
+          mimicActive: false,
+          leapCd: 0,
         });
         retroAudio.playCountdownBeep(
           false,
           settingsRef.current.sfxEnabled,
           settingsRef.current.volume
         );
-        showToast(`👻 ¡Míniminijuego vs ${info.opponentName}! ¡Esquiva al Scream gigante!`);
+        showToast(
+          isP1Scream
+            ? `👻 ¡Eres El Scream! Usa Pisotón y Mímica para atrapar a ${info.opponentName}`
+            : `👻 ¡Míniminijuego vs ${info.opponentName}! ¡Esquiva al Scream gigante!`
+        );
+      }
+
+      // Start Equilibrion (Volcán y Cadena — isolated arena)
+      if (equilibrionStartQueueRef.current) {
+        const info = equilibrionStartQueueRef.current;
+        equilibrionStartQueueRef.current = null;
+        manzanotasRef.current.active = false;
+        duelRef.current.active = false;
+        jumpRopeRef.current.active = false;
+        kartRaceRef.current.active = false;
+        findRabbitRef.current.active = false;
+        floorLavaRef.current.active = false;
+        miniScreamRef.current.active = false;
+        tagRef.current.active = false;
+        tomatoSoccerRef.current.active = false;
+        clearScreamCraters();
+        nubelle.root.visible = true;
+        const startPos = world.equilibrion.getStartPos();
+        player.sittingOn = null;
+        player.preSitPos = null;
+        player.slideAnim = null;
+        player.x = startPos.x - 1.2;
+        player.y = startPos.y;
+        player.z = startPos.z;
+        player.vy = 0;
+        player.grounded = true;
+        player.yaw = 0;
+        if ((isLocalSplit || soloAiActiveRef.current) && p2Rig) {
+          player2.sittingOn = null;
+          player2.preSitPos = null;
+          player2.slideAnim = null;
+          player2.x = startPos.x + 1.2;
+          player2.y = startPos.y;
+          player2.z = startPos.z;
+          player2.vy = 0;
+          player2.grounded = true;
+          player2.yaw = 0;
+        }
+        equilibrionRef.current = {
+          active: true,
+          phase: 'countdown',
+          countdown: 3,
+          falls: 0,
+          p1Zone: 'bank',
+          opponentName: info.opponentName,
+          isLocal: info.isLocal,
+        };
+        setEquilibrionWinner(null);
+        setEquilibrionHud({
+          active: true,
+          phase: 'countdown',
+          countdown: 3,
+          zone: 'bank',
+          progressPct: 0,
+          falls: 0,
+          opponentName: info.opponentName,
+        });
+        retroAudio.playCountdownBeep(
+          false,
+          settingsRef.current.sfxEnabled,
+          settingsRef.current.volume
+        );
+        showToast('🌋⛓️ ¡Equilibrion! Cruza la cadena del volcán hasta la corona');
       }
 
       // Start Las Traes Minigame
@@ -10142,24 +10532,33 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       const inKartDarkForest =
         kartRaceRef.current.active && kartRaceRef.current.trackTheme === 'dark_forest';
       const inKartRace = kartRaceRef.current.active;
+      const inEquilibrionOnly = equilibrionRef.current.active;
       const inParkourOnly =
         !inKartRace &&
+        !inEquilibrionOnly &&
         !tomatoSoccerRef.current.active &&
         !jumpRopeRef.current.active &&
         !tagRef.current.active &&
         !miniScreamRef.current.active &&
         player.z >= RAINBOW_PARKOUR_ARENA.startZ - 2 &&
         world.parkour.isInCourseBounds(player.x, player.z);
-      if (inKartRace !== prevRaceOnlyMode || inParkourOnly !== prevParkourOnlyMode) {
+      if (
+        inKartRace !== prevRaceOnlyMode ||
+        inParkourOnly !== prevParkourOnlyMode ||
+        inEquilibrionOnly !== prevEquilibrionOnlyMode
+      ) {
         prevRaceOnlyMode = inKartRace;
         prevParkourOnlyMode = inParkourOnly;
+        prevEquilibrionOnlyMode = inEquilibrionOnly;
         if (inKartRace) world.setRaceOnlyMode(true);
+        else if (inEquilibrionOnly) world.setEquilibrionOnlyMode(true);
         else if (inParkourOnly) world.setParkourOnlyMode(true);
         else {
           world.setRaceOnlyMode(false);
           world.setParkourOnlyMode(false);
+          world.setEquilibrionOnlyMode(false);
         }
-        const targetFar = inKartRace ? 310 : inParkourOnly ? 240 : 360;
+        const targetFar = inKartRace ? 310 : inEquilibrionOnly ? 220 : inParkourOnly ? 240 : 360;
         camera.far = targetFar;
         camera.updateProjectionMatrix();
         if (camera2) {
@@ -10186,7 +10585,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         _workSkyColor.lerp(dustSkyTint, dc.cycle === 'night' ? 0.35 : 0.72);
       }
 
-      const targetSkyCol = inDarkForest
+      const targetSkyCol = inEquilibrionOnly
+        ? volcanoSkyColor
+        : inDarkForest
         ? forestSkyColor
         : inKartRace
           ? raceTheme === 'dark_forest'
@@ -10220,7 +10621,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   ? 0.0058
                   : 0.0022;
         const targetFog =
-          inDarkForest || inKartDarkForest
+          inEquilibrionOnly
+            ? 0.0082
+            : inDarkForest || inKartDarkForest
             ? 0.011
             : inKartRace && raceTheme === 'underwater'
               ? 0.0085
@@ -10758,6 +11161,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       // Tick Míniminijuego (Enanismo + Scream Gigante + Jugo de Tomate)
       const ms = miniScreamRef.current;
       screamGiant.root.visible = ms.active;
+      if (!ms.active) {
+        if (pisotonShadowGroup.visible) pisotonShadowGroup.visible = false;
+        if (slappedMaskSprite.visible) slappedMaskSprite.visible = false;
+        if (craterMeshes.length > 0) clearScreamCraters();
+      }
       if (ms.active) {
         const minPitchX = SOCCER_FIELD.cx - (SOCCER_FIELD.width / 2 - 0.8);
         const maxPitchX = SOCCER_FIELD.cx + (SOCCER_FIELD.width / 2 - 0.8);
@@ -10773,6 +11181,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         if (ms.p2Invuln > 0) ms.p2Invuln = Math.max(0, ms.p2Invuln - delta);
 
         if (ms.phase === 'countdown') {
+          if (ms.playerIsScream) {
+            nubelle.root.visible = false;
+            ms.giantX = player.x;
+            ms.giantZ = player.z;
+            ms.giantYaw = player.yaw;
+          }
           const prevC = Math.ceil(ms.countdown);
           ms.countdown = Math.max(0, ms.countdown - delta);
           const nextC = Math.ceil(ms.countdown);
@@ -10794,10 +11208,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
-            showToast('👻 ¡Huye! ¡Los pies de Scream crecen cada 10s!');
+            showToast(
+              ms.playerIsScream
+                ? '👻 ¡Eres El Scream! Usa Pisotón o Mímica + Salto'
+                : '👻 ¡Huye! ¡Los pies de Scream crecen cada 10s!'
+            );
           }
         } else if (ms.phase === 'playing') {
           const isCoordinator = ms.isLocal || Boolean(onlineClient?.getIsHost());
+          if (!ms.playerIsScream) {
           if (isCoordinator) {
             ms.growTimer += delta;
             if (ms.growTimer >= 10.0) {
@@ -10996,7 +11415,351 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               showToast(`🍅 ¡Scream aplastó a ${sessionConfig.p2Name}! (${ms.p2Stomps}/3)`);
             }
           }
+          }
+          // Playable Scream abilities (Pisotón with shadow/shout/crater/stuck foot & Mímica + Salto Máscara)
+          if (ms.pisotonCd > 0) ms.pisotonCd = Math.max(0, ms.pisotonCd - delta);
+          if (ms.leapCd > 0) ms.leapCd = Math.max(0, ms.leapCd - delta);
+          if (ms.survivorMaskTimer > 0) ms.survivorMaskTimer = Math.max(0, ms.survivorMaskTimer - delta);
+
+          if (ms.playerIsScream) {
+            nubelle.root.visible = false;
+            ms.giantX = player.x;
+            ms.giantZ = player.z;
+            ms.giantYaw = player.yaw;
+            ms.giantMoving = player.isMoving;
+            ms.timeLeft = Math.max(0, ms.timeLeft - delta);
+
+            // Handle Mimic transform toggle
+            if (screamMimicQueueRef.current) {
+              screamMimicQueueRef.current = false;
+              if (ms.pisotonPhase === 'none') {
+                ms.mimicActive = !ms.mimicActive;
+                retroAudio.playMimicPoof(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+                spawnShards(ms.giantX, 0.8, ms.giantZ, 'window', 10);
+                showToast(
+                  ms.mimicActive
+                    ? '🪞 ¡MÍMICA activa! +15% velocidad y Salto con máscara'
+                    : '👻 Volviste a tu forma Scream gigante'
+                );
+              }
+            }
+
+            // Trigger PISOTÓN!
+            if (screamPisotonQueueRef.current) {
+              screamPisotonQueueRef.current = false;
+              if (!ms.mimicActive && ms.pisotonPhase === 'none' && ms.pisotonCd <= 0) {
+                ms.pisotonPhase = 'windup';
+                ms.pisotonTimer = 1.15;
+                ms.pisotonTargetX = THREE.MathUtils.clamp(
+                  ms.giantX + Math.sin(ms.giantYaw) * 3.4,
+                  minPitchX + 1.5,
+                  maxPitchX - 1.5
+                );
+                ms.pisotonTargetZ = THREE.MathUtils.clamp(
+                  ms.giantZ + Math.cos(ms.giantYaw) * 3.4,
+                  minPitchZ + 1.5,
+                  maxPitchZ - 1.5
+                );
+                pisotonShadowGroup.position.set(ms.pisotonTargetX, 0.09, ms.pisotonTargetZ);
+                pisotonShadowGroup.visible = true;
+                retroAudio.playPisotonShout(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+                triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 36);
+                showToast('🦶 ¡PISOOOOOOOTÓN! ¡Escapa de la sombra!');
+              }
+            }
+
+            // Trigger SALTO ADELANTE (only in Mímica mode)
+            if (screamLeapQueueRef.current) {
+              screamLeapQueueRef.current = false;
+              if (ms.mimicActive && ms.leapCd <= 0) {
+                ms.leapCd = 2.6;
+                ms.leapTimer = 0.42;
+                ms.leapVx = Math.sin(ms.giantYaw) * 19.5;
+                ms.leapVz = Math.cos(ms.giantYaw) * 19.5;
+                retroAudio.playSillyBoing(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+              }
+            }
+
+            // Update Leap motion & Mask slap hit check
+            if (ms.leapTimer > 0) {
+              ms.leapTimer = Math.max(0, ms.leapTimer - delta);
+              player.x = THREE.MathUtils.clamp(player.x + ms.leapVx * delta, minPitchX, maxPitchX);
+              player.z = THREE.MathUtils.clamp(player.z + ms.leapVz * delta, minPitchZ, maxPitchZ);
+              ms.giantX = player.x;
+              ms.giantZ = player.z;
+              const distLeap = Math.hypot(player2.x - ms.giantX, player2.z - ms.giantZ);
+              if (distLeap < 1.45 && ms.p2Invuln <= 0) {
+                ms.p2Invuln = 1.9;
+                ms.survivorMaskTimer = 2.4;
+                ms.survivorHp = Math.max(0, ms.survivorHp - 15);
+                ms.leapTimer = 0;
+                retroAudio.playMaskSlap(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+                spawnTomatoSplatter(player2.x, player2.z);
+                showToast(`🎭 ¡Le pusiste la máscara! Salud superviviente: ${ms.survivorHp}%`);
+              }
+            }
+
+            // Update Pisotón state machine
+            const targetRigScale = ms.mimicActive ? 0.34 : 1.68;
+            screamGiant.root.scale.setScalar(
+              THREE.MathUtils.damp(screamGiant.root.scale.x, targetRigScale, 12, delta)
+            );
+            if (ms.pisotonPhase === 'windup') {
+              ms.pisotonTimer -= delta;
+              const pulse = 0.92 + Math.sin(t * 22) * 0.1;
+              pisotonShadowGroup.scale.setScalar(pulse);
+              screamGiant.rightFootGroup.scale.setScalar(2.65);
+              screamGiant.rightFootGroup.position.y = 1.65;
+              screamGiant.rightFootGroup.position.z = 1.45;
+              if (ms.pisotonTimer <= 0) {
+                pisotonShadowGroup.visible = false;
+                screamGiant.rightFootGroup.position.y = 0;
+                const dSurv = Math.hypot(
+                  player2.x - ms.pisotonTargetX,
+                  player2.z - ms.pisotonTargetZ
+                );
+                retroAudio.playGiantStomp(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume,
+                  2
+                );
+                if (dSurv <= 2.65 && player2.y < 1.25 && ms.p2Invuln <= 0) {
+                  ms.p2Invuln = 1.8;
+                  ms.survivorHp = Math.max(0, ms.survivorHp - 15);
+                  spawnTomatoSplatter(player2.x, player2.z);
+                  retroAudio.playPainScream(
+                    settingsRef.current.sfxEnabled,
+                    settingsRef.current.volume
+                  );
+                  showToast(`💥 ¡PISOTÓN CERTERO! Salud superviviente: ${ms.survivorHp}%`);
+                  ms.pisotonPhase = 'none';
+                  ms.pisotonCd = 3.5;
+                  screamGiant.bodyGroup.rotation.x = 0;
+                  screamGiant.rightFootGroup.scale.setScalar(1);
+                  screamGiant.rightFootGroup.position.set(0.3, 0, 0);
+                } else {
+                  // Missed! Create permanent crater & trap foot for 2 seconds!
+                  spawnScreamCrater(ms.pisotonTargetX, ms.pisotonTargetZ);
+                  ms.pisotonPhase = 'stuck';
+                  ms.pisotonTimer = 2.0;
+                  spawnShards(ms.pisotonTargetX, 0.25, ms.pisotonTargetZ, 'door', 14);
+                  showToast('🕳️ ¡Fallaste! Cráter creado · ¡Pie atorado 2s!');
+                }
+              }
+            } else if (ms.pisotonPhase === 'stuck') {
+              ms.pisotonTimer -= delta;
+              // Struggling animation pulling stuck foot free
+              screamGiant.rightFootGroup.position.z = 1.45;
+              screamGiant.rightFootGroup.position.y = -0.18;
+              screamGiant.bodyGroup.rotation.x = -0.22 + Math.sin(t * 24) * 0.14;
+              screamGiant.bodyGroup.rotation.z = Math.cos(t * 20) * 0.12;
+              if (ms.pisotonTimer <= 0) {
+                ms.pisotonPhase = 'none';
+                ms.pisotonCd = 3.5;
+                screamGiant.bodyGroup.rotation.x = 0;
+                screamGiant.bodyGroup.rotation.z = 0;
+                screamGiant.rightFootGroup.scale.setScalar(1);
+                screamGiant.rightFootGroup.position.set(0.3, 0, 0);
+                // Keep Scream just outside the crater rim so it never soft-locks itself
+                const cDx = player.x - ms.pisotonTargetX;
+                const cDz = player.z - ms.pisotonTargetZ;
+                const cDist = Math.hypot(cDx, cDz);
+                const minFree = 2.9;
+                if (cDist < minFree) {
+                  const nx = cDist > 0.01 ? cDx / cDist : -Math.sin(ms.giantYaw);
+                  const nz = cDist > 0.01 ? cDz / cDist : -Math.cos(ms.giantYaw);
+                  player.x = THREE.MathUtils.clamp(ms.pisotonTargetX + nx * minFree, minPitchX, maxPitchX);
+                  player.z = THREE.MathUtils.clamp(ms.pisotonTargetZ + nz * minFree, minPitchZ, maxPitchZ);
+                  ms.giantX = player.x;
+                  ms.giantZ = player.z;
+                }
+              }
+            } else {
+              pisotonShadowGroup.visible = false;
+              screamGiant.bodyGroup.rotation.x = 0;
+              screamGiant.bodyGroup.rotation.z = 0;
+            }
+
+            screamGiant.root.position.set(
+              ms.giantX,
+              ms.leapTimer > 0 ? Math.sin((ms.leapTimer / 0.42) * Math.PI) * 1.45 : 0,
+              ms.giantZ
+            );
+            screamGiant.root.rotation.y = ms.giantYaw;
+            if (ms.pisotonPhase === 'none') {
+              screamGiant.update(t, ms.giantMoving, ms.footTier);
+            }
+
+            // Show slapped mask on survivor's face
+            if (ms.survivorMaskTimer > 0) {
+              slappedMaskSprite.visible = true;
+              slappedMaskSprite.position.set(player2.x, player2.y + 0.95, player2.z);
+            } else {
+              slappedMaskSprite.visible = false;
+            }
+
+            // End condition: Scream wins at 0% HP, Survivor wins at timer 0
+            if (ms.survivorHp <= 0 || ms.timeLeft <= 0) {
+              const screamWon = ms.survivorHp <= 0;
+              ms.active = false;
+              ms.phase = 'idle';
+              nubelle.root.visible = true;
+              pisotonShadowGroup.visible = false;
+              slappedMaskSprite.visible = false;
+              clearTomatoPuddles();
+              clearScreamCraters();
+              setMiniScreamHud((prev) => ({ ...prev, active: false }));
+              setMiniScreamWinner({
+                winnerName: screamWon ? sessionConfig.p1Name : ms.opponentName,
+                iWon: screamWon,
+                p1Stomps: ms.p1Stomps,
+                p2Stomps: Math.round((100 - ms.survivorHp) / 15),
+                opponentId: 'local-p2',
+                opponentName: ms.opponentName,
+                isLocal: true,
+                reasonText: screamWon
+                  ? '¡Dejaste al superviviente en 0% de salud!'
+                  : `¡${ms.opponentName} sobrevivió los 60s con ${ms.survivorHp}% de salud!`,
+              });
+              if (screamWon) {
+                setEconomy((prev) => ({
+                  ...prev,
+                  coins: prev.coins + 30,
+                  rewardCookies: (prev.rewardCookies || 0) + 1,
+                }));
+                retroAudio.playSuccess(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+              }
+            }
+          }
         }
+      }
+
+      // Tick Equilibrion (Volcán y Cadena)
+      const eq = equilibrionRef.current;
+      if (eq.active) {
+        const finPos = world.equilibrion.getFinishPos();
+        const startPos = world.equilibrion.getStartPos();
+        if (eq.phase === 'countdown') {
+          const prevC = Math.ceil(eq.countdown);
+          eq.countdown = Math.max(0, eq.countdown - delta);
+          const nextC = Math.ceil(eq.countdown);
+          if (nextC !== prevC && nextC > 0) {
+            retroAudio.playCountdownBeep(
+              false,
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+          }
+          if (eq.countdown <= 0) {
+            eq.phase = 'playing';
+            retroAudio.playCountdownBeep(
+              true,
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast('⛓️ ¡Equilibrion iniciado! Cruza hasta la corona del volcán');
+          }
+        } else if (eq.phase === 'playing') {
+          const haz = world.equilibrion.checkHazardHit(player.x, player.y, player.z, 0.36);
+          if (haz || player.y <= 0.9) {
+            eq.falls += 1;
+            retroAudio.playLavaSplashPop(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 36);
+            spawnShards(player.x, Math.max(0.5, player.y), player.z, 'appleRed', 10);
+            player.x = startPos.x - 1.0;
+            player.y = startPos.y;
+            player.z = startPos.z;
+            player.vy = 0;
+            player.grounded = true;
+            showToast(
+              haz === 'skull'
+                ? '💀 ¡Una calavera te tiró! Regresas a la orilla'
+                : haz === 'rock'
+                  ? '🪨 ¡Te golpeó una roca de lava! Regresas a la orilla'
+                  : '🔥 ¡Caíste en la lava! Regresas a la orilla'
+            );
+          } else if (player.z >= finPos.z - 4.2 && player.y >= finPos.y - 1.4) {
+            eq.active = false;
+            eq.phase = 'idle';
+            setEquilibrionHud((prev) => ({ ...prev, active: false, progressPct: 100 }));
+            setEquilibrionWinner({
+              winnerName: sessionConfig.p1Name,
+              iWon: true,
+              falls: eq.falls,
+              opponentName: eq.opponentName,
+              isLocal: true,
+            });
+            setEconomy((prev) => ({
+              ...prev,
+              coins: prev.coins + 30,
+              rewardCookies: (prev.rewardCookies || 0) + 1,
+            }));
+            retroAudio.playSuccess(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast('🏆 ¡Ganaste Equilibrion! +30 monedas y +1 galleta');
+          } else if (
+            eq.isLocal &&
+            (isLocalSplit || soloAiActiveRef.current) &&
+            player2.z >= finPos.z - 4.2 &&
+            player2.y >= finPos.y - 1.4
+          ) {
+            eq.active = false;
+            eq.phase = 'idle';
+            setEquilibrionHud((prev) => ({ ...prev, active: false }));
+            setEquilibrionWinner({
+              winnerName: eq.opponentName,
+              iWon: false,
+              falls: eq.falls,
+              opponentName: eq.opponentName,
+              isLocal: true,
+            });
+            retroAudio.playFail(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast(`🌋 ¡${eq.opponentName} cruzó el volcán primero!`);
+          }
+          // Respawn AI / P2 if they fall
+          if (eq.active && (isLocalSplit || soloAiActiveRef.current) && player2.y <= 0.9) {
+            player2.x = startPos.x + 1.0;
+            player2.y = startPos.y;
+            player2.z = startPos.z;
+            player2.vy = 0;
+            player2.grounded = true;
+          }
+        }
+        const pct = Math.round(
+          THREE.MathUtils.clamp(((player.z - startPos.z) / (finPos.z - 4.2 - startPos.z)) * 100, 0, 100)
+        );
+        setEquilibrionHud({
+          active: eq.active,
+          phase: eq.phase === 'countdown' ? 'countdown' : 'playing',
+          countdown: Math.ceil(eq.countdown),
+          zone: eq.p1Zone,
+          progressPct: pct,
+          falls: eq.falls,
+          opponentName: eq.opponentName,
+        });
       }
 
       // 1. Movement Input (P1 + P2) or Kart Race Physics
@@ -12259,6 +13022,25 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   performPunchFor(player2, false);
                 }
               }
+            } else if (equilibrionRef.current.active && equilibrionRef.current.phase === 'playing') {
+              const finEq = world.equilibrion.getFinishPos();
+              if (!world.equilibrion.getSkullThreatAhead(player2.z)) {
+                moveAiToward(finEq.x, finEq.z);
+              }
+            } else if (miniScreamRef.current.active && miniScreamRef.current.playerIsScream) {
+              // AI Survivor flees Scream and avoids Pisotón shadow!
+              const msAi = miniScreamRef.current;
+              const threatX = msAi.pisotonPhase === 'windup' ? msAi.pisotonTargetX : msAi.giantX;
+              const threatZ = msAi.pisotonPhase === 'windup' ? msAi.pisotonTargetZ : msAi.giantZ;
+              const fleeX = player2.x + (player2.x - threatX);
+              const fleeZ = player2.z + (player2.z - threatZ);
+              moveAiToward(
+                THREE.MathUtils.clamp(fleeX, SOCCER_FIELD.cx - 12, SOCCER_FIELD.cx + 12),
+                THREE.MathUtils.clamp(fleeZ, SOCCER_FIELD.cz - 10, SOCCER_FIELD.cz + 10)
+              );
+              if (msAi.pisotonPhase === 'windup' && Math.hypot(player2.x - msAi.pisotonTargetX, player2.z - msAi.pisotonTargetZ) < 3.4) {
+                aiJump = true;
+              }
             }
             stepPlayerRuntime(
               player2,
@@ -12539,8 +13321,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       });
 
-      // 4. Update NPCs, Seesaws, Coins & Break Shards (skip heavy NPC simulation during Kart Race or Parkour)
-      if (!inKartRace && !inParkourOnly) {
+      // 4. Update NPCs, Seesaws, Coins & Break Shards (skip heavy NPC simulation in isolated modes)
+      if (!inKartRace && !inParkourOnly && !inEquilibrionOnly) {
         world.updateNPCs(delta, t);
       }
       const activeSeesawId =
@@ -13728,6 +14510,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             nextGrowSec: Math.max(1, Math.ceil(10 - msNow.growTimer)),
             p1Stomps: msNow.p1Stomps,
             p2Stomps: msNow.p2Stomps,
+            playerIsScream: msNow.playerIsScream,
+            survivorHp: Math.round(msNow.survivorHp),
+            timeLeft: Math.ceil(msNow.timeLeft),
+            pisotonCd: Number(msNow.pisotonCd.toFixed(1)),
+            pisotonPhase: msNow.pisotonPhase,
+            pisotonBanner: msNow.pisotonPhase === 'windup',
+            mimicActive: msNow.mimicActive,
+            leapCd: Number(msNow.leapCd.toFixed(1)),
           }));
         }
 
@@ -14303,6 +15093,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       | 'mini_scream'
       | 'tag'
       | 'parkour'
+      | 'equilibrion',
+    screamRoleOverride?: 'survivor' | 'scream'
   ) => {
     if (lockedClassRoom) {
       showToast('Aprueba la clase primero para salir del salón');
@@ -14324,6 +15116,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         z: RAINBOW_PARKOUR_ARENA.startZ,
       };
       showToast('☁️ ¡Llegaste al Parkour Arcoíris 50!');
+    } else if (id === 'equilibrion') {
+      equilibrionStartQueueRef.current = { opponentName: oppName, isLocal: true };
     } else if (id === 'tomato_soccer') {
       soccerStartQueueRef.current = {
         isLocal: isLocalSplit,
@@ -14348,7 +15142,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     } else if (id === 'floor_lava') {
       lavaStartQueueRef.current = { opponentName: oppName, isLocal: true };
     } else if (id === 'mini_scream') {
-      miniStartQueueRef.current = { opponentName: oppName, isLocal: true };
+      const role = screamRoleOverride ?? miniScreamRoleChoice;
+      miniStartQueueRef.current = {
+        opponentName: oppName,
+        isLocal: true,
+        playerIsScream: role === 'scream',
+      };
     } else if (id === 'tag') {
       tagStartQueueRef.current = {
         opponentName: oppName,
@@ -14552,7 +15351,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     retroAudio.playBack(sfxEnabled, volume);
     miniScreamRef.current.active = false;
     miniScreamRef.current.phase = 'idle';
-    setMiniScreamHud((prev) => ({ ...prev, active: false }));
+    miniScreamRef.current.playerIsScream = false;
+    miniScreamRef.current.pisotonPhase = 'none';
+    miniScreamRef.current.mimicActive = false;
+    miniScreamRef.current.craters = [];
+    if (nubelleRigRef.current) {
+      nubelleRigRef.current.root.visible = true;
+    }
+    setMiniScreamHud((prev) => ({
+      ...prev,
+      active: false,
+      playerIsScream: false,
+      mimicActive: false,
+      pisotonPhase: 'none',
+    }));
     if (sessionConfig.mode === 'online') {
       onlineClientRef.current?.sendMiniStop();
     }
@@ -15413,19 +16225,78 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </>
       )}
 
-      {/* Active Míniminijuego Scoreboard */}
+      {/* Active Míniminijuego Scoreboard + PISOOOOOOOTON! Warning Banner */}
       {miniScreamHud.active && (
-        <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#140e1a]/95 border-2 border-[#e0243c] shadow-[3px_3px_0_rgba(0,0,0,0.55)] flex items-center gap-2 max-w-[95%]">
-          <p className="font-pixel text-[10px] text-[#ffe8ec] whitespace-nowrap">
-            {miniScreamHud.phase === 'countdown'
-              ? `👻 ¡Enanismo! Scream ataca en ${miniScreamHud.countdown}...`
-              : `👻 Pies Nv.${miniScreamHud.footTier + 1} (+${miniScreamHud.nextGrowSec}s) · 🍅 ${sessionConfig.p1Name}: ${miniScreamHud.p1Stomps}/3 vs ${miniScreamHud.p2Stomps}/3 :${miniScreamHud.opponentName}`}
+        <>
+          {miniScreamHud.pisotonBanner && (
+            <div className="pointer-events-none absolute top-28 left-1/2 -translate-x-1/2 z-30 px-5 py-2 bg-[#b50922] border-4 border-[#ffe866] shadow-[4px_4px_0_rgba(0,0,0,0.65)] animate-pulse">
+              <p className="font-pixel text-lg text-[#fff7cc] tracking-wider">
+                🦶 ¡PISOOOOOOOTON!
+              </p>
+            </div>
+          )}
+          <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#140e1a]/95 border-2 border-[#e0243c] shadow-[3px_3px_0_rgba(0,0,0,0.55)] flex items-center gap-2 max-w-[95%]">
+            {miniScreamHud.playerIsScream ? (
+              <div className="flex items-center gap-2">
+                <p className="font-pixel text-[10px] text-[#ffe8ec] whitespace-nowrap">
+                  {miniScreamHud.phase === 'countdown'
+                    ? `👻 ¡Eres Scream! Inicia en ${miniScreamHud.countdown}...`
+                    : `👻 ${miniScreamHud.timeLeft}s · ${miniScreamHud.mimicActive ? 'MÍMICA +15%' : 'NORMAL -10%'}`}
+                </p>
+                <div className="w-20 h-3 bg-[#36141d] border border-[#ff4d6d] overflow-hidden">
+                  <div
+                    style={{ width: `${miniScreamHud.survivorHp}%` }}
+                    className="h-full bg-[#ff4d6d] transition-all"
+                  />
+                </div>
+                <span className="font-pixel text-[10px] text-[#ffccd5]">
+                  {miniScreamHud.survivorHp}%
+                </span>
+              </div>
+            ) : (
+              <p className="font-pixel text-[10px] text-[#ffe8ec] whitespace-nowrap">
+                {miniScreamHud.phase === 'countdown'
+                  ? `👻 ¡Enanismo! Scream ataca en ${miniScreamHud.countdown}...`
+                  : `👻 Pies Nv.${miniScreamHud.footTier + 1} (+${miniScreamHud.nextGrowSec}s) · 🍅 ${sessionConfig.p1Name}: ${miniScreamHud.p1Stomps}/3 vs ${miniScreamHud.p2Stomps}/3 :${miniScreamHud.opponentName}`}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={handleStopMiniScream}
+              aria-label="Terminar Míniminijuego"
+              className="w-5 h-5 bg-[#40121a] hover:bg-[#691c2a] border border-[#e0243c] text-[#ffd6dc] flex items-center justify-center"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* Active Equilibrion Scoreboard */}
+      {equilibrionHud.active && (
+        <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#290f0c]/95 border-2 border-[#ff9a2e] shadow-[3px_3px_0_rgba(0,0,0,0.6)] flex items-center gap-2 max-w-[95%]">
+          <p className="font-pixel text-[10px] text-[#ffe8b5] whitespace-nowrap">
+            {equilibrionHud.phase === 'countdown'
+              ? `🌋⛓️ ¡Equilibrion! Inicia en ${equilibrionHud.countdown}...`
+              : `⛓️ ${equilibrionHud.progressPct}% · ${
+                  equilibrionHud.zone === 'sway'
+                    ? '⚠️ ¡CADENA TIEMBLA!'
+                    : equilibrionHud.zone === 'skull'
+                      ? '💀 ¡CALAVERAS!'
+                      : '🔥 Volcán'
+                } · Caídas: ${equilibrionHud.falls}`}
           </p>
           <button
             type="button"
-            onClick={handleStopMiniScream}
-            aria-label="Terminar Míniminijuego"
-            className="w-5 h-5 bg-[#40121a] hover:bg-[#691c2a] border border-[#e0243c] text-[#ffd6dc] flex items-center justify-center"
+            onClick={() => {
+              retroAudio.playBack(sfxEnabled, volume);
+              equilibrionRef.current.active = false;
+              equilibrionRef.current.phase = 'idle';
+              setEquilibrionHud((prev) => ({ ...prev, active: false }));
+              showToast('Saliste de Equilibrion');
+            }}
+            aria-label="Salir de Equilibrion"
+            className="w-5 h-5 bg-[#4d1e12] hover:bg-[#702c1a] border border-[#ff9a2e] text-[#ffd8b0] flex items-center justify-center"
           >
             <X className="w-3 h-3" />
           </button>
@@ -16434,6 +17305,57 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     </span>
                   </button>
                 )}
+                {miniScreamHud.active && miniScreamHud.playerIsScream && (
+                  <>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        screamPisotonQueueRef.current = true;
+                      }}
+                      className={`min-h-[52px] px-3 border-2 border-white shadow-[3px_3px_0_rgba(120,0,20,0.55)] font-pixel text-xs active:scale-95 transition-transform ${
+                        miniScreamHud.pisotonPhase === 'stuck'
+                          ? 'bg-[#6b5a5e] text-[#ffd6dc]'
+                          : miniScreamHud.pisotonCd > 0 || miniScreamHud.mimicActive
+                            ? 'bg-[#543b42] text-[#e0c8cc]'
+                            : 'bg-[#d9142f] hover:bg-[#b50e25] text-white'
+                      }`}
+                    >
+                      {miniScreamHud.pisotonPhase === 'stuck'
+                        ? 'Atorado'
+                        : miniScreamHud.pisotonCd > 0
+                          ? `Pisotón ${miniScreamHud.pisotonCd}s`
+                          : '🦶 Pisotón'}
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        screamMimicQueueRef.current = true;
+                      }}
+                      className={`min-h-[52px] px-3 border-2 border-white shadow-[3px_3px_0_rgba(80,20,120,0.55)] font-pixel text-xs active:scale-95 transition-transform ${
+                        miniScreamHud.mimicActive
+                          ? 'bg-[#8f3bff] text-white'
+                          : 'bg-[#36204f] hover:bg-[#4c2e70] text-[#eedcff]'
+                      }`}
+                    >
+                      {miniScreamHud.mimicActive ? '🪞 Gigante' : '🪞 Mímica'}
+                    </button>
+                    {miniScreamHud.mimicActive && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          screamLeapQueueRef.current = true;
+                        }}
+                        className="min-h-[52px] px-3 bg-[#ff9f1c] hover:bg-[#e88a0c] border-2 border-white shadow-[3px_3px_0_rgba(150,70,0,0.5)] font-pixel text-xs text-[#3b1c00] active:scale-95 transition-transform"
+                      >
+                        {miniScreamHud.leapCd > 0 ? `Salto ${miniScreamHud.leapCd}s` : '🎭 Salto'}
+                      </button>
+                    )}
+                  </>
+                )}
+                {!(miniScreamHud.active && miniScreamHud.playerIsScream) && (
                 <button
                   type="button"
                   onPointerDown={(e) => {
@@ -16446,6 +17368,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   <Hammer className="w-4 h-4" />
                   <span>Golpear</span>
                 </button>
+                )}
 
                 <button
                   type="button"
@@ -18517,11 +19440,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               👻 ¡{miniScreamWinner.winnerName} ganó Míniminijuego!
             </h3>
             <p className="font-pixel text-xs text-[#f5dce0]">
-              🍅 {sessionConfig.p1Name}: {miniScreamWinner.p1Stomps}/3 vs {miniScreamWinner.p2Stomps}/3 :{miniScreamWinner.opponentName}
+              {miniScreamWinner.reasonText ||
+                `🍅 ${sessionConfig.p1Name}: ${miniScreamWinner.p1Stomps}/3 vs ${miniScreamWinner.p2Stomps}/3 :${miniScreamWinner.opponentName}`}
             </p>
             {miniScreamWinner.iWon && (
               <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
-                +25 monedas corazón de premio
+                +25 monedas corazón y +1 galleta de premio
               </p>
             )}
             <div className="flex gap-2">
@@ -18533,6 +19457,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     miniStartQueueRef.current = {
                       opponentName: miniScreamWinner.opponentName,
                       isLocal: true,
+                      playerIsScream: miniScreamRoleChoice === 'scream',
                     };
                   } else if (miniScreamWinner.opponentId) {
                     onlineClientRef.current?.sendMiniInvite(miniScreamWinner.opponentId);
@@ -18548,6 +19473,53 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 type="button"
                 onClick={() => setMiniScreamWinner(null)}
                 className="flex-1 min-h-[40px] bg-[#40121a] hover:bg-[#691c2a] border-2 border-[#e0243c] font-pixel text-xs text-[#ffd6dc]"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Equilibrion Winner Modal */}
+      {equilibrionWinner && (
+        <div
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1c0b09]/80 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Resultado de Equilibrion"
+        >
+          <div className="w-full max-w-[330px] bg-[#2e140e] border-[3px] border-[#ff9a2e] shadow-[6px_6px_0_rgba(0,0,0,0.55)] p-4 space-y-3 text-center">
+            <h3 className="font-pixel text-sm text-[#ffd87a]">
+              🌋 ¡{equilibrionWinner.winnerName} ganó Equilibrion!
+            </h3>
+            <p className="font-body text-xs text-[#ffe8cc]">
+              Caídas en la lava: <strong>{equilibrionWinner.falls}</strong>
+            </p>
+            {equilibrionWinner.iWon && (
+              <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
+                +30 monedas corazón y +1 galleta de premio
+              </p>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playClick(sfxEnabled, volume);
+                  equilibrionStartQueueRef.current = {
+                    opponentName: equilibrionWinner.opponentName,
+                    isLocal: true,
+                  };
+                  setEquilibrionWinner(null);
+                }}
+                className="flex-1 min-h-[40px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+              >
+                Revancha
+              </button>
+              <button
+                type="button"
+                onClick={() => setEquilibrionWinner(null)}
+                className="flex-1 min-h-[40px] bg-[#4d1e12] hover:bg-[#702c1a] border-2 border-[#ff9a2e] font-pixel text-xs text-[#ffe0bd]"
               >
                 Cerrar
               </button>
@@ -19115,11 +20087,46 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => launchSoloMinigame('mini_scream')}
-                className="w-full min-h-[42px] px-3 bg-[#1c1324] hover:bg-[#2d1e3b] border-2 border-[#e0243c] font-pixel text-xs text-[#ffd6dc]"
+                onClick={() => launchSoloMinigame('equilibrion')}
+                className="w-full min-h-[42px] px-3 bg-[#3b150e] hover:bg-[#571f14] border-2 border-[#ff9a2e] font-pixel text-xs text-[#ffe4b5]"
               >
-                👻 Míniminijuego · Scream (vs IA)
+                🌋⛓️ Equilibrion · Volcán y Cadena (vs IA)
               </button>
+              <div className="p-2 bg-[#1c1324] border-2 border-[#e0243c] space-y-1.5">
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setMiniScreamRoleChoice('survivor')}
+                    className={`py-1 border font-pixel text-[9px] ${
+                      miniScreamRoleChoice === 'survivor'
+                        ? 'bg-[#e0243c] border-white text-white'
+                        : 'bg-[#2d1e3b] border-[#7a3846] text-[#ffd6dc]'
+                    }`}
+                  >
+                    🏃 Superviviente
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMiniScreamRoleChoice('scream')}
+                    className={`py-1 border font-pixel text-[9px] ${
+                      miniScreamRoleChoice === 'scream'
+                        ? 'bg-[#e0243c] border-white text-white'
+                        : 'bg-[#2d1e3b] border-[#7a3846] text-[#ffd6dc]'
+                    }`}
+                  >
+                    👻 Ser El Scream
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => launchSoloMinigame('mini_scream', miniScreamRoleChoice)}
+                  className="w-full min-h-[42px] px-3 bg-[#40121a] hover:bg-[#5c1a25] border-2 border-[#ff6b81] font-pixel text-xs text-[#ffe5e9]"
+                >
+                  {miniScreamRoleChoice === 'scream'
+                    ? '👻 Jugar como El Scream (Pisotón y Mímica)'
+                    : '👻 El Scream · Esquivar (vs IA)'}
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => launchSoloMinigame('tag')}

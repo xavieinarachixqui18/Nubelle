@@ -1183,6 +1183,80 @@ class RetroAudioEngine {
     this.playTone(1174.66, 0.18, 'sine', 0.08 * volume, 0.42);
   }
 
+  // Grito chusco y grave para la habilidad "¡PISOOOOOOOTON!" del Scream
+  playPisotonShout(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc2.type = 'triangle';
+    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.linearRampToValueAtTime(240, now + 0.18);
+    osc.frequency.linearRampToValueAtTime(220, now + 0.62);
+    osc.frequency.exponentialRampToValueAtTime(75, now + 0.92);
+    osc2.frequency.setValueAtTime(320, now);
+    osc2.frequency.linearRampToValueAtTime(480, now + 0.18);
+    osc2.frequency.exponentialRampToValueAtTime(140, now + 0.92);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.16 * volume, now + 0.05);
+    gain.gain.linearRampToValueAtTime(0.12 * volume, now + 0.7);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.96);
+    osc.connect(gain);
+    osc2.connect(gain);
+    gain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      osc2.disconnect();
+      gain.disconnect();
+    };
+    osc.start(now);
+    osc2.start(now);
+    osc.stop(now + 0.98);
+    osc2.stop(now + 0.98);
+    // Optional Spanish Web Speech shout if supported
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance('¡PISOOOOOOOTÓN!');
+        utter.lang = 'es-MX';
+        utter.rate = 0.88;
+        utter.pitch = 0.45;
+        utter.volume = Math.min(1, volume * 0.95);
+        window.speechSynthesis.speak(utter);
+      } catch {
+        // Ignore speech synthesis errors on restricted webviews
+      }
+    }
+  }
+
+  // Sonido mágico de transformación "MÍMICA" del Scream
+  playMimicPoof(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    this.playTone(640, 0.09, 'triangle', 0.1 * volume, 0);
+    this.playTone(420, 0.11, 'sine', 0.11 * volume, 0.06);
+    this.playTone(960, 0.12, 'triangle', 0.09 * volume, 0.13);
+  }
+
+  // Sonido de colocar la máscara de Scream
+  playMaskSlap(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    this.playTone(210, 0.08, 'square', 0.13 * volume, 0);
+    this.playTone(135, 0.18, 'sawtooth', 0.11 * volume, 0.05);
+    this.playTone(540, 0.12, 'triangle', 0.09 * volume, 0.02);
+  }
+
+  // Burbuja / chapuzón de lava en Equilibrion
+  playLavaSplashPop(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    this.playTone(190, 0.14, 'sawtooth', 0.11 * volume, 0);
+    this.playTone(110, 0.22, 'triangle', 0.13 * volume, 0.08);
+    this.playTone(520, 0.06, 'sine', 0.07 * volume, 0.04);
+  }
+
   stopBgm() {
     if (this.bgmTimer !== null) {
       window.clearInterval(this.bgmTimer);
