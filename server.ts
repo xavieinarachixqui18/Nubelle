@@ -975,6 +975,19 @@ async function startServer() {
             byName: entry.state.name,
           });
         }
+      } else if (type === 'player:slap') {
+        const targetId = String(msg.targetId || '').slice(0, 80);
+        const rawDx = Number(msg.dirX) || 0;
+        const rawDz = Number(msg.dirZ) || 0;
+        const mag = Math.hypot(rawDx, rawDz) || 1;
+        broadcastRoom(currentRoom, {
+          type: 'player:slap',
+          fromId: clientId,
+          fromName: entry.state.name,
+          targetId,
+          dirX: rawDx / mag,
+          dirZ: rawDz / mag,
+        });
       } else if (type === 'race:invite') {
         const targetId = String(msg.targetId || '').slice(0, 80);
         const targetEntry = currentRoom.players.get(targetId);

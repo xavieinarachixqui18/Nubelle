@@ -22,6 +22,21 @@ export interface ParkourSurfaceHit {
   carryYaw: number;
 }
 
+export type ParkourObstacleKind =
+  | 'water'
+  | 'fire'
+  | 'guillotine'
+  | 'wrecking_ball'
+  | 'spikes_4tick';
+
+export interface ParkourObstacleHit {
+  onWater: boolean;
+  hitHazard: 'none' | 'fire' | 'guillotine' | 'wrecking_ball' | 'spikes';
+  pushX: number;
+  pushZ: number;
+  nearSpikeTick: number; // -1 if none, 0..3 tick, 4 erupt!
+}
+
 export interface RainbowParkourSystem {
   group: THREE.Group;
   update: (elapsed: number) => void;
@@ -37,6 +52,12 @@ export interface RainbowParkourSystem {
     prevY: number,
     dt: number
   ) => ParkourSurfaceHit;
+  sampleObstaclesAt: (
+    x: number,
+    y: number,
+    z: number,
+    footRadius: number
+  ) => ParkourObstacleHit;
   getPlatformProgress: (x: number, y: number, z: number) => number;
   getCheckpointReached: (x: number, y: number, z: number) => number;
   getTotalCheckpoints: () => number;
@@ -79,6 +100,29 @@ interface ParkourPlatform {
   isCheckpoint: boolean;
   checkpointNumber: number;
   index: number;
+}
+
+interface ParkourObstacle {
+  platform: ParkourPlatform;
+  kind: ParkourObstacleKind;
+  localX: number;
+  localZ: number;
+  radius: number;
+  phase: number;
+  // Dynamic visual references
+  meshA?: THREE.Object3D;
+  meshB?: THREE.Object3D;
+  warnMat?: THREE.MeshBasicMaterial;
+  flames?: THREE.Mesh[];
+  // Live state updated each frame
+  currentGap: number; // guillotine half-gap
+  ballLocalX: number;
+  ballLocalZ: number;
+  ballLocalY: number;
+  spikePhase: number; // 0..3 ticks, 4 = UP
+  spikeJustTicked: number; // -1 unless ticked this frame
+  spikeHeight: number;
+  prevTickSlot: number;
 }
 
 const PLATFORM_COUNT = 50;
@@ -661,7 +705,82 @@ export function buildRainbowParkour(
 
   const platforms: ParkourPlatform[] = [];
   const checkpointPlatforms: ParkourPlatform[] = [];
+  const obstacles: ParkourObstacle[] = [];
   const floatingDecos: Array<{ mesh: THREE.Object3D; baseY: number; speed: number; phase: number }> = [];
+
+  // Shared obstacle geometries & vibrant readable materials
+  const waterMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x26b8ff,
+      emissive: 0x0b5ea8,
+      emissiveIntensity: 0.4,
+      transparent: true,
+      opacity: 0.84,
+      roughness: 0.08,
+      metalness: 0.35,
+    })
+  );
+  const firePadMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b0f0a,
+      emissive: 0xff4500,
+      emissiveIntensity: 0.85,
+      roughness: 0.65,
+    })
+  );
+  const fireFlameOuterMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xff5500,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+    })
+  );
+  const fireFlameInnerMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xffe44d,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+    })
+  );
+  const ironDarkMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x2b303c,
+      metalness: 0.65,
+      roughness: 0.34,
+    })
+  );
+  const bladeEdgeMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xdce4f2,
+      emissive: 0x455a7a,
+      emissiveIntensity: 0.28,
+      metalness: 0.82,
+      roughness: 0.2,
+    })
+  );
+  const spikeSteelMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xe6edf7,
+      emissive: 0x701624,
+      emissiveIntensity: 0.25,
+      metalness: 0.78,
+      roughness: 0.22,
+    })
+  );
+  const waterGeo = trackGeo(new THREE.CylinderGeometry(1.18, 1.24, 0.06, 18));
+  const fireDiscGeo = trackGeo(new THREE.CylinderGeometry(0.95, 1.02, 0.06, 16));
+  const flameConeGeo = trackGeo(new THREE.ConeGeometry(0.24, 0.78, 6));
+  flameConeGeo.translate(0, 0.38, 0);
+  const spikeConeGeo = trackGeo(new THREE.ConeGeometry(0.16, 1.05, 6));
+  spikeConeGeo.translate(0, 0.52, 0);
+  const guillotinePostGeo = trackGeo(new THREE.BoxGeometry(0.28, 3.2, 0.28));
+  const guillotineBladeGeo = trackGeo(new THREE.BoxGeometry(1.18, 1.55, 0.14));
+  const wreckBallGeo = trackGeo(new THREE.SphereGeometry(0.72, 12, 10));
+  const wreckSpikeGeo = trackGeo(new THREE.ConeGeometry(0.13, 0.32, 5));
+  const wreckChainGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 3.4, 6));
+  wreckChainGeo.translate(0, -1.7, 0);
 
   layoutSpecs.forEach((spec, idx) => {
     const { cx, cz, baseY, amp, shape, isCp } = spec;
@@ -848,6 +967,212 @@ export function buildRainbowParkour(
     };
     platforms.push(mp);
     if (isCp) checkpointPlatforms.push(mp);
+
+    // Populate diverse platform obstacles starting from platform #2 (skip checkpoints & very narrow bars for fairness)
+    if (!isCp && idx >= 2 && shape !== 'bar') {
+      const topLocalY = thickness / 2;
+      const obsKind: ParkourObstacleKind | null = (() => {
+        const mod = idx % 10;
+        if (mod === 2 || mod === 7) return 'water'; // Slippery water puddles
+        if (mod === 4) return 'fire'; // Blazing no-step fire zones
+        if (mod === 5 && (shape === 'box' || shape === 'cylinder' || shape === 'hexagon'))
+          return 'guillotine'; // Twin closing axe blades
+        if (mod === 6 && (shape === 'box' || shape === 'cylinder' || shape === 'hexagon' || shape === 'diamond'))
+          return 'wrecking_ball'; // Lunging overhead spiked ball
+        if (mod === 8 || (mod === 3 && idx >= 13)) return 'spikes_4tick'; // 4-tick warning spikes!
+        return null;
+      })();
+
+      if (obsKind === 'water') {
+        const puddle = new THREE.Mesh(waterGeo, waterMat);
+        const rx = shape === 'triangle' ? 0.85 : 1.08;
+        const rz = shape === 'triangle' ? 0.72 : 0.92;
+        puddle.scale.set(rx, 1, rz);
+        puddle.position.set(0, topLocalY + 0.025, 0);
+        pGroup.add(puddle);
+        obstacles.push({
+          platform: mp,
+          kind: 'water',
+          localX: 0,
+          localZ: 0,
+          radius: 1.25 * Math.max(rx, rz),
+          phase: idx * 0.7,
+          meshA: puddle,
+          currentGap: 0,
+          ballLocalX: 0,
+          ballLocalZ: 0,
+          ballLocalY: 0,
+          spikePhase: 0,
+          spikeJustTicked: -1,
+          spikeHeight: 0,
+          prevTickSlot: -1,
+        });
+      } else if (obsKind === 'fire') {
+        const fGroup = new THREE.Group();
+        fGroup.position.set(idx % 2 === 0 ? 0.35 : -0.35, topLocalY + 0.03, 0);
+        const disc = new THREE.Mesh(fireDiscGeo, firePadMat);
+        disc.scale.set(0.88, 1, 0.88);
+        fGroup.add(disc);
+        const flames: THREE.Mesh[] = [];
+        for (let fi = 0; fi < 5; fi++) {
+          const fa = (fi / 5) * Math.PI * 2;
+          const fr = fi === 0 ? 0 : 0.45;
+          const fm = new THREE.Mesh(
+            flameConeGeo,
+            fi % 2 === 0 ? fireFlameOuterMat : fireFlameInnerMat
+          );
+          fm.position.set(Math.cos(fa) * fr, 0.03, Math.sin(fa) * fr);
+          fm.scale.setScalar(fi === 0 ? 1.15 : 0.82);
+          fGroup.add(fm);
+          flames.push(fm);
+        }
+        pGroup.add(fGroup);
+        obstacles.push({
+          platform: mp,
+          kind: 'fire',
+          localX: fGroup.position.x,
+          localZ: fGroup.position.z,
+          radius: 0.88,
+          phase: idx * 1.1,
+          meshA: fGroup,
+          flames,
+          currentGap: 0,
+          ballLocalX: 0,
+          ballLocalZ: 0,
+          ballLocalY: 0,
+          spikePhase: 0,
+          spikeJustTicked: -1,
+          spikeHeight: 0,
+          prevTickSlot: -1,
+        });
+      } else if (obsKind === 'guillotine') {
+        const gFrame = new THREE.Group();
+        gFrame.position.set(0, topLocalY, 0);
+        const postL = new THREE.Mesh(guillotinePostGeo, ironDarkMat);
+        postL.position.set(-2.05, 1.6, 0);
+        const postR = new THREE.Mesh(guillotinePostGeo, ironDarkMat);
+        postR.position.set(2.05, 1.6, 0);
+        const beam = new THREE.Mesh(unitBoxGeo, ironDarkMat);
+        beam.scale.set(4.5, 0.34, 0.34);
+        beam.position.set(0, 3.15, 0);
+        const bladeL = new THREE.Mesh(guillotineBladeGeo, bladeEdgeMat);
+        bladeL.position.set(-1.35, 0.95, 0);
+        const bladeR = new THREE.Mesh(guillotineBladeGeo, bladeEdgeMat);
+        bladeR.position.set(1.35, 0.95, 0);
+        gFrame.add(postL, postR, beam, bladeL, bladeR);
+        pGroup.add(gFrame);
+        obstacles.push({
+          platform: mp,
+          kind: 'guillotine',
+          localX: 0,
+          localZ: 0,
+          radius: 1.9,
+          phase: idx * 0.85,
+          meshA: bladeL,
+          meshB: bladeR,
+          currentGap: 1.35,
+          ballLocalX: 0,
+          ballLocalZ: 0,
+          ballLocalY: 0,
+          spikePhase: 0,
+          spikeJustTicked: -1,
+          spikeHeight: 0,
+          prevTickSlot: -1,
+        });
+      } else if (obsKind === 'wrecking_ball') {
+        const arch = new THREE.Group();
+        arch.position.set(0, topLocalY, 0);
+        const pivot = new THREE.Group();
+        pivot.position.set(0, 4.3, 0);
+        const supportPost = new THREE.Mesh(unitBoxGeo, ironDarkMat);
+        supportPost.scale.set(0.32, 4.5, 0.32);
+        supportPost.position.set(0, 2.25, -1.9);
+        const topArm = new THREE.Mesh(unitBoxGeo, ironDarkMat);
+        topArm.scale.set(0.28, 0.28, 2.1);
+        topArm.position.set(0, 4.3, -0.95);
+        const chain = new THREE.Mesh(wreckChainGeo, ironDarkMat);
+        const ball = new THREE.Mesh(wreckBallGeo, ironDarkMat);
+        ball.position.set(0, -3.4, 0);
+        for (let si = 0; si < 6; si++) {
+          const sp = new THREE.Mesh(wreckSpikeGeo, spikeSteelMat);
+          const ang = (si / 6) * Math.PI * 2;
+          sp.position.set(Math.cos(ang) * 0.72, 0, Math.sin(ang) * 0.72);
+          sp.rotation.z = -Math.PI / 2;
+          sp.rotation.y = -ang;
+          ball.add(sp);
+        }
+        pivot.add(chain, ball);
+        arch.add(supportPost, topArm, pivot);
+        pGroup.add(arch);
+        obstacles.push({
+          platform: mp,
+          kind: 'wrecking_ball',
+          localX: 0,
+          localZ: 0,
+          radius: 0.92,
+          phase: idx * 1.15,
+          meshA: pivot,
+          meshB: ball,
+          currentGap: 0,
+          ballLocalX: 0,
+          ballLocalZ: 0,
+          ballLocalY: 0.9,
+          spikePhase: 0,
+          spikeJustTicked: -1,
+          spikeHeight: 0,
+          prevTickSlot: -1,
+        });
+      } else if (obsKind === 'spikes_4tick') {
+        const sGroup = new THREE.Group();
+        sGroup.position.set(0, topLocalY + 0.02, 0);
+        const warnMat = trackMat(
+          new THREE.MeshBasicMaterial({
+            color: 0xffd23f,
+            transparent: true,
+            opacity: 0.5,
+          })
+        );
+        const plate = new THREE.Mesh(unitBoxGeo, ironDarkMat);
+        plate.scale.set(2.05, 0.08, 2.05);
+        const warnRim = new THREE.Mesh(unitBoxGeo, warnMat);
+        warnRim.scale.set(2.22, 0.06, 2.22);
+        warnRim.position.y = 0.01;
+        const spikesSub = new THREE.Group();
+        const offs = [
+          [0, 0],
+          [-0.68, -0.68],
+          [0.68, -0.68],
+          [-0.68, 0.68],
+          [0.68, 0.68],
+        ];
+        for (const [ox, oz] of offs) {
+          const sp = new THREE.Mesh(spikeConeGeo, spikeSteelMat);
+          sp.position.set(ox, 0, oz);
+          spikesSub.add(sp);
+        }
+        spikesSub.position.y = -0.95;
+        sGroup.add(warnRim, plate, spikesSub);
+        pGroup.add(sGroup);
+        obstacles.push({
+          platform: mp,
+          kind: 'spikes_4tick',
+          localX: 0,
+          localZ: 0,
+          radius: 1.12,
+          phase: idx * 0.65,
+          meshA: spikesSub,
+          warnMat,
+          currentGap: 0,
+          ballLocalX: 0,
+          ballLocalZ: 0,
+          ballLocalY: 0,
+          spikePhase: 0,
+          spikeJustTicked: -1,
+          spikeHeight: 0,
+          prevTickSlot: -1,
+        });
+      }
+    }
   });
 
   // 3. Finish Sky Platform dynamically connected after Platform #50 + Floating Cloud Reward
@@ -975,6 +1300,76 @@ export function buildRainbowParkour(
       haloRing.rotation.z = elapsed * 1.4;
       const targetScale = cloudCooldown > 0 ? 0.55 : 1.0 + Math.sin(elapsed * 3.8) * 0.06;
       cloudRewardGroup.scale.setScalar(targetScale);
+
+      // Animate all platform obstacles deterministically for multiplayer fairness!
+      for (let i = 0; i < obstacles.length; i++) {
+        const ob = obstacles[i];
+        ob.spikeJustTicked = -1;
+        if (ob.kind === 'water' && ob.meshA) {
+          const wPulse = 1 + Math.sin(elapsed * 2.8 + ob.phase) * 0.035;
+          ob.meshA.scale.y = 1;
+          ob.meshA.rotation.y = Math.sin(elapsed * 0.9 + ob.phase) * 0.08 * wPulse;
+        } else if (ob.kind === 'fire' && ob.flames) {
+          for (let fi = 0; fi < ob.flames.length; fi++) {
+            const fm = ob.flames[fi];
+            fm.scale.y = 0.72 + Math.sin(elapsed * 16 + ob.phase + fi * 1.4) * 0.32;
+            fm.rotation.z = Math.sin(elapsed * 10 + fi) * 0.14;
+          }
+        } else if (ob.kind === 'guillotine' && ob.meshA && ob.meshB) {
+          // Twin blades smoothly open wide, then slam shut together across X=0!
+          const w = Math.sin(elapsed * 2.35 + ob.phase);
+          const openNorm = Math.max(0, (w + 0.18) / 1.18); // closes tightly when w < -0.18
+          const halfGap = 0.52 + openNorm * 1.18;
+          ob.currentGap = halfGap;
+          ob.meshA.position.x = -halfGap;
+          ob.meshB.position.x = halfGap;
+        } else if (ob.kind === 'wrecking_ball' && ob.meshA) {
+          // Aggressive lunging pendulum swing across the platform width!
+          const swingAng = Math.sin(elapsed * 2.15 + ob.phase) * 0.88;
+          ob.meshA.rotation.z = swingAng;
+          const chainLen = 3.4;
+          ob.ballLocalX = Math.sin(swingAng) * chainLen;
+          ob.ballLocalY = 4.3 - Math.cos(swingAng) * chainLen;
+          ob.ballLocalZ = 0;
+        } else if (ob.kind === 'spikes_4tick' && ob.meshA && ob.warnMat) {
+          // Exact 4-tick warning cycle (4 * 0.55s = 2.2s) -> ERUPT UP (1.15s) -> Retract (0.65s)
+          const cycleLen = 4.0;
+          const ct = (elapsed + ob.phase) % cycleLen;
+          if (ct < 2.2) {
+            const tick = Math.min(3, Math.floor(ct / 0.55));
+            const sub = (ct % 0.55) / 0.55;
+            ob.spikePhase = tick;
+            if (tick !== ob.prevTickSlot) {
+              ob.prevTickSlot = tick;
+              ob.spikeJustTicked = tick;
+            }
+            const flash = Math.pow(1 - sub, 2.0);
+            ob.warnMat.color.setHex(tick >= 2 ? 0xff2233 : tick === 1 ? 0xff7b1a : 0xffdf3b);
+            ob.warnMat.opacity = 0.35 + flash * 0.62;
+            ob.spikeHeight = Math.sin(sub * Math.PI) * 0.16; // subtle tick rattle!
+            ob.meshA.position.y = -0.95 + ob.spikeHeight;
+          } else if (ct < 3.35) {
+            if (ob.prevTickSlot !== 4) {
+              ob.prevTickSlot = 4;
+              ob.spikeJustTicked = 4; // Erupt cue!
+            }
+            ob.spikePhase = 4;
+            ob.warnMat.color.setHex(0xff0022);
+            ob.warnMat.opacity = 0.92;
+            const upT = Math.min(1, (ct - 2.2) / 0.1);
+            ob.spikeHeight = upT * 1.02;
+            ob.meshA.position.y = -0.95 + ob.spikeHeight;
+          } else {
+            ob.prevTickSlot = -1;
+            ob.spikePhase = 0;
+            const retT = (ct - 3.35) / 0.65;
+            ob.warnMat.color.setHex(0x883344);
+            ob.warnMat.opacity = 0.25 * (1 - retT);
+            ob.spikeHeight = (1 - retT) * 1.02;
+            ob.meshA.position.y = -0.95 + ob.spikeHeight;
+          }
+        }
+      }
     },
     getStartPos: () => ({
       x: RAINBOW_PARKOUR_ARENA.startX,
@@ -1085,6 +1480,88 @@ export function buildRainbowParkour(
         carryDz,
         carryYaw,
       };
+    },
+    sampleObstaclesAt: (
+      x: number,
+      y: number,
+      z: number,
+      footRadius: number
+    ): ParkourObstacleHit => {
+      const result: ParkourObstacleHit = {
+        onWater: false,
+        hitHazard: 'none',
+        pushX: 0,
+        pushZ: 0,
+        nearSpikeTick: -1,
+      };
+      if (
+        x < courseMinBoundX ||
+        x > courseMaxBoundX ||
+        z < courseMinBoundZ ||
+        z > courseMaxBoundZ
+      ) {
+        return result;
+      }
+      for (let i = 0; i < obstacles.length; i++) {
+        const ob = obstacles[i];
+        const mp = ob.platform;
+        const dx = x - mp.cx;
+        const dz = z - mp.cz;
+        if (dx * dx + dz * dz > 22) continue; // fast reject
+        const dy = y - mp.currentY;
+        if (dy < -0.6 || dy > 3.2) continue;
+
+        // Convert player world position to platform local coordinates
+        const c = Math.cos(mp.currentAngle);
+        const s = Math.sin(mp.currentAngle);
+        const lx = dx * c - dz * s;
+        const lz = dx * s + dz * c;
+
+        if (ob.kind === 'spikes_4tick' && ob.spikeJustTicked >= 0) {
+          result.nearSpikeTick = ob.spikeJustTicked;
+        }
+
+        if (ob.kind === 'water') {
+          if (dy <= 0.45 && Math.hypot(lx - ob.localX, lz - ob.localZ) <= ob.radius + footRadius * 0.3) {
+            result.onWater = true;
+          }
+        } else if (ob.kind === 'fire') {
+          if (dy <= 0.92 && Math.hypot(lx - ob.localX, lz - ob.localZ) <= ob.radius + footRadius * 0.18) {
+            result.hitHazard = 'fire';
+            return result;
+          }
+        } else if (ob.kind === 'guillotine') {
+          // Blades pinch inward across X=0 at Z=0
+          if (dy <= 1.75 && Math.abs(lz) <= 0.48 + footRadius * 0.35 && Math.abs(lx) <= 1.55) {
+            const bladeLeftInner = -ob.currentGap + 0.59;
+            const bladeRightInner = ob.currentGap - 0.59;
+            if (lx <= bladeLeftInner + footRadius * 0.3 || lx >= bladeRightInner - footRadius * 0.3) {
+              result.hitHazard = 'guillotine';
+              return result;
+            }
+          }
+        } else if (ob.kind === 'wrecking_ball') {
+          const bDist = Math.hypot(lx - ob.ballLocalX, lz - ob.ballLocalZ);
+          const bDy = Math.abs(dy + 0.7 - ob.ballLocalY);
+          if (bDist <= 0.85 + footRadius * 0.35 && bDy <= 1.05) {
+            result.hitHazard = 'wrecking_ball';
+            result.pushX = dx >= 0 ? 1 : -1;
+            result.pushZ = dz >= 0 ? 1 : -1;
+            return result;
+          }
+        } else if (ob.kind === 'spikes_4tick') {
+          if (
+            ob.spikeHeight >= 0.42 &&
+            dy <= 1.08 &&
+            Math.abs(lx - ob.localX) <= 1.02 + footRadius * 0.2 &&
+            Math.abs(lz - ob.localZ) <= 1.02 + footRadius * 0.2
+          ) {
+            result.hitHazard = 'spikes';
+            return result;
+          }
+        }
+      }
+      return result;
     },
     getPlatformProgress: (x: number, y: number, z: number) => {
       for (let i = platforms.length - 1; i >= 0; i--) {

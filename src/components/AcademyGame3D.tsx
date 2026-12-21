@@ -1306,6 +1306,44 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     maxIdx: -1,
     cooldown: 0,
   });
+  const [inParkourHud, setInParkourHud] = useState(false);
+  const [slapCdHud, setSlapCdHud] = useState(0);
+  const slapQueuedRef = useRef(false);
+  const slapStateRef = useRef<{
+    p1Timer: number;
+    p1Cd: number;
+    p1KnockTimer: number;
+    p1KnockVx: number;
+    p1KnockVz: number;
+    p2KnockTimer: number;
+    p2KnockVx: number;
+    p2KnockVz: number;
+    slipVx: number;
+    slipVz: number;
+    wasOnWater: boolean;
+    wasOnWaterP2: boolean;
+    hazardCd: number;
+    hazardCdP2: number;
+    lastHudCd: number;
+    lastInPk: boolean;
+  }>({
+    p1Timer: 0,
+    p1Cd: 0,
+    p1KnockTimer: 0,
+    p1KnockVx: 0,
+    p1KnockVz: 0,
+    p2KnockTimer: 0,
+    p2KnockVx: 0,
+    p2KnockVz: 0,
+    slipVx: 0,
+    slipVz: 0,
+    wasOnWater: false,
+    wasOnWaterP2: false,
+    hazardCd: 0,
+    hazardCdP2: 0,
+    lastHudCd: -1,
+    lastInPk: false,
+  });
 
   // Classroom Minigame Lock State
   const [lockedClassRoom, setLockedClassRoom] = useState<{
@@ -4028,6 +4066,38 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       chapulinAntennas: Boolean(economyRef.current.equipped.chapulinAntennas),
       chavoHat: Boolean(economyRef.current.equipped.chavoHat),
     });
+
+    // Head-sized giant cartoon slap hand ("bofetada") mounted on P1's right arm
+    const p1SlapHandGroup = new THREE.Group();
+    const slapPalmMat = new THREE.MeshStandardMaterial({
+      color: 0xffd5bc,
+      emissive: 0xff6b8b,
+      emissiveIntensity: 0.32,
+      roughness: 0.42,
+    });
+    const slapPalm = new THREE.Mesh(
+      new THREE.BoxGeometry(0.62, 0.64, 0.2),
+      slapPalmMat
+    );
+    p1SlapHandGroup.add(slapPalm);
+    for (let fi = 0; fi < 4; fi++) {
+      const fMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.12, 0.28, 0.16),
+        slapPalmMat
+      );
+      fMesh.position.set(-0.21 + fi * 0.14, 0.42, 0);
+      p1SlapHandGroup.add(fMesh);
+    }
+    const slapThumb = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.14, 0.16),
+      slapPalmMat
+    );
+    slapThumb.position.set(0.38, -0.02, 0);
+    slapThumb.rotation.z = -0.35;
+    p1SlapHandGroup.add(slapThumb);
+    p1SlapHandGroup.position.set(0, -0.58, 0.18);
+    p1SlapHandGroup.visible = false;
+    nubelle.rightArmGroup.add(p1SlapHandGroup);
     nubelle.setColorMode?.(p1TurnoColorRef.current);
     nubelleRigRef.current = nubelle;
     scene.add(nubelle.root);
@@ -5032,6 +5102,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               survivedSec: 0,
               opponentName: oppName,
             });
+            camState.yaw = 0.68;
+            camState.pitch = 0.2;
+            camState.distance = 17.6;
             retroAudio.playCountdownBeep(
               false,
               settingsRef.current.sfxEnabled,
@@ -5179,6 +5252,23 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             jumpRopeRef.current.phase = 'idle';
             setJumpRopeHud((prev) => ({ ...prev, active: false }));
             showToast(`Salta la Cuerda terminado por ${payload.byName}`);
+          },
+          onPlayerSlap: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            if (payload.targetId && payload.targetId !== selfId) return;
+            const mag = Math.hypot(payload.dirX, payload.dirZ) || 1;
+            const knockDur = 0.24;
+            const knockDist = 1.76; // 2x opponent width (~0.88m * 2)
+            const speed = knockDist / knockDur;
+            slapStateRef.current.p1KnockTimer = knockDur;
+            slapStateRef.current.p1KnockVx = (payload.dirX / mag) * speed;
+            slapStateRef.current.p1KnockVz = (payload.dirZ / mag) * speed;
+            retroAudio.playGiantSlap(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 34);
+            showToast(`👋 ¡${payload.fromName} te dio una bofetada!`);
           },
           onRaceInvite: (payload) => {
             setIncomingRaceInvite({
@@ -6727,7 +6817,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       camState.distance = THREE.MathUtils.clamp(
         camState.distance + e.deltaY * 0.006,
         3.5,
-        18.0
+        28.0
       );
       if (isLocalSplit) {
         cam2State.distance = camState.distance;
@@ -6795,6 +6885,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         } else {
           punchQueuedRef.current = true;
         }
+      }
+      if (e.code === 'KeyB') {
+        slapQueuedRef.current = true;
       }
       if (e.code === 'KeyQ') {
         if (kartRaceRef.current.active) {
@@ -8025,29 +8118,38 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         return;
       }
 
-      // Salta la Cuerda: default dramatic side-view camera (+25% farther back)
-      // framing both jumping players, the blazing fiery rope arc, Demonic Nubelle
-      // laughing at the start, and emerging red-eyed purple-aura spectator demons!
+      // Salta la Cuerda: default side-view framing 15% closer, FULLY FREE to orbit/rotate!
       if (jumpRopeRef.current.active) {
         const jrCam = jumpRopeRef.current;
         const isIntro = jrCam.phase === 'countdown';
-        const targetFov = isIntro ? 50 : 53;
+        const targetFov = isIntro ? 50 : 52;
         if (Math.abs(cam.fov - targetFov) > 0.15) {
           cam.fov = THREE.MathUtils.damp(cam.fov, targetFov, 6, delta);
           cam.updateProjectionMatrix();
         }
-        const desiredCamX = JUMP_ROPE_ARENA.cx + (isIntro ? 10.6 : 13.8);
-        const desiredCamY = isIntro ? 4.9 : 5.4;
-        const desiredCamZ = JUMP_ROPE_ARENA.cz + (isIntro ? 14.4 : 15.0);
+        cs.effectiveDist = THREE.MathUtils.damp(
+          cs.effectiveDist,
+          THREE.MathUtils.clamp(cs.distance, 6.0, 28.0),
+          9,
+          delta
+        );
         const lookX = JUMP_ROPE_ARENA.cx - 0.4;
-        const lookY = isIntro ? 3.05 : 2.55;
-        const lookZ = JUMP_ROPE_ARENA.cz - (isIntro ? 3.6 : 2.2);
+        const lookY = isIntro ? 3.0 : 2.55;
+        const lookZ = JUMP_ROPE_ARENA.cz - (isIntro ? 3.4 : 2.1);
+        const desiredCamX =
+          lookX + Math.sin(cs.yaw) * Math.cos(cs.pitch) * cs.effectiveDist;
+        const desiredCamY = Math.max(
+          1.2,
+          lookY + Math.sin(cs.pitch) * cs.effectiveDist
+        );
+        const desiredCamZ =
+          lookZ + Math.cos(cs.yaw) * Math.cos(cs.pitch) * cs.effectiveDist;
         if (cam.position.lengthSq() < 0.01) {
           cam.position.set(desiredCamX, desiredCamY, desiredCamZ);
         } else {
-          cam.position.x = THREE.MathUtils.damp(cam.position.x, desiredCamX, 5.5, delta);
-          cam.position.y = THREE.MathUtils.damp(cam.position.y, desiredCamY, 5.5, delta);
-          cam.position.z = THREE.MathUtils.damp(cam.position.z, desiredCamZ, 5.5, delta);
+          cam.position.x = THREE.MathUtils.damp(cam.position.x, desiredCamX, 9, delta);
+          cam.position.y = THREE.MathUtils.damp(cam.position.y, desiredCamY, 9, delta);
+          cam.position.z = THREE.MathUtils.damp(cam.position.z, desiredCamZ, 9, delta);
         }
         _tmpVec.set(lookX, lookY, lookZ);
         cam.lookAt(_tmpVec);
@@ -8714,7 +8816,92 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           player.grounded = true;
           player.coyoteTimer = 0;
           player.jumpBufferTimer = 0;
+          slapStateRef.current.slipVx = 0;
+          slapStateRef.current.slipVz = 0;
           showToast('🌈 ¡Caíste! Volviendo al último checkpoint');
+        }
+        // Parkour 50 Obstacles (Water slip, Fire, Guillotines, Wrecking Balls, 4-Tick Spikes)
+        const sl = slapStateRef.current;
+        if (sl.hazardCd > 0) sl.hazardCd = Math.max(0, sl.hazardCd - delta);
+        if (sl.hazardCdP2 > 0) sl.hazardCdP2 = Math.max(0, sl.hazardCdP2 - delta);
+        const inPkNow =
+          pu.cloudFloat <= 0 &&
+          world.parkour.isInCourseBounds(player.x, player.z) &&
+          player.z > RAINBOW_PARKOUR_ARENA.startZ + 2.0;
+        if (inPkNow !== sl.lastInPk) {
+          sl.lastInPk = inPkNow;
+          setInParkourHud(inPkNow);
+        }
+        if (inPkNow) {
+          const prevX = player.x;
+          const prevZ = player.z;
+          const ob = world.parkour.sampleObstaclesAt(player.x, player.y, player.z, 0.42);
+          if (ob.nearSpikeTick >= 0 && ob.nearSpikeTick <= 3) {
+            retroAudio.playParkourSpikeTick(
+              ob.nearSpikeTick,
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+          } else if (ob.nearSpikeTick === 4) {
+            retroAudio.playParkourSpikeSnap(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+          }
+          if (ob.onWater && player.grounded) {
+            if (!sl.wasOnWater) {
+              retroAudio.playParkourSplash(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast('💧 ¡Agua resbaladiza! Cuidado con el impulso');
+            }
+            sl.wasOnWater = true;
+            // Slippery low-friction drift across water puddles!
+            const moveDirX = Math.sin(player.yaw);
+            const moveDirZ = Math.cos(player.yaw);
+            sl.slipVx = THREE.MathUtils.damp(sl.slipVx, moveDirX * 5.2, 2.2, delta);
+            sl.slipVz = THREE.MathUtils.damp(sl.slipVz, moveDirZ * 5.2, 2.2, delta);
+            player.x += sl.slipVx * delta;
+            player.z += sl.slipVz * delta;
+          } else {
+            sl.wasOnWater = false;
+            sl.slipVx = THREE.MathUtils.damp(sl.slipVx, 0, 6.0, delta);
+            sl.slipVz = THREE.MathUtils.damp(sl.slipVz, 0, 6.0, delta);
+            if (player.grounded && (Math.abs(sl.slipVx) > 0.25 || Math.abs(sl.slipVz) > 0.25)) {
+              player.x += sl.slipVx * delta * 0.55;
+              player.z += sl.slipVz * delta * 0.55;
+            }
+          }
+          if (ob.hitHazard !== 'none' && sl.hazardCd <= 0) {
+            sl.hazardCd = 1.0;
+            sl.slipVx = 0;
+            sl.slipVz = 0;
+            const respawn =
+              parkourCheckpointRef.current.maxIdx >= 0
+                ? world.parkour.getCheckpointPos(parkourCheckpointRef.current.maxIdx)
+                : world.parkour.getStartPos();
+            spawnShards(prevX, player.y + 0.8, prevZ, 'appleRed', 6);
+            player.x = respawn.x;
+            player.y = respawn.y;
+            player.z = respawn.z;
+            player.vy = 0;
+            player.grounded = true;
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 36);
+            if (ob.hitHazard === 'fire') {
+              retroAudio.playParkourFireBurn(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+              showToast('🔥 ¡Zona de fuego! No puedes pisarla');
+            } else if (ob.hitHazard === 'guillotine') {
+              retroAudio.playRopeSnap(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+              showToast('⚔️ ¡Te cerró la guillotina!');
+            } else if (ob.hitHazard === 'wrecking_ball') {
+              retroAudio.playPainScream(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+              showToast('💣 ¡Te golpeó la bola de demolición!');
+            } else {
+              retroAudio.playParkourSpikeSnap(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+              showToast('🔺 ¡Salieron los picos tras los 4 tics!');
+            }
+          }
         }
         if (
           isLocalSplit &&
@@ -8734,6 +8921,27 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           player2.grounded = true;
           player2.coyoteTimer = 0;
           player2.jumpBufferTimer = 0;
+        }
+        if (
+          isLocalSplit &&
+          pu.cloudFloat <= 0 &&
+          world.parkour.isInCourseBounds(player2.x, player2.z) &&
+          player2.z > RAINBOW_PARKOUR_ARENA.startZ + 2.0 &&
+          sl.hazardCdP2 <= 0
+        ) {
+          const ob2 = world.parkour.sampleObstaclesAt(player2.x, player2.y, player2.z, 0.42);
+          if (ob2.hitHazard !== 'none') {
+            sl.hazardCdP2 = 1.0;
+            const respawn =
+              parkourCheckpointRef.current.maxIdx >= 0
+                ? world.parkour.getCheckpointPos(parkourCheckpointRef.current.maxIdx)
+                : world.parkour.getStartPos();
+            player2.x = respawn.x + 1.2;
+            player2.y = respawn.y;
+            player2.z = respawn.z;
+            player2.vy = 0;
+            player2.grounded = true;
+          }
         }
       }
 
@@ -8910,6 +9118,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           survivedSec: 0,
           opponentName: info.opponentName,
         });
+        camState.yaw = 0.68;
+        camState.pitch = 0.2;
+        camState.distance = 17.6;
         retroAudio.playCountdownBeep(
           false,
           settingsRef.current.sfxEnabled,
@@ -13779,6 +13990,72 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           performPunchFor(player, true);
         }
 
+        // Giant-hand slap ("bofetada") mechanic — hand grows to head-size and pushes opponent 2x width!
+        const slState = slapStateRef.current;
+        if (slState.p1Cd > 0) slState.p1Cd = Math.max(0, slState.p1Cd - delta);
+        if (slapQueuedRef.current) {
+          slapQueuedRef.current = false;
+          if (slState.p1Cd <= 0) {
+            slState.p1Timer = 0.38;
+            slState.p1Cd = 1.5;
+            retroAudio.playGiantSlap(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 26);
+            const fwdX = Math.sin(player.yaw);
+            const fwdZ = Math.cos(player.yaw);
+            let slappedAny = false;
+            // Local split / AI opponent knockback (2x character width = 1.76m)
+            if ((isLocalSplit || soloAiActiveRef.current) && p2Rig) {
+              const dP2 = Math.hypot(player2.x - player.x, player2.z - player.z);
+              if (dP2 <= 3.1 && Math.abs(player2.y - player.y) <= 1.9) {
+                const kx = dP2 > 0.05 ? (player2.x - player.x) / dP2 : fwdX;
+                const kz = dP2 > 0.05 ? (player2.z - player.z) / dP2 : fwdZ;
+                const kDur = 0.24;
+                const kSpeed = 1.76 / kDur;
+                slState.p2KnockTimer = kDur;
+                slState.p2KnockVx = kx * kSpeed;
+                slState.p2KnockVz = kz * kSpeed;
+                slappedAny = true;
+                spawnShards(player2.x, player2.y + 1.0, player2.z, 'window', 4);
+                showToast(`👋 ¡Bofetada a ${sessionConfig.p2Name}!`);
+              }
+            }
+            // Online multiplayer opponents knockback
+            remotePlayers.forEach((rp, uid) => {
+              const dR = Math.hypot(rp.renderX - player.x, rp.renderZ - player.z);
+              if (dR <= 3.1 && Math.abs(rp.renderY - player.y) <= 1.9) {
+                const kx = dR > 0.05 ? (rp.renderX - player.x) / dR : fwdX;
+                const kz = dR > 0.05 ? (rp.renderZ - player.z) / dR : fwdZ;
+                onlineClient?.sendPlayerSlap(uid, kx, kz);
+                slappedAny = true;
+                spawnShards(rp.renderX, rp.renderY + 1.0, rp.renderZ, 'window', 4);
+                showToast(`👋 ¡Bofetada a ${rp.state.name}!`);
+              }
+            });
+            if (!slappedAny) {
+              showToast('👋 ¡Bofetada al aire! Acércate a un rival');
+            }
+          }
+        }
+        const curCdCeil = Math.ceil(slState.p1Cd);
+        if (curCdCeil !== slState.lastHudCd) {
+          slState.lastHudCd = curCdCeil;
+          setSlapCdHud(curCdCeil);
+        }
+        // Apply active knockback slides (exact 2x opponent width = 1.76m)
+        if (slState.p1KnockTimer > 0) {
+          slState.p1KnockTimer = Math.max(0, slState.p1KnockTimer - delta);
+          player.x += slState.p1KnockVx * delta;
+          player.z += slState.p1KnockVz * delta;
+        }
+        if (slState.p2KnockTimer > 0) {
+          slState.p2KnockTimer = Math.max(0, slState.p2KnockTimer - delta);
+          player2.x += slState.p2KnockVx * delta;
+          player2.z += slState.p2KnockVz * delta;
+        }
+
         stepPlayerRuntime(
           player,
           nubelle,
@@ -13790,6 +14067,19 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           t,
           delta
         );
+
+        // Animate head-sized giant slap palm sweeping across right after stepPlayerRuntime!
+        if (slState.p1Timer > 0) {
+          slState.p1Timer = Math.max(0, slState.p1Timer - delta);
+          const prog = 1 - slState.p1Timer / 0.38; // 0 -> 1
+          const sizePop = Math.sin(prog * Math.PI) * 1.15;
+          p1SlapHandGroup.visible = true;
+          p1SlapHandGroup.scale.setScalar(Math.max(0.2, sizePop));
+          nubelle.rightArmGroup.rotation.x = -1.58;
+          nubelle.rightArmGroup.rotation.z = -1.3 + prog * 2.55;
+        } else {
+          p1SlapHandGroup.visible = false;
+        }
 
         if (isLocalSplit && p2Rig) {
           p2Rig.root.visible = true;
@@ -18321,6 +18611,24 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     )}
                   </>
                 )}
+                {inParkourHud && (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      slapQueuedRef.current = true;
+                    }}
+                    disabled={slapCdHud > 0}
+                    className={`min-h-[52px] px-3 border-2 border-white shadow-[3px_3px_0_rgba(180,35,95,0.45)] font-pixel text-xs active:scale-95 transition-transform ${
+                      slapCdHud > 0
+                        ? 'bg-[#f4d4e2] text-[#8d526b]'
+                        : 'bg-[#ff5ca8] hover:bg-[#e84290] text-white'
+                    }`}
+                    title="Bofetada gigante (Tecla B)"
+                  >
+                    👋 {slapCdHud > 0 ? `${slapCdHud}s` : 'Bofetada'}
+                  </button>
+                )}
                 {!(miniScreamHud.active && miniScreamHud.playerIsScream) && (
                 <button
                   type="button"
@@ -18752,6 +19060,23 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 </div>
               ) : (
                 <div className="flex gap-1">
+                  {inParkourHud && (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        slapQueuedRef.current = true;
+                      }}
+                      disabled={slapCdHud > 0}
+                      className={`min-h-[38px] px-2 border-2 border-white font-pixel text-[10px] ${
+                        slapCdHud > 0
+                          ? 'bg-[#f4d4e2] text-[#8d526b]'
+                          : 'bg-[#ff5ca8] text-white'
+                      }`}
+                    >
+                      👋 {slapCdHud > 0 ? `${slapCdHud}s` : 'Bofetada'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onPointerDown={(e) => {

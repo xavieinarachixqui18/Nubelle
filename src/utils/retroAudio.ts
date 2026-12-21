@@ -776,6 +776,69 @@ class RetroAudioEngine {
     src.start(now);
   }
 
+  /** Sharp warning tick for Parkour 4-tick spike plates. */
+  playParkourSpikeTick(tickNum: number, enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const freq = 520 + Math.min(3, Math.max(0, tickNum)) * 185;
+    this.playTone(freq, 0.065, 'square', 0.075 * volume, 0);
+  }
+
+  /** Metallic upward snap when Parkour spikes erupt after 4 ticks. */
+  playParkourSpikeSnap(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    this.playTone(220, 0.09, 'sawtooth', 0.14 * volume, 0);
+    this.playTone(980, 0.11, 'triangle', 0.12 * volume, 0.01);
+  }
+
+  /** Quick splashy slip cue when stepping into a Parkour water puddle. */
+  playParkourSplash(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    this.playTone(340, 0.08, 'sine', 0.08 * volume, 0);
+    this.playTone(540, 0.09, 'triangle', 0.06 * volume, 0.03);
+  }
+
+  /** Fiery sizzle zap when touching a Parkour fire zone. */
+  playParkourFireBurn(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    this.playFireEmbersCrackle(enabled, Math.min(1, volume * 1.4));
+    this.playTone(190, 0.18, 'sawtooth', 0.14 * volume, 0);
+  }
+
+  /** Loud comedic cartoon giant-hand slap ("¡BOFETADA!") sound effect. */
+  playGiantSlap(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = 0.17;
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) {
+      d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3.0);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1950, now);
+    bp.frequency.exponentialRampToValueAtTime(620, now + dur);
+    bp.Q.value = 1.1;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.32 * volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(ctx.destination);
+    src.onended = () => {
+      src.disconnect();
+      bp.disconnect();
+      gain.disconnect();
+    };
+    src.start(now);
+    this.playTone(165, 0.11, 'triangle', 0.18 * volume, 0);
+    this.playTone(480, 0.06, 'sine', 0.1 * volume, 0.02);
+  }
+
   /**
    * Shrill creepy demonic opening yell ("¡AHHHH SALTAAAAAR!") followed by
    * a playful melodic "je-je-je" giggle for Demonic Nubelle.

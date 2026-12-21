@@ -265,6 +265,13 @@ export interface OnlineClientCallbacks {
     totalRounds?: number;
   }) => void;
   onRopeEnded?: (payload: { byName: string }) => void;
+  onPlayerSlap?: (payload: {
+    fromId: string;
+    fromName: string;
+    targetId: string;
+    dirX: number;
+    dirZ: number;
+  }) => void;
   onRaceInvite?: (payload: {
     fromId: string;
     fromName: string;
@@ -3090,6 +3097,14 @@ export class OnlineRoomClient {
       this.callbacks.onRopeEnded?.({
         byName: String(msg.byName || senderName),
       });
+    } else if (kind === 'player:slap' && fromOther) {
+      this.callbacks.onPlayerSlap?.({
+        fromId: senderUid,
+        fromName: String(msg.fromName || senderName),
+        targetId: String(msg.targetId || ''),
+        dirX: Number(msg.dirX) || 0,
+        dirZ: Number(msg.dirZ) || 0,
+      });
     } else if (kind === 'race:invite' && fromOther) {
       const trackTheme = [
         'random',
@@ -3875,6 +3890,10 @@ export class OnlineRoomClient {
 
   public sendRopeStop() {
     this.emitEvent('rope:stop', {});
+  }
+
+  public sendPlayerSlap(targetId: string, dirX: number, dirZ: number) {
+    this.emitEvent('player:slap', { targetId, dirX, dirZ });
   }
 
   public sendRaceInvite(targetId: string, trackTheme?: KartTrackChoice) {
