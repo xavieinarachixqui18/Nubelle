@@ -289,8 +289,8 @@ export const JUMP_ROPE_ARENA = {
   name: 'Bosque Oscuro · Salta la Cuerda',
   cx: -235,
   cz: -30,
-  radius: 30,
-  ropeHalfSpan: 6.4,
+  radius: 34,
+  ropeHalfSpan: 19.2,
   ropeAnchorY: 1.52,
   ropeSagRadius: 1.4,
 };
@@ -335,7 +335,7 @@ export const EQUILIBRION_ARENA = {
   name: 'Equilibrion · Volcán y Cadena',
   cx: -320,
   cz: 260,
-  chainLength: 60,
+  chainLength: 74,
   bankY: 6.2,
   chainY: 6.1,
 };

@@ -700,6 +700,88 @@ class RetroAudioEngine {
     this.playTone(110, 0.25, 'triangle', 0.12 * volume, 0.08);
   }
 
+  /** Crunchy crackling fire embers & low volcanic sizzle for the fiery rock jump rope. */
+  playFireEmbersCrackle(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = 0.28;
+    const bufSize = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      // Sparse sharp crackle pops over warm hiss
+      const pop = Math.random() > 0.992 ? (Math.random() * 2 - 1) * 1.0 : 0;
+      const hiss = (Math.random() * 2 - 1) * 0.22;
+      d[i] = (hiss + pop) * Math.sin((i / bufSize) * Math.PI);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(1650 + Math.random() * 550, now);
+    hp.Q.value = 1.6;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.085 * volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(hp);
+    hp.connect(gain);
+    gain.connect(ctx.destination);
+    src.onended = () => {
+      src.disconnect();
+      hp.disconnect();
+      gain.disconnect();
+    };
+    src.start(now);
+  }
+
+  /** Mocking macabre demonic laugh ("mua-ha-ha-ha!") for Demonic Nubelle. */
+  playDemonicLaugh(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const bursts = [
+      { t: 0.0, f0: 250, f1: 185, d: 0.14 },
+      { t: 0.17, f0: 225, f1: 155, d: 0.15 },
+      { t: 0.35, f0: 195, f1: 125, d: 0.16 },
+      { t: 0.54, f0: 165, f1: 92, d: 0.28 },
+    ];
+    for (const b of bursts) {
+      const osc = ctx.createOscillator();
+      const sub = ctx.createOscillator();
+      const lp = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      sub.type = 'square';
+      osc.frequency.setValueAtTime(b.f0, now + b.t);
+      osc.frequency.exponentialRampToValueAtTime(b.f1, now + b.t + b.d);
+      sub.frequency.setValueAtTime(b.f0 * 0.5, now + b.t);
+      sub.frequency.exponentialRampToValueAtTime(b.f1 * 0.48, now + b.t + b.d);
+      lp.type = 'bandpass';
+      lp.frequency.setValueAtTime(640, now + b.t);
+      lp.Q.value = 1.9;
+      gain.gain.setValueAtTime(0.001, now + b.t);
+      gain.gain.linearRampToValueAtTime(0.11 * volume, now + b.t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + b.t + b.d);
+      osc.connect(lp);
+      sub.connect(lp);
+      lp.connect(gain);
+      gain.connect(ctx.destination);
+      osc.onended = () => {
+        osc.disconnect();
+        sub.disconnect();
+        lp.disconnect();
+        gain.disconnect();
+      };
+      osc.start(now + b.t);
+      sub.start(now + b.t);
+      osc.stop(now + b.t + b.d + 0.02);
+      sub.stop(now + b.t + b.d + 0.02);
+    }
+  }
+
   playKartTurbo(enabled = true, volume = 0.7) {
     if (!enabled) return;
     const ctx = this.ensureContext();

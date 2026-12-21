@@ -1506,7 +1506,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   } | null>(null);
   const jumpRopeRef = useRef<{
     active: boolean;
-    phase: 'idle' | 'countdown' | 'playing';
+    phase: 'idle' | 'countdown' | 'playing' | 'launching';
     countdown: number;
     ropeAngle: number;
     level: number;
@@ -1535,6 +1535,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     isLocal: false,
     autoInvitedOnline: false,
   });
+  const ropeLaunchRef = useRef<{
+    active: boolean;
+    timer: number;
+    actorIsP1: boolean;
+    vx: number;
+    vy: number;
+    vz: number;
+    trailAccum: number;
+    winnerName: string;
+    p1Won: boolean;
+    level: number;
+    survivedSec: number;
+    opponentName: string;
+  } | null>(null);
   const ropeStartQueueRef = useRef<{ opponentName: string } | null>(null);
 
   // 2. Juego de Carreras (Copa Corazón Arcoíris · 3 Pistas Seguidas)
@@ -3413,6 +3427,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     scene.add(slappedMaskSprite);
 
     const volcanoSkyColor = new THREE.Color(0x2d0f12);
+    const retroVolcanoSkyColor = new THREE.Color(0x160a2e);
 
     const tomatoPuddleGeo = new THREE.CircleGeometry(0.65, 16);
     const tomatoPuddleMat = new THREE.MeshStandardMaterial({
@@ -7288,6 +7303,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       t: number,
       delta: number
     ) => {
+      if (ropeLaunchRef.current?.active && ropeLaunchRef.current.actorIsP1 === isP1) {
+        return;
+      }
       const isMiniDwarf = miniScreamRef.current.active;
       const isTiny = isP1 && powerUpsRef.current.tinyMode > 0;
       const colR = isMiniDwarf ? 0.16 : isTiny ? 0.08 : 0.42;
@@ -7320,15 +7338,27 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const normX = moveX / Math.max(1, mag);
         const normZ = moveZ / Math.max(1, mag);
 
-        const eq2dActive = isP1 && equilibrionRef.current.active && equilibrionRef.current.retro2dTimer > 0;
-        const moveYaw = eq2dActive ? -Math.PI / 2 : cs.yaw;
-        const forwardX = -Math.sin(moveYaw);
-        const forwardZ = -Math.cos(moveYaw);
-        const rightX = Math.cos(moveYaw);
-        const rightZ = -Math.sin(moveYaw);
-
-        const worldMoveX = rightX * normX - forwardX * normZ;
-        const worldMoveZ = rightZ * normX - forwardZ * normZ;
+        const eqActive = equilibrionRef.current.active;
+        const eq2dActive = isP1 && eqActive && equilibrionRef.current.retro2dTimer > 0;
+        let worldMoveX: number;
+        let worldMoveZ: number;
+        if (eqActive && isP1) {
+          // Lock Equilibrion lateral X axis so the virtual joystick only drives backward/forward along Z!
+          worldMoveX = 0;
+          worldMoveZ = eq2dActive
+            ? Math.abs(normX) >= Math.abs(normZ)
+              ? normX
+              : -normZ
+            : -normZ;
+        } else {
+          const moveYaw = eq2dActive ? -Math.PI / 2 : cs.yaw;
+          const forwardX = -Math.sin(moveYaw);
+          const forwardZ = -Math.cos(moveYaw);
+          const rightX = Math.cos(moveYaw);
+          const rightZ = -Math.sin(moveYaw);
+          worldMoveX = rightX * normX - forwardX * normZ;
+          worldMoveZ = rightZ * normX - forwardZ * normZ;
+        }
 
         let baseSpeed = 10.5;
         if (isP1 && powerUpsRef.current.superSpeed > 0) {
@@ -7518,11 +7548,25 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             );
         const supportY = pkHit.hit && pkHit.y >= floorY ? pkHit.y : floorY;
         const inParkourZone = !inEquilibrion && world.parkour.isInCourseBounds(actor.x, actor.z);
-        if (eqHit && eqHit.hit && eqHit.zone === 'sway' && actor.grounded && !actor.sittingOn) {
-          actor.x += eqHit.swayDx;
-        }
         if (inEquilibrion && isP1 && eqHit) {
           equilibrionRef.current.p1Zone = eqHit.zone;
+          // Dead-center the player on the active chain / swaying balance rope axis
+          if (eqHit.hit) {
+            const targetCenterX =
+              eqHit.zone === 'bank' || eqHit.zone === 'finish' ? eqHit.centerX : eqHit.centerX;
+            actor.x = THREE.MathUtils.damp(actor.x, targetCenterX, actor.grounded ? 28 : 12, delta);
+          }
+          // Short 3D-reset platform returns immediately to normal 3D mode before the 3 finale ropes!
+          if (eqHit.hit && eqHit.isReset3d && equilibrionRef.current.retro2dTimer > 0) {
+            equilibrionRef.current.retro2dTimer = 0;
+            world.equilibrion.setRetroMode(false);
+            retroAudio.playSparkleDig(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 28);
+            showToast('🎮 ¡Regresaste a 3D! Equilibra las 3 cuerdas finales');
+          }
         }
 
         // Apply physical carry when standing on a rotating parkour platform
@@ -7604,8 +7648,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             actor.grounded = false;
           }
 
-          // Exact falling: drop immediately whenever the player steps past the exact shape edge!
-          const stepDownTol = actor.grounded && pkHit.hit ? 0.34 : actor.grounded ? 0.18 : 0.02;
+          // Exact falling: drop immediately past the edge, while smoothly riding rising/falling Equilibrion platforms!
+          const stepDownTol =
+            actor.grounded && inEquilibrion && eqHit?.hit
+              ? 0.44
+              : actor.grounded && pkHit.hit
+                ? 0.34
+                : actor.grounded
+                  ? 0.18
+                  : 0.02;
           if (!actor.grounded || actor.y > supportY + stepDownTol) {
             actor.grounded = false;
             if (hasCloud && !holdingFloat) {
@@ -9246,6 +9297,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         player.vy = 0;
         player.grounded = true;
         player.yaw = 0;
+        camState.yaw = Math.PI;
         if ((isLocalSplit || soloAiActiveRef.current) && p2Rig) {
           player2.sittingOn = null;
           player2.preSitPos = null;
@@ -9258,6 +9310,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           player2.yaw = 0;
         }
         world.equilibrion.resetPowerUps();
+        world.equilibrion.setRetroMode(false);
         equilibrionRef.current = {
           active: true,
           phase: 'countdown',
@@ -10920,7 +10973,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }
 
       const targetSkyCol = inEquilibrionOnly
-        ? volcanoSkyColor
+        ? equilibrionRef.current.retro2dTimer > 0
+          ? retroVolcanoSkyColor
+          : volcanoSkyColor
         : inDarkForest
         ? forestSkyColor
         : inKartRace
@@ -11104,7 +11159,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         weatherPosAttr.needsUpdate = true;
       }
 
-      // Tick Jump Rope Forest Minigame
+      // Tick Jump Rope Forest Minigame (3x fiery rock rope + Demonic Nubelle + flying fire-trail loss)
       const jr = jumpRopeRef.current;
       if (jr.laughTimer > 0) {
         jr.laughTimer = Math.max(0, jr.laughTimer - delta);
@@ -11123,17 +11178,74 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }
           if (jr.countdown <= 0 && jr.isLocal) {
             jr.phase = 'playing';
-            jr.laughTimer = 1.0;
+            jr.laughTimer = 1.4;
+            ropeLaunchRef.current = null;
             retroAudio.playCountdownBeep(
               true,
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
-            retroAudio.playSinisterLaugh(
+            retroAudio.playDemonicLaugh(
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
-            showToast('😈 ¡El perrito empezó a girar la cuerda!');
+            showToast('😈 ¡Nubelle demoníaca soltó la cuerda de fuego!');
+          }
+        } else if (jr.phase === 'launching') {
+          const lr = ropeLaunchRef.current;
+          if (lr && lr.active) {
+            lr.timer -= delta;
+            lr.trailAccum += delta;
+            const loser = lr.actorIsP1 ? player : player2;
+            const loserRig = lr.actorIsP1 ? nubelle : p2Rig;
+            lr.vy -= 22.0 * delta;
+            loser.x += lr.vx * delta;
+            loser.y = Math.max(0.2, loser.y + lr.vy * delta);
+            loser.z += lr.vz * delta;
+            loser.grounded = false;
+            if (loserRig) {
+              loserRig.root.position.set(loser.x, loser.y, loser.z);
+              loserRig.root.rotation.x += delta * 12.5;
+              loserRig.root.rotation.z += delta * 9.0;
+            }
+            // Fiery embers & dark smoke trail behind flying loser!
+            if (lr.trailAccum >= 0.04) {
+              lr.trailAccum = 0;
+              spawnShards(loser.x, loser.y + 0.6, loser.z, 'appleRed', 3);
+              spawnShards(loser.x, loser.y + 0.5, loser.z, 'window', 1);
+            }
+            if (lr.timer <= 0) {
+              lr.active = false;
+              ropeLaunchRef.current = null;
+              if (loserRig) {
+                loserRig.root.rotation.x = 0;
+                loserRig.root.rotation.z = 0;
+              }
+              jr.active = false;
+              jr.phase = 'idle';
+              setJumpRopeHud((prev) => ({ ...prev, active: false }));
+              setJumpRopeWinner({
+                winnerName: lr.winnerName,
+                iWon: lr.p1Won,
+                level: lr.level,
+                survivedSec: lr.survivedSec,
+                opponentId: 'local-p2',
+                opponentName: lr.opponentName,
+                isLocal: true,
+              });
+              if (lr.p1Won) {
+                setEconomy((prev) => ({
+                  ...prev,
+                  coins: prev.coins + 100,
+                  rewardCookies: (prev.rewardCookies || 0) + 1,
+                }));
+                retroAudio.playSuccess(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+              }
+              showToast(`🏆 ¡${lr.winnerName} ganó Salta la Cuerda!`);
+            }
           }
         } else if (jr.phase === 'playing') {
           const prevSin = Math.sin(jr.ropeAngle);
@@ -11145,8 +11257,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
+            retroAudio.playFireEmbersCrackle(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
           }
+          // Periodic mocking macabre laugh from Demonic Nubelle
+          const prevLaughSlot = Math.floor(jr.survivedSec / 6.2);
           jr.survivedSec += delta;
+          const curLaughSlot = Math.floor(jr.survivedSec / 6.2);
+          if (curLaughSlot > prevLaughSlot && jr.laughTimer <= 0.1) {
+            jr.laughTimer = 1.25;
+            retroAudio.playDemonicLaugh(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+          }
 
           if (jr.isLocal) {
             jr.speedTimer += delta;
@@ -11154,16 +11280,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               jr.speedTimer -= 5.0;
               jr.level += 1;
               jr.radPerSec = Math.min(8.8, 3.1 + (jr.level - 1) * 0.65);
-              jr.laughTimer = 0.85;
-              retroAudio.playSinisterLaugh(
+              jr.laughTimer = 1.05;
+              retroAudio.playDemonicLaugh(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
               );
-              showToast(`😈 ¡Velocidad Nivel ${jr.level}!`);
+              showToast(`🔥😈 ¡Velocidad Nivel ${jr.level}!`);
             }
           }
 
-          // Keep players inside the forest jump zone during play
+          // Keep players inside the expanded forest jump zone during play
           const maxClearR = JUMP_ROPE_ARENA.radius - 4.5;
           const p1DistC = Math.hypot(
             player.x - JUMP_ROPE_ARENA.cx,
@@ -11211,34 +11337,36 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               const p1Won = !p1Hit;
               const wName = p1Won ? sessionConfig.p1Name : sessionConfig.p2Name;
               const survivedFinal = Number(jr.survivedSec.toFixed(1));
-              jr.active = false;
-              jr.phase = 'idle';
-              setJumpRopeHud((prev) => ({ ...prev, active: false }));
-              setJumpRopeWinner({
+              jr.phase = 'launching';
+              jr.laughTimer = 1.6;
+              ropeLaunchRef.current = {
+                active: true,
+                timer: 1.45,
+                actorIsP1: p1Hit,
+                vx: p1Hit ? -6.5 : 6.5,
+                vy: 18.5,
+                vz: 14.5,
+                trailAccum: 0,
                 winnerName: wName,
-                iWon: p1Won,
+                p1Won,
                 level: jr.level,
                 survivedSec: survivedFinal,
-                opponentId: 'local-p2',
                 opponentName: jr.opponentName,
-                isLocal: true,
-              });
+              };
               retroAudio.playRopeSnap(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
               );
-              if (p1Won) {
-                setEconomy((prev) => ({
-                  ...prev,
-                  coins: prev.coins + 100,
-                  rewardCookies: (prev.rewardCookies || 0) + 1,
-                }));
-                retroAudio.playSuccess(
-                  settingsRef.current.sfxEnabled,
-                  settingsRef.current.volume
-                );
-              }
-              showToast(`💥 ¡${p1Hit ? sessionConfig.p1Name : sessionConfig.p2Name} tocó la cuerda! Ganó ${wName}`);
+              retroAudio.playPainScream(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              retroAudio.playDemonicLaugh(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 44);
+              showToast(`🔥💥 ¡${p1Hit ? sessionConfig.p1Name : sessionConfig.p2Name} salió volando en llamas!`);
             }
           } else if (p1Hit && !jr.hitSent) {
             jr.hitSent = true;
@@ -11246,9 +11374,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
+            retroAudio.playPainScream(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
             triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 36);
             onlineClient?.sendRopeHit();
-            showToast('💥 ¡Tocaste la cuerda!');
+            showToast('🔥💥 ¡Tocaste la cuerda de fuego!');
           }
         }
       }
@@ -12205,7 +12337,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               settingsRef.current.volume
             );
             triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 32);
-            showToast('🕹️ ¡Modo 8-Bit 2D activado por 20 segundos!');
+            showToast('🕹️ ¡Modo 8-Bit 2D (20s)! Plataformas suben y bajan · Lava 3D');
           }
           if (eq.retro2dTimer > 0) {
             eq.retro2dTimer = Math.max(0, eq.retro2dTimer - delta);
@@ -12303,14 +12435,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         });
       }
 
-      // Sync 8-bit pixelated rendering & dynamic volcanic lights during Equilibrion power-up
+      // Sync hybrid 8-bit world (vertical moving pixel platforms + 8-bit caldera) with crisp 3D lava hazards!
       const retro8BitOn = eq.active && eq.retro2dTimer > 0;
       if (retro8BitOn !== prevRetro8Bit) {
         prevRetro8Bit = retro8BitOn;
-        const cw = mountEl.clientWidth || window.innerWidth;
-        const ch = mountEl.clientHeight || window.innerHeight;
-        renderer.setPixelRatio(retro8BitOn ? 0.24 : calcPixelRatioTarget(cw, ch));
-        renderer.domElement.style.imageRendering = retro8BitOn ? 'pixelated' : '';
+        world.equilibrion.setRetroMode(retro8BitOn);
       }
       if (retro8BitOn) {
         const lavaPulse = 0.5 + 0.5 * Math.sin(t * 7.5);
@@ -19657,11 +19786,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           aria-modal="true"
           aria-label="Resultado de Salta la Cuerda"
         >
-          <div className="w-full max-w-[330px] bg-[#161929] border-[3px] border-[#ff385c] shadow-[6px_6px_0_rgba(0,0,0,0.55)] p-4 space-y-3 text-center">
-            <h3 className="font-pixel text-sm text-[#ff8aa1]">
-              🌲 ¡{jumpRopeWinner.winnerName} ganó!
+          <div className="w-full max-w-[390px] bg-[#1a0b12] border-[4px] border-[#ff385c] shadow-[8px_8px_0_rgba(0,0,0,0.65)] p-5 space-y-3 text-center">
+            <p className="font-pixel text-[11px] uppercase tracking-widest text-[#ffb3c1]">
+              🔥😈 Salta la Cuerda · Resultado
+            </p>
+            <h3 className="font-pixel text-2xl sm:text-3xl leading-tight text-[#ffe066] drop-shadow-[0_3px_0_rgba(160,0,32,0.9)]">
+              ¡GANÓ {jumpRopeWinner.winnerName.toUpperCase()}!
             </h3>
-            <p className="font-body text-xs text-[#dce2f5]">
+            <p className="font-body text-sm text-[#e8ecf7]">
               Supervivencia: <strong>{jumpRopeWinner.survivedSec}s</strong> · Nivel {jumpRopeWinner.level}
             </p>
             {jumpRopeWinner.iWon && (

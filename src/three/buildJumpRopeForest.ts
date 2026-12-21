@@ -139,6 +139,45 @@ function createSinisterDogFaceTexture(maxAniso: number): THREE.CanvasTexture {
   return tex;
 }
 
+function createFireRockRopeTexture(maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  // Dark volcanic basalt rock base
+  ctx.fillStyle = '#241110';
+  ctx.fillRect(0, 0, 256, 128);
+  // Rough dark charred rock chunks
+  for (let i = 0; i < 42; i++) {
+    const x = (i * 53) % 256;
+    const y = (i * 37) % 128;
+    const r = 8 + (i % 4) * 5;
+    ctx.fillStyle = i % 2 === 0 ? '#180a09' : '#3d1914';
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * 0.72, (i * 0.6) % Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Glowing molten fire veins cracking between volcanic rocks
+  ctx.lineWidth = 4;
+  for (let i = 0; i < 14; i++) {
+    const gx = (i * 39 + 8) % 256;
+    ctx.strokeStyle = i % 3 === 0 ? '#ffe04d' : '#ff5100';
+    ctx.beginPath();
+    ctx.moveTo(gx, 0);
+    ctx.lineTo(gx + ((i % 2 === 0 ? 1 : -1) * 14), 44);
+    ctx.lineTo(gx + ((i % 3 === 0 ? -1 : 1) * 18), 88);
+    ctx.lineTo(gx + 6, 128);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 1);
+  tex.anisotropy = Math.max(1, maxAniso);
+  return tex;
+}
+
 export function buildJumpRopeForest({
   group,
   colliders,
@@ -484,11 +523,11 @@ export function buildJumpRopeForest({
   const fireflies: Array<{ mesh: THREE.Mesh; baseX: number; baseZ: number; phase: number }> = [];
   const fireflyGeo = trackGeo(new THREE.SphereGeometry(0.09, 6, 6));
   const fireflyMat = trackMat(
-    new THREE.MeshBasicMaterial({ color: 0xc8ff75 })
+    new THREE.MeshBasicMaterial({ color: 0xff9b38 })
   );
-  for (let i = 0; i < 12; i++) {
-    const ang = (i / 12) * Math.PI * 2;
-    const dist = 8 + (i % 4) * 3.8;
+  for (let i = 0; i < 14; i++) {
+    const ang = (i / 14) * Math.PI * 2;
+    const dist = 8 + (i % 4) * 4.5;
     const fx = cx + Math.cos(ang) * dist;
     const fz = cz + Math.sin(ang) * dist;
     const m = new THREE.Mesh(fireflyGeo, fireflyMat);
@@ -497,25 +536,269 @@ export function buildJumpRopeForest({
     fireflies.push({ mesh: m, baseX: fx, baseZ: fz, phase: i * 1.1 });
   }
 
-  // 6. Dynamic Segmented Jump Rope (26 pre-allocated links, zero per-frame alloc)
-  const SEGMENT_COUNT = 26;
+  // 5b. Demonic Nubelle ("Nubelle versión demoníaca") towering behind the rope arena!
+  const demonNubelle = new THREE.Group();
+  demonNubelle.position.set(cx, 0, cz - 8.2);
+  demonNubelle.rotation.y = 0; // Facing +Z toward the players!
+
+  const demonWoolMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x160b14,
+      emissive: 0x3b0416,
+      emissiveIntensity: 0.42,
+      roughness: 0.72,
+    })
+  );
+  const demonSkinMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x260912,
+      roughness: 0.55,
+    })
+  );
+  const demonHornMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x1a0308,
+      emissive: 0x9e0b1c,
+      emissiveIntensity: 0.52,
+      roughness: 0.28,
+      metalness: 0.35,
+    })
+  );
+  const demonRedEyeMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: 0xff1426 })
+  );
+  const demonCrimsonGlowMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xff1a3c,
+      transparent: true,
+      opacity: 0.52,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  // Dark fiery summoning circle beneath Demonic Nubelle
+  const demonRing = new THREE.Mesh(
+    trackGeo(new THREE.RingGeometry(2.4, 2.85, 28)),
+    demonCrimsonGlowMat
+  );
+  demonRing.rotation.x = -Math.PI / 2;
+  demonRing.position.y = 0.06;
+  demonNubelle.add(demonRing);
+
+  const demonBodyPivot = new THREE.Group();
+  demonBodyPivot.position.y = 2.0;
+  demonNubelle.add(demonBodyPivot);
+
+  // Fluffy dark cloud sheep body (layered obsidian spheres)
+  const coreWool = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(1.42, 12, 10)),
+    demonWoolMat
+  );
+  coreWool.scale.set(1.22, 0.96, 1.05);
+  demonBodyPivot.add(coreWool);
+  for (let wi = 0; wi < 6; wi++) {
+    const wa = (wi / 6) * Math.PI * 2;
+    const puff = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(0.68, 8, 8)),
+      demonWoolMat
+    );
+    puff.position.set(Math.cos(wa) * 1.1, Math.sin(wa) * 0.22, Math.sin(wa) * 0.85);
+    demonBodyPivot.add(puff);
+  }
+
+  // Dark demonic legs
+  const demonLegGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.14, 1.4, 7));
+  [
+    [-0.65, -1.25, 0.55],
+    [0.65, -1.25, 0.55],
+    [-0.65, -1.25, -0.55],
+    [0.65, -1.25, -0.55],
+  ].forEach(([lx, ly, lz]) => {
+    const leg = new THREE.Mesh(demonLegGeo, demonSkinMat);
+    leg.position.set(lx, ly, lz);
+    demonBodyPivot.add(leg);
+  });
+
+  // Demonic Head
+  const demonHeadPivot = new THREE.Group();
+  demonHeadPivot.position.set(0, 0.95, 1.32);
+  demonBodyPivot.add(demonHeadPivot);
+
+  const dHead = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(0.92, 12, 10)),
+    demonSkinMat
+  );
+  dHead.scale.set(1.06, 0.98, 1.14);
+  demonHeadPivot.add(dHead);
+
+  // Dark wool crest on forehead
+  const dCrest = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(0.55, 8, 8)),
+    demonWoolMat
+  );
+  dCrest.position.set(0, 0.72, -0.05);
+  dCrest.scale.set(1.3, 0.7, 1.0);
+  demonHeadPivot.add(dCrest);
+
+  // Piercing glowing RED eyes + angry brows
+  const dEyeGeo = trackGeo(new THREE.SphereGeometry(0.19, 10, 8));
+  const dEyeL = new THREE.Mesh(dEyeGeo, demonRedEyeMat);
+  dEyeL.position.set(-0.34, 0.08, 0.88);
+  const dEyeR = new THREE.Mesh(dEyeGeo, demonRedEyeMat);
+  dEyeR.position.set(0.34, 0.08, 0.88);
+  demonHeadPivot.add(dEyeL, dEyeR);
+
+  const browGeo = trackGeo(new THREE.BoxGeometry(0.46, 0.1, 0.14));
+  const browL = new THREE.Mesh(browGeo, demonHornMat);
+  browL.position.set(-0.34, 0.34, 0.92);
+  browL.rotation.z = -0.38;
+  const browR = new THREE.Mesh(browGeo, demonHornMat);
+  browR.position.set(0.34, 0.34, 0.92);
+  browR.rotation.z = 0.38;
+  demonHeadPivot.add(browL, browR);
+
+  // Sinister mocking grin
+  const grinMesh = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.76, 0.2, 0.16)),
+    demonRedEyeMat
+  );
+  grinMesh.position.set(0, -0.34, 0.92);
+  demonHeadPivot.add(grinMesh);
+
+  // SUPER-LONG CURVED DEVIL HORNS ("cuernos de diablo super largos"!)
+  const buildLongHorn = (side: -1 | 1) => {
+    const hGroup = new THREE.Group();
+    hGroup.position.set(side * 0.48, 0.65, 0.05);
+    hGroup.rotation.z = -side * 0.34;
+    hGroup.rotation.x = -0.18;
+
+    const seg1 = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.16, 0.28, 1.35, 8)),
+      demonHornMat
+    );
+    seg1.position.y = 0.65;
+    hGroup.add(seg1);
+
+    const seg2 = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.09, 0.16, 1.45, 8)),
+      demonHornMat
+    );
+    seg2.position.set(side * 0.28, 1.85, 0.2);
+    seg2.rotation.z = -side * 0.28;
+    seg2.rotation.x = 0.32;
+    hGroup.add(seg2);
+
+    const tip = new THREE.Mesh(
+      trackGeo(new THREE.ConeGeometry(0.11, 1.15, 8)),
+      demonHornMat
+    );
+    tip.position.set(side * 0.36, 2.95, 0.62);
+    tip.rotation.z = side * 0.18;
+    tip.rotation.x = 0.56;
+    hGroup.add(tip);
+
+    return hGroup;
+  };
+  demonHeadPivot.add(buildLongHorn(-1), buildLongHorn(1));
+
+  // Wagging Demonic Tail with pointed arrow/spade tip ("una cola que mueve de lado a lado")
+  const demonTailPivot = new THREE.Group();
+  demonTailPivot.position.set(0, 0.05, -1.45);
+  const tailShaft = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.09, 0.13, 2.65, 8)),
+    demonHornMat
+  );
+  tailShaft.rotation.x = -Math.PI * 0.42;
+  tailShaft.position.set(0, 0.42, -1.2);
+  const tailSpade = new THREE.Mesh(
+    trackGeo(new THREE.ConeGeometry(0.32, 0.72, 4)),
+    demonRedEyeMat
+  );
+  tailSpade.rotation.x = -Math.PI * 0.42;
+  tailSpade.position.set(0, 0.76, -2.55);
+  demonTailPivot.add(tailShaft, tailSpade);
+  demonBodyPivot.add(demonTailPivot);
+
+  // Eerie crimson light highlighting Demonic Nubelle
+  const demonLight = new THREE.PointLight(0xff1e3c, 3.6, 22, 1.4);
+  demonLight.position.set(cx, 5.2, cz - 5.5);
+  forestGroup.add(demonLight);
+  forestGroup.add(demonNubelle);
+
+  // 6. Dynamic 3x-Longer Fiery Volcanic Rock Jump Rope + Spinning Smoke Trail!
+  const SEGMENT_COUNT = 38;
+  const fireRockTex = trackTex(createFireRockRopeTexture(maxAnisotropy));
   const ropeMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xf2cf85,
-      emissive: 0x3b2c12,
-      emissiveIntensity: 0.45,
+      map: fireRockTex,
+      color: 0xffc899,
+      emissive: 0xff4500,
+      emissiveIntensity: 0.78,
+      roughness: 0.62,
+    })
+  );
+  const emberChunkMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b1410,
+      emissive: 0xff5a00,
+      emissiveIntensity: 0.85,
       roughness: 0.55,
     })
   );
   const ropeSegGeo = trackGeo(
-    new THREE.CylinderGeometry(0.068, 0.068, 1, 8)
+    new THREE.CylinderGeometry(0.115, 0.115, 1, 8)
   );
+  const emberChunkGeo = trackGeo(new THREE.DodecahedronGeometry(0.24, 0));
   const ropeSegs: THREE.Mesh[] = [];
+  const emberNodes: Array<{ mesh: THREE.Mesh; segIdx: number }> = [];
   for (let i = 0; i < SEGMENT_COUNT; i++) {
     const seg = new THREE.Mesh(ropeSegGeo, ropeMat);
     seg.castShadow = true;
     forestGroup.add(seg);
     ropeSegs.push(seg);
+    if (i % 3 === 1) {
+      const rock = new THREE.Mesh(emberChunkGeo, emberChunkMat);
+      forestGroup.add(rock);
+      emberNodes.push({ mesh: rock, segIdx: i });
+    }
+  }
+
+  // Pre-allocated smoke puff pool trailing off the spinning fiery rock rope
+  const SMOKE_COUNT = 26;
+  const ropeSmokeGeo = trackGeo(new THREE.SphereGeometry(0.38, 7, 6));
+  const ropeSmokePool: Array<{
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    age: number;
+    life: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    active: boolean;
+  }> = [];
+  let smokeSpawnIdx = 0;
+  let smokeSpawnTimer = 0;
+  for (let i = 0; i < SMOKE_COUNT; i++) {
+    const smMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: i % 3 === 0 ? 0xff6b24 : 0x33292d,
+        transparent: true,
+        opacity: 0,
+      })
+    );
+    const smMesh = new THREE.Mesh(ropeSmokeGeo, smMat);
+    smMesh.visible = false;
+    forestGroup.add(smMesh);
+    ropeSmokePool.push({
+      mesh: smMesh,
+      mat: smMat,
+      age: 0,
+      life: 0.9,
+      vx: 0,
+      vy: 1.8,
+      vz: 0,
+      active: false,
+    });
   }
 
   // Pre-allocated scratch vectors for rope segment transforms
@@ -528,7 +811,7 @@ export function buildJumpRopeForest({
   const _up = new THREE.Vector3(0, 1, 0);
   const _quat = new THREE.Quaternion();
 
-  const updateRopeSegments = (ropeAngle: number) => {
+  const updateRopeSegments = (ropeAngle: number, elapsed: number) => {
     const sinA = Math.sin(ropeAngle);
     const cosA = Math.cos(ropeAngle);
     const startX = cx - ropeHalfSpan;
@@ -555,15 +838,72 @@ export function buildJumpRopeForest({
       const seg = ropeSegs[i];
       seg.position.copy(_mid);
       seg.quaternion.copy(_quat);
-      seg.scale.set(1, len + 0.03, 1);
+      seg.scale.set(1, len + 0.04, 1);
+    }
+    for (let i = 0; i < emberNodes.length; i++) {
+      const en = emberNodes[i];
+      const p = _pts[en.segIdx];
+      en.mesh.position.copy(p);
+      en.mesh.rotation.set(elapsed * 4 + i, elapsed * 3, 0);
     }
   };
 
-  updateRopeSegments(0);
+  updateRopeSegments(0, 0);
+
+  let prevElapsed = 0;
 
   return {
     update: (elapsed: number, ropeAngle: number, laughIntensity: number) => {
-      updateRopeSegments(ropeAngle);
+      const dt = Math.min(0.08, Math.max(0.001, elapsed - prevElapsed));
+      prevElapsed = elapsed;
+
+      fireRockTex.offset.x = (elapsed * 0.14) % 1;
+      updateRopeSegments(ropeAngle, elapsed);
+
+      // Spawn curling dark smoke & ember puffs behind the spinning fiery rock rope
+      smokeSpawnTimer += dt;
+      if (smokeSpawnTimer >= 0.045) {
+        smokeSpawnTimer = 0;
+        const pIdx = smokeSpawnIdx % SMOKE_COUNT;
+        smokeSpawnIdx += 1;
+        const sp = ropeSmokePool[pIdx];
+        const ptIdx = 2 + Math.floor(Math.random() * (SEGMENT_COUNT - 4));
+        const origin = _pts[ptIdx];
+        sp.active = true;
+        sp.age = 0;
+        sp.life = 0.72 + Math.random() * 0.4;
+        sp.vx = (Math.random() - 0.5) * 0.8;
+        sp.vy = 1.6 + Math.random() * 1.4;
+        sp.vz = (Math.random() - 0.5) * 0.8;
+        sp.mesh.position.copy(origin);
+        sp.mesh.scale.setScalar(0.55);
+        sp.mesh.visible = true;
+      }
+      for (let i = 0; i < SMOKE_COUNT; i++) {
+        const sp = ropeSmokePool[i];
+        if (!sp.active) continue;
+        sp.age += dt;
+        if (sp.age >= sp.life) {
+          sp.active = false;
+          sp.mesh.visible = false;
+          continue;
+        }
+        const p = sp.age / sp.life;
+        sp.mesh.position.x += sp.vx * dt;
+        sp.mesh.position.y += sp.vy * dt;
+        sp.mesh.position.z += sp.vz * dt;
+        sp.mesh.scale.setScalar(0.55 + p * 2.1);
+        sp.mat.opacity = Math.sin(p * Math.PI) * 0.52;
+      }
+
+      // Demonic Nubelle hovering, mocking laugh & side-to-side tail wag!
+      const laughBob = laughIntensity > 0.05 ? Math.abs(Math.sin(elapsed * 18)) * 0.28 : 0;
+      demonBodyPivot.position.y = 2.0 + Math.sin(elapsed * 2.4) * 0.18 + laughBob;
+      demonHeadPivot.rotation.x = laughIntensity > 0.05 ? -0.14 - Math.sin(elapsed * 18) * 0.16 : Math.sin(elapsed * 1.9) * 0.06;
+      demonHeadPivot.rotation.z = Math.sin(elapsed * 3.1) * 0.08;
+      demonTailPivot.rotation.y = Math.sin(elapsed * 8.5) * 0.72; // Side-to-side wag!
+      demonTailPivot.rotation.x = Math.sin(elapsed * 4.2) * 0.14;
+      demonRing.rotation.z = elapsed * 0.8;
 
       // Sinister Dog Crank + Evil Laugh Animation
       crankArmPivot.rotation.x = ropeAngle;
@@ -575,7 +915,7 @@ export function buildJumpRopeForest({
       dogBodyPivot.position.y = 0.9 + Math.abs(Math.sin(elapsed * 7.5)) * 0.07;
       tailPivot.rotation.y = Math.sin(elapsed * 10) * 0.55;
 
-      // Fireflies floating gently in dark forest
+      // Fiery forest embers floating gently
       for (let i = 0; i < fireflies.length; i++) {
         const f = fireflies[i];
         f.mesh.position.x = f.baseX + Math.sin(elapsed * 1.1 + f.phase) * 0.85;

@@ -6,6 +6,8 @@ export interface EquilibrionChainHit {
   y: number;
   zone: 'bank' | 'chain' | 'sway' | 'skull' | 'finish';
   swayDx: number;
+  centerX: number;
+  isReset3d?: boolean;
 }
 
 export interface EquilibrionArenaSystem {
@@ -18,6 +20,7 @@ export interface EquilibrionArenaSystem {
   checkHazardHit: (x: number, y: number, z: number, radius: number) => 'skull' | 'rock' | null;
   checkRetroPowerUpHit: (x: number, y: number, z: number, radius: number) => boolean;
   resetPowerUps: () => void;
+  setRetroMode: (enabled: boolean) => void;
   getSkullThreatAhead: (z: number) => boolean;
   dispose: () => void;
 }
@@ -189,6 +192,95 @@ function createVolcanoBannerTexture(
   return tex;
 }
 
+/** Crisp 8-bit NES-style pixel texture with NearestFilter (zero blur). */
+function createRetro8BitTileTexture(
+  bgHex: string,
+  brickHex: string,
+  borderHex: string,
+  highlightHex: string,
+  trackTex: <T extends THREE.Texture>(t: T) => T,
+  repeatX = 1,
+  repeatY = 1
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 16;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = bgHex;
+    ctx.fillRect(0, 0, 16, 16);
+    // Crisp pixel brick blocks
+    ctx.fillStyle = brickHex;
+    ctx.fillRect(1, 1, 6, 6);
+    ctx.fillRect(9, 1, 6, 6);
+    ctx.fillRect(0, 9, 3, 6);
+    ctx.fillRect(5, 9, 6, 6);
+    ctx.fillRect(13, 9, 3, 6);
+    // Top edge arcade highlight pixels
+    ctx.fillStyle = highlightHex;
+    ctx.fillRect(0, 0, 16, 2);
+    ctx.fillRect(1, 2, 2, 1);
+    ctx.fillRect(9, 2, 2, 1);
+    // Hard dark pixel grout / outline
+    ctx.fillStyle = borderHex;
+    ctx.fillRect(0, 7, 16, 2);
+    ctx.fillRect(7, 0, 2, 8);
+    ctx.fillRect(3, 8, 2, 8);
+    ctx.fillRect(11, 8, 2, 8);
+    ctx.fillRect(0, 15, 16, 1);
+  }
+  const tex = trackTex(new THREE.CanvasTexture(c));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Crisp 8-bit chunky pixel lava texture for retro mode. */
+function createRetro8BitLavaTexture(
+  trackTex: <T extends THREE.Texture>(t: T) => T
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 16;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = '#a8122f';
+    ctx.fillRect(0, 0, 16, 16);
+    ctx.fillStyle = '#ff4d00';
+    ctx.fillRect(1, 1, 6, 3);
+    ctx.fillRect(9, 4, 6, 4);
+    ctx.fillRect(2, 9, 8, 3);
+    ctx.fillRect(11, 12, 4, 3);
+    ctx.fillStyle = '#ffdc26';
+    ctx.fillRect(2, 2, 3, 1);
+    ctx.fillRect(10, 5, 4, 2);
+    ctx.fillRect(4, 10, 4, 1);
+    ctx.fillStyle = '#400728';
+    ctx.fillRect(8, 0, 4, 2);
+    ctx.fillRect(0, 6, 5, 2);
+    ctx.fillRect(12, 9, 4, 2);
+    ctx.fillRect(2, 14, 5, 2);
+  }
+  const tex = trackTex(new THREE.CanvasTexture(c));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(14, 14);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /**
  * Self-contained 3D Volcano + Chain Balance arena for the "Equilibrion" minigame.
  * Shown in isolated optimization mode so the rest of the school world is completely hidden.
@@ -215,11 +307,49 @@ export function buildEquilibrionArena(
 
   const cx = EQUILIBRION_ARENA.cx;
   const cz = EQUILIBRION_ARENA.cz;
-  const chainHalfLen = EQUILIBRION_ARENA.chainLength * 0.5; // 30m -> spans -30..+30
-  const startBankZ = cz - chainHalfLen - 6.0;
-  const finishBankZ = cz + chainHalfLen + 6.0;
   const bankTopY = EQUILIBRION_ARENA.bankY;
   const chainTopY = EQUILIBRION_ARENA.chainY;
+
+  // Each of the 12 main platforms is 30% longer while keeping crisp 1.2m jump gaps between them.
+  // Followed by:
+  // - 1 short 3D-reset platform (70% shorter: 1.56m vs 5.2m) that exits 8-bit 2D mode back to 3D
+  // - 3 finale swaying tightrope balance cords in 3D before the finish crown!
+  interface PlatformDef {
+    rawLen: number;
+    scaledLen?: number;
+    yOff: number;
+    kind: 'main' | 'reset3d' | 'balance_rope';
+  }
+  const BASE_PLATFORM_SPECS: PlatformDef[] = [
+    { rawLen: 4.0, yOff: 0.0, kind: 'main' },
+    { rawLen: 4.0, yOff: 1.35, kind: 'main' },
+    { rawLen: 4.0, yOff: -0.15, kind: 'main' },
+    { rawLen: 4.0, yOff: 1.5, kind: 'main' },
+    { rawLen: 4.0, yOff: 0.05, kind: 'main' },
+    { rawLen: 4.2, yOff: 1.7, kind: 'main' },
+    { rawLen: 4.0, yOff: -0.1, kind: 'main' },
+    { rawLen: 4.0, yOff: 1.55, kind: 'main' },
+    { rawLen: 4.0, yOff: -0.15, kind: 'main' },
+    { rawLen: 4.0, yOff: 1.4, kind: 'main' },
+    { rawLen: 3.6, yOff: 0.05, kind: 'main' },
+    { rawLen: 3.0, yOff: 1.05, kind: 'main' },
+    // Short 3D-reset platform (70% shorter than a standard 5.2m platform -> 1.56m)
+    { rawLen: 5.2, scaledLen: 5.2 * 0.3, yOff: 0.25, kind: 'reset3d' },
+    // 3 finale swaying tightrope balance platforms in 3D
+    { rawLen: 5.4, scaledLen: 5.4, yOff: 0.45, kind: 'balance_rope' },
+    { rawLen: 5.4, scaledLen: 5.4, yOff: 0.95, kind: 'balance_rope' },
+    { rawLen: 5.4, scaledLen: 5.4, yOff: 0.55, kind: 'balance_rope' },
+  ];
+  const LENGTH_MULT = 1.3;
+  const JUMP_GAP = 1.2;
+  const scaledLengths = BASE_PLATFORM_SPECS.map((d) =>
+    d.scaledLen !== undefined ? d.scaledLen : d.rawLen * LENGTH_MULT
+  );
+  const totalChainSpan =
+    scaledLengths.reduce((acc, l) => acc + l, 0) + JUMP_GAP * (scaledLengths.length - 1);
+  const chainHalfLen = totalChainSpan * 0.5;
+  const startBankZ = cz - chainHalfLen - 6.0;
+  const finishBankZ = cz + chainHalfLen + 6.0;
 
   const group = new THREE.Group();
   group.name = 'EquilibrionVolcanoArena';
@@ -249,10 +379,11 @@ export function buildEquilibrionArena(
   );
   const emberRockMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0x5c2418,
+      color: 0x6e2716,
       emissive: 0xff4500,
-      emissiveIntensity: 0.45,
-      roughness: 0.65,
+      emissiveIntensity: 0.52,
+      roughness: 0.42,
+      metalness: 0.18,
     })
   );
   const ironChainMat = tMat(
@@ -282,20 +413,26 @@ export function buildEquilibrionArena(
       emissiveIntensity: 0.35,
     })
   );
+  // Crisp glossy 3D materials for erupting lava hazards (stay 3D even during 8-bit mode!)
   const skullMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0xfff5e4,
-      roughness: 0.45,
-      emissive: 0xffd2a6,
-      emissiveIntensity: 0.16,
+      color: 0xfff8ec,
+      roughness: 0.28,
+      metalness: 0.12,
+      emissive: 0xffb880,
+      emissiveIntensity: 0.22,
     })
   );
   const skullEyeMat = tMat(
     new THREE.MeshBasicMaterial({ color: 0xff1e2d })
   );
   const bubbleMat = tMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xff9e2c,
+    new THREE.MeshStandardMaterial({
+      color: 0xffa630,
+      emissive: 0xff5500,
+      emissiveIntensity: 0.58,
+      roughness: 0.14,
+      metalness: 0.22,
       transparent: true,
       opacity: 0.9,
     })
@@ -318,35 +455,87 @@ export function buildEquilibrionArena(
     })
   );
 
+  // Retro 8-bit pixel-art materials (swapped onto environment & platforms ONLY — lava hazards stay 3D!)
+  const retroLavaTex = createRetro8BitLavaTexture(tTex);
+  const retroLavaMat = tMat(
+    new THREE.MeshBasicMaterial({
+      map: retroLavaTex,
+      color: 0xffffff,
+      fog: true,
+    })
+  );
+  const retroBasaltMat = tMat(
+    new THREE.MeshBasicMaterial({
+      map: createRetro8BitTileTexture('#1b1033', '#2e1c57', '#0f071f', '#5733a3', tTex, 2, 3),
+    })
+  );
+  const retroDarkRockMat = tMat(
+    new THREE.MeshBasicMaterial({
+      map: createRetro8BitTileTexture('#120926', '#231247', '#090314', '#4a278f', tTex, 2, 2),
+    })
+  );
+  const retroIronMat = tMat(
+    new THREE.MeshBasicMaterial({
+      map: createRetro8BitTileTexture('#204878', '#337ab8', '#102442', '#70f8ff', tTex, 2, 1),
+    })
+  );
+  const retroMoveMat = tMat(
+    new THREE.MeshBasicMaterial({
+      map: createRetro8BitTileTexture('#781c7a', '#d633cf', '#2d0630', '#ffe95c', tTex, 2, 1),
+    })
+  );
+  const retroDangerMat = tMat(
+    new THREE.MeshBasicMaterial({
+      map: createRetro8BitTileTexture('#7d1226', '#e02f44', '#33040e', '#ffcf4d', tTex, 2, 1),
+    })
+  );
+  const retroRimMat = tMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x160a2e,
+      side: THREE.BackSide,
+      fog: true,
+    })
+  );
+
+  // Track meshes whose materials swap between 3D PBR & 8-bit pixel style
+  const retroSwapList: Array<{ mesh: THREE.Mesh; mat3d: THREE.Material; mat8bit: THREE.Material }> = [];
+  const regSwap = (mesh: THREE.Mesh, mat3d: THREE.Material, mat8bit: THREE.Material) => {
+    retroSwapList.push({ mesh, mat3d, mat8bit });
+  };
+
   // 1. Molten Lava Lake (Caldera Floor)
   const lavaLake = new THREE.Mesh(
-    tGeo(new THREE.CircleGeometry(118, 36)),
+    tGeo(new THREE.CircleGeometry(162, 36)),
     lavaMat
   );
   lavaLake.rotation.x = -Math.PI / 2;
   lavaLake.position.set(cx, 0.0, cz);
   group.add(lavaLake);
+  regSwap(lavaLake, lavaMat, retroLavaMat);
 
   // 2. Towering Volcanic Crater Wall Ring (sloped basalt ridges + glowing cracks)
-  const wallSegments = 20;
+  const wallSegments = 24;
   const wallGeo = tGeo(new THREE.ConeGeometry(16, 46, 6));
   const ventPositions: Array<[number, number]> = [];
   for (let i = 0; i < wallSegments; i++) {
     const a = (i / wallSegments) * Math.PI * 2;
-    const dist = 66 + (i % 3) * 8;
+    const dist = 94 + (i % 3) * 9;
     const wx = cx + Math.cos(a) * dist;
     const wz = cz + Math.sin(a) * dist;
-    const peak = new THREE.Mesh(wallGeo, i % 2 === 0 ? basaltMat : darkRockMat);
+    const peakMat = i % 2 === 0 ? basaltMat : darkRockMat;
+    const peak = new THREE.Mesh(wallGeo, peakMat);
     peak.position.set(wx, 18 + (i % 4) * 3, wz);
-    peak.scale.set(1.6 + (i % 3) * 0.35, 1.0 + (i % 3) * 0.24, 1.45);
+    peak.scale.set(1.75 + (i % 3) * 0.35, 1.0 + (i % 3) * 0.24, 1.6);
     peak.rotation.y = a + i * 0.4;
     group.add(peak);
+    regSwap(peak, peakMat, i % 2 === 0 ? retroBasaltMat : retroDarkRockMat);
 
     if (i % 3 === 0) {
       // Glowing lava vein running down crater inner wall
+      const veinMat = tMat(new THREE.MeshBasicMaterial({ color: 0xff5e14 }));
       const vein = new THREE.Mesh(
         tGeo(new THREE.BoxGeometry(1.4, 24, 0.8)),
-        tMat(new THREE.MeshBasicMaterial({ color: 0xff5e14 }))
+        veinMat
       );
       vein.position.set(
         cx + Math.cos(a) * (dist - 10),
@@ -364,18 +553,20 @@ export function buildEquilibrionArena(
   }
 
   // Outer low-poly dark caldera rim so horizon feels closed & dramatic
-  const rimRing = new THREE.Mesh(
-    tGeo(new THREE.CylinderGeometry(86, 102, 22, 24, 1, true)),
-    tMat(
-      new THREE.MeshBasicMaterial({
-        color: 0x261519,
-        side: THREE.BackSide,
-        fog: true,
-      })
-    )
+  const rimMat3d = tMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x261519,
+      side: THREE.BackSide,
+      fog: true,
+    })
   );
-  rimRing.position.set(cx, 10, cz);
+  const rimRing = new THREE.Mesh(
+    tGeo(new THREE.CylinderGeometry(120, 138, 24, 24, 1, true)),
+    rimMat3d
+  );
+  rimRing.position.set(cx, 11, cz);
   group.add(rimRing);
+  regSwap(rimRing, rimMat3d, retroRimMat);
 
   // 3. Start Bank & Finish Bank Cliffs
   const buildBank = (bz: number, isFinish: boolean) => {
@@ -388,12 +579,15 @@ export function buildEquilibrionArena(
     );
     cliff.position.y = (bankTopY - 1.2) / 2;
     cliff.receiveShadow = true;
+    regSwap(cliff, basaltMat, retroBasaltMat);
 
+    const topPlateMat = isFinish ? emberRockMat : darkRockMat;
     const topPlate = new THREE.Mesh(
       tGeo(new THREE.BoxGeometry(17.2, 0.36, 11.4)),
-      isFinish ? emberRockMat : darkRockMat
+      topPlateMat
     );
     topPlate.position.y = bankTopY - 0.14;
+    regSwap(topPlate, topPlateMat, isFinish ? retroMoveMat : retroDarkRockMat);
 
     // Two giant iron anchor bollards holding the heavy chain
     const bollardGeo = tGeo(new THREE.CylinderGeometry(0.95, 1.15, 3.2, 10));
@@ -401,6 +595,8 @@ export function buildEquilibrionArena(
     bolL.position.set(-4.5, bankTopY + 1.4, isFinish ? -4.8 : 4.8);
     const bolR = new THREE.Mesh(bollardGeo, ironChainMat);
     bolR.position.set(4.5, bankTopY + 1.4, isFinish ? -4.8 : 4.8);
+    regSwap(bolL, ironChainMat, retroIronMat);
+    regSwap(bolR, ironChainMat, retroIronMat);
     const chainHook = new THREE.Mesh(
       tGeo(new THREE.BoxGeometry(4.4, 1.1, 1.4)),
       goldMat
@@ -413,6 +609,8 @@ export function buildEquilibrionArena(
     pL.position.set(-5.8, bankTopY + 4.1, 0);
     const pR = new THREE.Mesh(pGeo, darkRockMat);
     pR.position.set(5.8, bankTopY + 4.1, 0);
+    regSwap(pL, darkRockMat, retroDarkRockMat);
+    regSwap(pR, darkRockMat, retroDarkRockMat);
     const bTex = createVolcanoBannerTexture(
       isFinish ? '🔥 ¡META EQUILIBRION!' : '⛓️ EQUILIBRION',
       isFinish ? '¡Llegaste al otro lado del volcán!' : 'Cruza la cadena · Evita calaveras y temblor',
@@ -447,11 +645,36 @@ export function buildEquilibrionArena(
   trophyGroup.add(crown, gem);
   group.add(trophyGroup);
 
-  // 4. Stepped High & Low Giant Interlocking Chains (12 segments -> 11+ jumps across the volcano!)
+  // 4. Stepped High & Low Giant Interlocking Chains + Short 3D-Reset Pad + 3 Finale Balance Ropes
+  interface ChainSegmentSpec {
+    z0: number;
+    z1: number;
+    baseY: number;
+    currentY: number;
+    prevY: number;
+    bobFreq: number;
+    bobPhase: number;
+    bobAmp: number;
+    swayZone: SwayZone | null;
+    isSkull: boolean;
+    kind: 'main' | 'reset3d' | 'balance_rope';
+  }
+
+  // Build exact sequential Z positions from scaled lengths + crisp 1.2m gaps
+  const rawSegBounds: Array<[number, number, number, 'main' | 'reset3d' | 'balance_rope']> = [];
+  let cursorZ = cz - chainHalfLen;
+  for (let i = 0; i < BASE_PLATFORM_SPECS.length; i++) {
+    const segLen = scaledLengths[i];
+    const spec = BASE_PLATFORM_SPECS[i];
+    rawSegBounds.push([cursorZ, cursorZ + segLen, spec.yOff, spec.kind]);
+    cursorZ += segLen + JUMP_GAP;
+  }
+
+  // Anchor sway zones (segments 2..3, 7..8) + 3 individual swaying finale balance ropes (13, 14, 15)!
   const swayZones: SwayZone[] = [
     {
-      zMin: cz - 19.6,
-      zMax: cz - 10.2,
+      zMin: rawSegBounds[2][0] - 0.3,
+      zMax: rawSegBounds[3][1] + 0.3,
       freq: 2.35,
       phase: 0,
       amp: 2.1,
@@ -459,18 +682,46 @@ export function buildEquilibrionArena(
       prevX: 0,
     },
     {
-      zMin: cz + 6.5,
-      zMax: cz + 16.0,
+      zMin: rawSegBounds[7][0] - 0.3,
+      zMax: rawSegBounds[8][1] + 0.3,
       freq: 2.7,
       phase: 1.8,
       amp: 2.3,
       currentX: 0,
       prevX: 0,
     },
+    // Finale balance ropes (#13, #14, #15) sway dynamically in 3D as a true balance gauntlet!
+    {
+      zMin: rawSegBounds[13][0] - 0.25,
+      zMax: rawSegBounds[13][1] + 0.25,
+      freq: 2.25,
+      phase: 0.4,
+      amp: 2.4,
+      currentX: 0,
+      prevX: 0,
+    },
+    {
+      zMin: rawSegBounds[14][0] - 0.25,
+      zMax: rawSegBounds[14][1] + 0.25,
+      freq: 2.85,
+      phase: 2.1,
+      amp: 2.85,
+      currentX: 0,
+      prevX: 0,
+    },
+    {
+      zMin: rawSegBounds[15][0] - 0.25,
+      zMax: rawSegBounds[15][1] + 0.25,
+      freq: 2.55,
+      phase: 4.0,
+      amp: 2.2,
+      currentX: 0,
+      prevX: 0,
+    },
   ];
   const skullZoneRanges: Array<[number, number]> = [
-    [cz - 4.2, cz + 0.5],
-    [cz + 16.9, cz + 26.0],
+    [rawSegBounds[5][0] - 0.6, rawSegBounds[5][1] + 0.6],
+    [rawSegBounds[9][0] - 0.6, rawSegBounds[10][1] + 0.6],
   ];
 
   const isInSkullZone = (z: number) =>
@@ -483,37 +734,23 @@ export function buildEquilibrionArena(
     return null;
   };
 
-  interface ChainSegmentSpec {
-    z0: number;
-    z1: number;
-    y: number;
-    swayZone: SwayZone | null;
-    isSkull: boolean;
-  }
-  const STEP_DEFS: Array<[number, number, number]> = [
-    [-30.0, -26.0, 0.0],
-    [-24.8, -20.8, 1.35],
-    [-19.6, -15.6, -0.15],
-    [-14.4, -10.4, 1.5],
-    [-9.2, -5.2, 0.05],
-    [-4.0, 0.2, 1.7],
-    [1.4, 5.4, -0.1],
-    [6.6, 10.6, 1.55],
-    [11.8, 15.8, -0.15],
-    [17.0, 21.0, 1.4],
-    [22.2, 25.8, 0.05],
-    [27.0, 30.0, 1.05],
-  ];
-  const chainSegments: ChainSegmentSpec[] = STEP_DEFS.map(([dz0, dz1, dy]) => {
-    const z0 = cz + dz0;
-    const z1 = cz + dz1;
+  const chainSegments: ChainSegmentSpec[] = rawSegBounds.map(([z0, z1, dy, kind], idx) => {
     const mid = (z0 + z1) * 0.5;
+    const sw = getSwayZoneAt(mid);
+    const sk = kind === 'main' && isInSkullZone(mid);
     return {
       z0,
       z1,
-      y: chainTopY + dy,
-      swayZone: getSwayZoneAt(mid),
-      isSkull: isInSkullZone(mid),
+      baseY: chainTopY + dy,
+      currentY: chainTopY + dy,
+      prevY: chainTopY + dy,
+      // In 8-bit mode, main platforms rise & fall vertically; balance ropes stay 3D swaying!
+      bobFreq: sw ? 2.1 : sk ? 1.85 : 1.55,
+      bobPhase: idx * 1.15,
+      bobAmp: kind === 'balance_rope' ? 0 : kind === 'reset3d' ? 0.35 : idx === 0 || idx === 11 ? 0.55 : sw ? 1.45 : 1.05,
+      swayZone: sw,
+      isSkull: sk,
+      kind,
     };
   });
 
@@ -527,47 +764,127 @@ export function buildEquilibrionArena(
 
   interface ChainLinkRef {
     mesh: THREE.Mesh;
+    seg: ChainSegmentSpec;
     z: number;
-    swayZone: SwayZone | null;
-    isSkull: boolean;
   }
   const chainLinks: ChainLinkRef[] = [];
-  const treadMeshes: Array<{ mesh: THREE.Mesh; swayZone: SwayZone | null }> = [];
-  const hangerChains: Array<{ mesh: THREE.Mesh; swayZone: SwayZone | null }> = [];
+  const treadMeshes: Array<{ mesh: THREE.Mesh; seg: ChainSegmentSpec; yOff: number }> = [];
+  const hangerChains: Array<{ mesh: THREE.Mesh; seg: ChainSegmentSpec }> = [];
   const linkGeo = tGeo(new THREE.TorusGeometry(0.95, 0.3, 8, 14));
   const hangerGeo = tGeo(new THREE.CylinderGeometry(0.14, 0.14, 24, 6));
+  const resetPadMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x22f0a8,
+      emissive: 0x0bd68a,
+      emissiveIntensity: 0.72,
+      roughness: 0.22,
+      metalness: 0.35,
+    })
+  );
+  const resetHaloMat = tMat(
+    new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })
+  );
+  let resetHaloMesh: THREE.Mesh | null = null;
+  const ropeBalanceMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffd166,
+      emissive: 0xff4500,
+      emissiveIntensity: 0.32,
+      roughness: 0.65,
+      metalness: 0.12,
+    })
+  );
 
   chainSegments.forEach((seg, si) => {
     const segLen = seg.z1 - seg.z0;
     const midZ = (seg.z0 + seg.z1) * 0.5;
-    const mat = seg.swayZone ? swayChainMat : seg.isSkull ? dangerChainMat : ironChainMat;
 
-    // Flat top walking tread matching exact segment length and elevation
+    if (seg.kind === 'reset3d') {
+      // Short glowing 3D-return platform (70% shorter than normal platform!)
+      const pad = new THREE.Mesh(
+        tGeo(new THREE.BoxGeometry(2.6, 0.36, segLen)),
+        resetPadMat
+      );
+      pad.position.set(cx, seg.baseY - 0.18, midZ);
+      group.add(pad);
+      treadMeshes.push({ mesh: pad, seg, yOff: -0.18 });
+
+      const halo = new THREE.Mesh(
+        tGeo(new THREE.TorusGeometry(1.15, 0.1, 8, 24)),
+        resetHaloMat
+      );
+      halo.rotation.x = Math.PI / 2;
+      halo.position.set(cx, seg.baseY + 0.55, midZ);
+      group.add(halo);
+      resetHaloMesh = halo;
+      treadMeshes.push({ mesh: halo, seg, yOff: 0.55 });
+
+      const hanger = new THREE.Mesh(hangerGeo, darkRockMat);
+      hanger.position.set(cx, seg.baseY - 12.2, midZ);
+      group.add(hanger);
+      hangerChains.push({ mesh: hanger, seg });
+      return;
+    }
+
+    if (seg.kind === 'balance_rope') {
+      // Narrow swaying 3D braided tightrope balance cord + fiery end knots
+      const ropeCord = new THREE.Mesh(
+        tGeo(new THREE.CylinderGeometry(0.32, 0.32, segLen, 10)),
+        ropeBalanceMat
+      );
+      ropeCord.rotation.x = Math.PI / 2;
+      ropeCord.position.set(cx, seg.baseY - 0.24, midZ);
+      group.add(ropeCord);
+      treadMeshes.push({ mesh: ropeCord, seg, yOff: -0.24 });
+
+      const endCapGeo = tGeo(new THREE.TorusGeometry(0.46, 0.13, 8, 12));
+      const capA = new THREE.Mesh(endCapGeo, goldMat);
+      capA.position.set(cx, seg.baseY - 0.22, seg.z0 + 0.25);
+      const capB = new THREE.Mesh(endCapGeo, goldMat);
+      capB.position.set(cx, seg.baseY - 0.22, seg.z1 - 0.25);
+      group.add(capA, capB);
+      treadMeshes.push({ mesh: capA, seg, yOff: -0.22 });
+      treadMeshes.push({ mesh: capB, seg, yOff: -0.22 });
+
+      const hanger = new THREE.Mesh(hangerGeo, emberRockMat);
+      hanger.position.set(cx, seg.baseY - 12.2, midZ);
+      group.add(hanger);
+      hangerChains.push({ mesh: hanger, seg });
+      return;
+    }
+
+    const mat3d = seg.swayZone ? swayChainMat : seg.isSkull ? dangerChainMat : ironChainMat;
+    const mat8bit = seg.swayZone ? retroMoveMat : seg.isSkull ? retroDangerMat : retroIronMat;
+
+    // Flat top walking tread matching exact 30%-longer segment length and elevation
     const tread = new THREE.Mesh(
       tGeo(new THREE.BoxGeometry(2.75, 0.32, segLen)),
-      mat
+      mat3d
     );
-    tread.position.set(cx, seg.y - 0.16, midZ);
+    tread.position.set(cx, seg.baseY - 0.16, midZ);
     group.add(tread);
-    treadMeshes.push({ mesh: tread, swayZone: seg.swayZone });
+    regSwap(tread, mat3d, mat8bit);
+    treadMeshes.push({ mesh: tread, seg, yOff: -0.16 });
 
     // Interlocking chain links beneath each elevated/low segment
-    const subLinks = Math.max(2, Math.round(segLen / 1.4));
+    const subLinks = Math.max(3, Math.round(segLen / 1.4));
     for (let li = 0; li < subLinks; li++) {
       const lz = seg.z0 + ((li + 0.5) / subLinks) * segLen;
-      const linkMesh = new THREE.Mesh(linkGeo, mat);
-      linkMesh.position.set(cx, seg.y - 0.48, lz);
+      const linkMesh = new THREE.Mesh(linkGeo, mat3d);
+      linkMesh.position.set(cx, seg.baseY - 0.48, lz);
       if ((li + si) % 2 === 0) linkMesh.rotation.x = Math.PI / 2;
       else linkMesh.rotation.y = Math.PI / 2;
       group.add(linkMesh);
-      chainLinks.push({ mesh: linkMesh, z: lz, swayZone: seg.swayZone, isSkull: seg.isSkull });
+      regSwap(linkMesh, mat3d, mat8bit);
+      chainLinks.push({ mesh: linkMesh, seg, z: lz });
     }
 
     // Subtle vertical suspension chain drops beneath high segments so elevation pops in 2D & 3D!
     const hanger = new THREE.Mesh(hangerGeo, darkRockMat);
-    hanger.position.set(cx, seg.y - 12.2, midZ);
+    hanger.position.set(cx, seg.baseY - 12.2, midZ);
     group.add(hanger);
-    hangerChains.push({ mesh: hanger, swayZone: seg.swayZone });
+    regSwap(hanger, darkRockMat, retroDarkRockMat);
+    hangerChains.push({ mesh: hanger, seg });
   });
 
   // 4b. Retro 8-Bit 2D Side-View Power-Ups resting on segments #2 and #7 (20s effect!)
@@ -577,7 +894,7 @@ export function buildEquilibrionArena(
     x: number;
     y: number;
     z: number;
-    swayZone: SwayZone | null;
+    seg: ChainSegmentSpec;
     collected: boolean;
   }> = [];
   const retroCoreGeo = tGeo(new THREE.BoxGeometry(1.15, 1.15, 0.42));
@@ -591,7 +908,7 @@ export function buildEquilibrionArena(
   [2, 7].forEach((segIdx) => {
     const seg = chainSegments[segIdx];
     const rz = (seg.z0 + seg.z1) * 0.5;
-    const ry = seg.y + 1.45;
+    const ry = seg.baseY + 1.45;
     const rg = new THREE.Group();
     const core = new THREE.Mesh(retroCoreGeo, retroMat);
     const frame = new THREE.Mesh(retroFrameGeo, retroPinkMat);
@@ -604,22 +921,22 @@ export function buildEquilibrionArena(
       x: cx,
       y: ry,
       z: rz,
-      swayZone: seg.swayZone,
+      seg,
       collected: false,
     });
   });
 
-  // 5. Jumping Skulls erupting out of the lava across the skull zones!
+  // 5. Jumping Skulls erupting out of the lava right inside scaled jump gaps! (Always crisp 3D!)
   const skulls: SkullHazard[] = [];
   const skullCoords: Array<[number, number, number]> = [
-    [cx, cz - 4.2, 0.0],
-    [cx, cz - 0.5, 2.2],
-    [cx, cz + 21.5, 1.1],
-    [cx, cz + 25.5, 3.6],
+    [cx, chainSegments[4].z1 + JUMP_GAP * 0.5, 0.0],
+    [cx, chainSegments[5].z1 + JUMP_GAP * 0.5, 2.2],
+    [cx, chainSegments[9].z1 + JUMP_GAP * 0.5, 1.1],
+    [cx, chainSegments[10].z1 + JUMP_GAP * 0.5, 3.6],
   ];
-  const craniumGeo = tGeo(new THREE.SphereGeometry(0.95, 12, 10));
+  const craniumGeo = tGeo(new THREE.SphereGeometry(0.95, 16, 14));
   const jawGeo = tGeo(new THREE.BoxGeometry(1.12, 0.72, 0.92));
-  const eyeGeo = tGeo(new THREE.SphereGeometry(0.24, 8, 6));
+  const eyeGeo = tGeo(new THREE.SphereGeometry(0.24, 10, 8));
   for (const [sx, sz, phase] of skullCoords) {
     const sGroup = new THREE.Group();
     const cranium = new THREE.Mesh(craniumGeo, skullMat);
@@ -655,17 +972,17 @@ export function buildEquilibrionArena(
     });
   }
 
-  // 6. Bouncing Lava Rocks leaping across the caldera (2 pass close to the chain as hazards!)
+  // 6. Bouncing Lava Rocks leaping across the caldera (Always crisp 3D!)
   const rocks: LavaRock[] = [];
-  const rockGeo = tGeo(new THREE.DodecahedronGeometry(1.0, 0));
+  const rockGeo = tGeo(new THREE.DodecahedronGeometry(1.0, 1));
   const rockSpecs: Array<[number, number, number, number, number, number, number, boolean]> = [
     // [sx, sz, ex, ez, peakY, speed, phase, nearChain]
-    [cx - 12, cz - 24, cx + 12, cz - 24, 9.2, 0.55, 0.0, true],
-    [cx + 14, cz + 4, cx - 14, cz + 4, 9.6, 0.5, 1.6, true],
-    [cx - 32, cz - 14, cx - 16, cz + 8, 12.0, 0.44, 0.9, false],
-    [cx + 30, cz + 18, cx + 18, cz - 12, 13.5, 0.4, 2.4, false],
-    [cx - 28, cz + 20, cx - 14, cz + 26, 10.5, 0.48, 3.1, false],
-    [cx + 26, cz - 24, cx + 16, cz - 8, 11.2, 0.42, 4.0, false],
+    [cx - 12, cz - 28, cx + 12, cz - 28, 9.4, 0.55, 0.0, true],
+    [cx + 14, cz + 6, cx - 14, cz + 6, 9.8, 0.5, 1.6, true],
+    [cx - 34, cz - 18, cx - 18, cz + 10, 12.2, 0.44, 0.9, false],
+    [cx + 32, cz + 22, cx + 18, cz - 14, 13.6, 0.4, 2.4, false],
+    [cx - 30, cz + 24, cx - 15, cz + 32, 10.6, 0.48, 3.1, false],
+    [cx + 28, cz - 28, cx + 16, cz - 10, 11.4, 0.42, 4.0, false],
   ];
   for (const [sx, sz, ex, ez, peakY, speed, phase, nearChain] of rockSpecs) {
     const rSize = nearChain ? 1.08 : 1.75;
@@ -689,15 +1006,15 @@ export function buildEquilibrionArena(
     });
   }
 
-  // 7. Popping Lava Bubbles across the molten lake
+  // 7. Popping Lava Bubbles across the molten lake (Always glossy 3D!)
   const bubbles: LavaBubble[] = [];
-  const bubbleGeo = tGeo(new THREE.SphereGeometry(1, 10, 8));
+  const bubbleGeo = tGeo(new THREE.SphereGeometry(1, 14, 12));
   const ringGeo = tGeo(new THREE.RingGeometry(0.75, 1.15, 16));
-  for (let i = 0; i < 14; i++) {
-    const ang = (i / 14) * Math.PI * 2 + 0.3;
-    const dist = 10 + (i % 4) * 9.5;
+  for (let i = 0; i < 16; i++) {
+    const ang = (i / 16) * Math.PI * 2 + 0.3;
+    const dist = 11 + (i % 4) * 10.5;
     const bx = cx + Math.cos(ang) * dist;
-    const bz = cz + Math.sin(ang) * dist * 0.9;
+    const bz = cz + Math.sin(ang) * dist * 1.05;
     const mesh = new THREE.Mesh(bubbleGeo, bubbleMat);
     const popRing = new THREE.Mesh(
       ringGeo,
@@ -735,7 +1052,7 @@ export function buildEquilibrionArena(
   const lizPositions: Array<[number, number, number]> = [];
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + 0.22;
-    const d = 48 + (i % 2) * 4;
+    const d = 58 + (i % 2) * 5;
     lizPositions.push([cx + Math.cos(a) * d, 9 + (i % 3) * 4.5, cz + Math.sin(a) * d]);
   }
   const lizBodyGeo = tGeo(new THREE.BoxGeometry(1.15, 0.55, 2.75));
@@ -800,38 +1117,67 @@ export function buildEquilibrionArena(
     });
   }
 
+  let isRetroMode = false;
+
   return {
     group,
     update: (elapsed: number, dt: number) => {
-      // Scroll lava texture gently & pulse brightness
-      lavaTex.offset.x = (elapsed * 0.032) % 1;
-      lavaTex.offset.y = (elapsed * 0.024) % 1;
+      // Scroll lava texture (stepped snappy tick in 8-bit mode, smooth flow in 3D!)
+      if (isRetroMode) {
+        retroLavaTex.offset.x = Math.floor(elapsed * 2.5) * 0.125;
+        retroLavaTex.offset.y = Math.floor(elapsed * 1.8) * 0.125;
+      } else {
+        lavaTex.offset.x = (elapsed * 0.032) % 1;
+        lavaTex.offset.y = (elapsed * 0.024) % 1;
+      }
 
       trophyGroup.rotation.y = elapsed * 1.5;
       trophyGroup.position.y = bankTopY + 1.9 + Math.sin(elapsed * 3.0) * 0.25;
 
-      // Update swaying chain zones
+      // Movement mode:
+      // - Normal 3D: keep side-to-side horizontal sway (X) and static stepped elevations (Y)
+      // - 8-bit 2D:  center X smoothly on main platforms and move them UP & DOWN vertically (Y)!
+      // - Finale balance ropes (swayZone index >= 2) always sway in 3D!
       for (let i = 0; i < swayZones.length; i++) {
         const sz = swayZones[i];
         sz.prevX = sz.currentX;
-        sz.currentX = Math.sin(elapsed * sz.freq + sz.phase) * sz.amp;
+        const isFinaleRope = i >= 2;
+        sz.currentX = isRetroMode && !isFinaleRope
+          ? THREE.MathUtils.damp(sz.currentX, 0, 10, dt)
+          : Math.sin(elapsed * sz.freq + sz.phase) * sz.amp;
+      }
+      for (let i = 0; i < chainSegments.length; i++) {
+        const seg = chainSegments[i];
+        seg.prevY = seg.currentY;
+        const targetY = isRetroMode && seg.kind !== 'balance_rope'
+          ? seg.baseY + Math.sin(elapsed * seg.bobFreq + seg.bobPhase) * seg.bobAmp
+          : seg.baseY;
+        seg.currentY = THREE.MathUtils.damp(seg.currentY, targetY, isRetroMode ? 14 : 9, dt);
       }
       for (let i = 0; i < chainLinks.length; i++) {
         const cl = chainLinks[i];
-        cl.mesh.position.x = cx + (cl.swayZone ? cl.swayZone.currentX : 0);
+        cl.mesh.position.x = cx + (cl.seg.swayZone ? cl.seg.swayZone.currentX : 0);
+        cl.mesh.position.y = cl.seg.currentY - 0.48;
       }
       for (let i = 0; i < treadMeshes.length; i++) {
         const tm = treadMeshes[i];
-        tm.mesh.position.x = cx + (tm.swayZone ? tm.swayZone.currentX : 0);
+        tm.mesh.position.x = cx + (tm.seg.swayZone ? tm.seg.swayZone.currentX : 0);
+        tm.mesh.position.y = tm.seg.currentY + tm.yOff;
+      }
+      if (resetHaloMesh) {
+        resetHaloMesh.scale.setScalar(0.9 + Math.sin(elapsed * 5.2) * 0.14);
+        resetHaloMesh.position.y += Math.sin(elapsed * 4.0) * 0.18;
       }
       for (let i = 0; i < hangerChains.length; i++) {
         const hc = hangerChains[i];
-        hc.mesh.position.x = cx + (hc.swayZone ? hc.swayZone.currentX : 0);
+        hc.mesh.position.x = cx + (hc.seg.swayZone ? hc.seg.swayZone.currentX : 0);
+        hc.mesh.position.y = hc.seg.currentY - 12.2;
       }
       for (let i = 0; i < retroPickups.length; i++) {
         const rp = retroPickups[i];
         if (rp.collected) continue;
-        rp.x = cx + (rp.swayZone ? rp.swayZone.currentX : 0);
+        rp.x = cx + (rp.seg.swayZone ? rp.seg.swayZone.currentX : 0);
+        rp.y = rp.seg.currentY + 1.45;
         rp.group.position.set(rp.x, rp.y + Math.sin(elapsed * 4.5 + i) * 0.28, rp.z);
         rp.group.rotation.y = elapsed * 2.8 + i;
       }
@@ -922,7 +1268,7 @@ export function buildEquilibrionArena(
     getStartPos: () => ({ x: cx, y: bankTopY, z: startBankZ - 1.5 }),
     getFinishPos: () => ({ x: cx, y: bankTopY, z: finishBankZ }),
     isInArenaBounds: (x: number, z: number) =>
-      Math.hypot(x - cx, z - cz) <= 78,
+      Math.hypot(x - cx, z - cz) <= 116,
     sampleSurfaceAt: (
       x: number,
       z: number,
@@ -930,28 +1276,30 @@ export function buildEquilibrionArena(
     ): EquilibrionChainHit => {
       // Start bank solid slab
       if (Math.abs(x - cx) <= 8.8 && z >= startBankZ - 5.9 && z <= startBankZ + 5.9) {
-        return { hit: true, y: bankTopY, zone: 'bank', swayDx: 0 };
+        return { hit: true, y: bankTopY, zone: 'bank', swayDx: 0, centerX: cx };
       }
       // Finish bank solid slab
       if (Math.abs(x - cx) <= 8.8 && z >= finishBankZ - 5.9 && z <= finishBankZ + 5.9) {
-        return { hit: true, y: bankTopY, zone: 'finish', swayDx: 0 };
+        return { hit: true, y: bankTopY, zone: 'finish', swayDx: 0, centerX: cx };
       }
-      // Stepped high/low chain segments between banks
+      // Stepped chain segments + short 3D-reset pad + 3 finale swaying balance ropes
       const seg = getChainSegAt(z, Math.min(0.45, footRadius * 0.65));
       if (seg) {
         const centerX = cx + (seg.swayZone ? seg.swayZone.currentX : 0);
-        const halfW = 1.56 + footRadius * 0.38;
+        const halfW = (seg.kind === 'balance_rope' ? 1.25 : 1.65) + footRadius * 0.38;
         if (Math.abs(x - centerX) <= halfW) {
           const swayDx = seg.swayZone ? seg.swayZone.currentX - seg.swayZone.prevX : 0;
           return {
             hit: true,
-            y: seg.y,
+            y: seg.currentY,
             zone: seg.swayZone ? 'sway' : seg.isSkull ? 'skull' : 'chain',
             swayDx,
+            centerX,
+            isReset3d: seg.kind === 'reset3d',
           };
         }
       }
-      return { hit: false, y: 0, zone: 'chain', swayDx: 0 };
+      return { hit: false, y: 0, zone: 'chain', swayDx: 0, centerX: cx };
     },
     checkHazardHit: (
       x: number,
@@ -1002,11 +1350,19 @@ export function buildEquilibrionArena(
         retroPickups[i].group.visible = true;
       }
     },
+    setRetroMode: (enabled: boolean) => {
+      if (enabled === isRetroMode) return;
+      isRetroMode = enabled;
+      for (let i = 0; i < retroSwapList.length; i++) {
+        const entry = retroSwapList[i];
+        entry.mesh.material = enabled ? entry.mat8bit : entry.mat3d;
+      }
+    },
     getSkullThreatAhead: (z: number): boolean => {
       for (let i = 0; i < skulls.length; i++) {
         const sk = skulls[i];
         const dz = sk.z - z;
-        if (dz > 0.2 && dz < 4.5 && sk.currentY > chainTopY - 2.2 && sk.currentY < chainTopY + 3.8) {
+        if (dz > 0.2 && dz < 4.8 && sk.currentY > chainTopY - 2.2 && sk.currentY < chainTopY + 3.8) {
           return true;
         }
       }
