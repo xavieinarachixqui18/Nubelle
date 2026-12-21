@@ -16,7 +16,9 @@ export interface JumpRopeForestSystem {
   update: (
     elapsed: number,
     ropeAngle: number,
-    laughIntensity: number
+    laughIntensity: number,
+    level?: number,
+    darkness?: number
   ) => void;
   checkRopeHit: (
     px: number,
@@ -721,13 +723,14 @@ export function buildJumpRopeForest({
 
   // Floating mocking speech bubble above Demonic Nubelle's long devil horns
   const TAUNT_PHRASES = [
+    '¡SALTAAAAAR!',
+    '¡JE-JE-JE!',
     '¡JAJAJA!',
     '¡NO LLEGAS!',
     '¡MÁS RÁPIDO!',
     '¡TORPE!',
     '¡CAES YA!',
     '¡BUUU!',
-    '¡JEJEJE!',
     '¡QUÉ LENTO!',
   ];
   const tauntCanvas = document.createElement('canvas');
@@ -786,11 +789,186 @@ export function buildJumpRopeForest({
   demonTauntSprite.scale.set(4.8, 1.8, 1);
   demonNubelle.add(demonTauntSprite);
 
-  // Eerie crimson light highlighting Demonic Nubelle
-  const demonLight = new THREE.PointLight(0xff1e3c, 3.6, 22, 1.4);
-  demonLight.position.set(cx, 5.2, cz - 5.5);
+  // Purple-crimson demonic aura halo behind Demonic Nubelle
+  const demonAuraMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x9b1cff,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  const demonAuraHalo = new THREE.Mesh(
+    trackGeo(new THREE.RingGeometry(2.6, 4.1, 32)),
+    demonAuraMat
+  );
+  demonAuraHalo.position.set(0, 2.7, -0.9);
+  demonNubelle.add(demonAuraHalo);
+
+  // Bright eye-glint light right in front of Demonic Nubelle's crimson eyes
+  const demonEyeLight = new THREE.PointLight(0xff1428, 3.2, 16, 1.35);
+  demonEyeLight.position.set(0, 3.15, 2.85);
+  demonNubelle.add(demonEyeLight);
+
+  // Eerie crimson-purple light highlighting Demonic Nubelle
+  const demonLight = new THREE.PointLight(0xff1e3c, 3.8, 26, 1.35);
+  demonLight.position.set(cx, 5.2, cz - 5.2);
   forestGroup.add(demonLight);
   forestGroup.add(demonNubelle);
+
+  // 5c. Lurking Spectator Demons drawn by the show as rope speed (level) climbs!
+  // Positioned behind/flanking Demonic Nubelle so they frame the arena with red eyes & purple auras
+  const spectatorBodyMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x100518,
+      emissive: 0x26053d,
+      emissiveIntensity: 0.55,
+      roughness: 0.72,
+    })
+  );
+  const spectatorHornMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x18040e,
+      emissive: 0x6b0b28,
+      emissiveIntensity: 0.65,
+      roughness: 0.35,
+    })
+  );
+  const spectatorEyeMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: 0xff1026 })
+  );
+  const spectatorEyeGlowMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xff1a3c,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    })
+  );
+  const spectatorBodyGeo = trackGeo(new THREE.CapsuleGeometry(0.68, 1.45, 5, 8));
+  const spectatorHeadGeo = trackGeo(new THREE.SphereGeometry(0.62, 10, 8));
+  const spectatorHornGeo = trackGeo(new THREE.ConeGeometry(0.14, 0.95, 6));
+  const spectatorEyeGeo = trackGeo(new THREE.SphereGeometry(0.125, 8, 6));
+  const spectatorEyeGlowGeo = trackGeo(new THREE.SphereGeometry(0.24, 8, 6));
+  const spectatorAuraShellGeo = trackGeo(new THREE.SphereGeometry(1.55, 10, 8));
+  const spectatorAuraRingGeo = trackGeo(new THREE.RingGeometry(1.05, 1.85, 22));
+
+  const SPECTATOR_COUNT = 10;
+  const spectatorDemons: Array<{
+    group: THREE.Group;
+    auraMat: THREE.MeshBasicMaterial;
+    ringMat: THREE.MeshBasicMaterial;
+    auraShell: THREE.Mesh;
+    ring: THREE.Mesh;
+    baseX: number;
+    baseZ: number;
+    phase: number;
+    scale: number;
+    minLevel: number;
+    appear: number;
+  }> = [];
+
+  for (let i = 0; i < SPECTATOR_COUNT; i++) {
+    const tFrac = i / (SPECTATOR_COUNT - 1); // 0..1 across semicircle behind the rope
+    const ang = Math.PI * (1.06 + tFrac * 0.88);
+    // Slightly alternate depth & avoid overlapping directly behind Demonic Nubelle
+    const rad = i % 2 === 0 ? 13.8 : 16.4;
+    const dx = cx + Math.cos(ang) * rad;
+    const dz = cz + Math.sin(ang) * rad - (Math.abs(tFrac - 0.5) < 0.12 ? 2.4 : 0);
+
+    const g = new THREE.Group();
+    g.position.set(dx, -4.5, dz);
+    g.lookAt(cx, 0, cz);
+    const s = 0.92 + (i % 3) * 0.22;
+    g.scale.setScalar(s);
+
+    const auraMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: i % 2 === 0 ? 0x9b1fff : 0x7b00ff,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      })
+    );
+    const ringMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xb638ff,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+
+    const body = new THREE.Mesh(spectatorBodyGeo, spectatorBodyMat);
+    body.position.y = 1.45;
+    g.add(body);
+
+    const head = new THREE.Mesh(spectatorHeadGeo, spectatorBodyMat);
+    head.position.set(0, 2.75, 0.08);
+    g.add(head);
+
+    const hornL = new THREE.Mesh(spectatorHornGeo, spectatorHornMat);
+    hornL.position.set(-0.36, 3.38, 0);
+    hornL.rotation.z = 0.34;
+    const hornR = new THREE.Mesh(spectatorHornGeo, spectatorHornMat);
+    hornR.position.set(0.36, 3.38, 0);
+    hornR.rotation.z = -0.34;
+    g.add(hornL, hornR);
+
+    // Piercing glowing crimson eyes + soft red flare halos
+    const eL = new THREE.Mesh(spectatorEyeGeo, spectatorEyeMat);
+    eL.position.set(-0.22, 2.8, 0.58);
+    const eR = new THREE.Mesh(spectatorEyeGeo, spectatorEyeMat);
+    eR.position.set(0.22, 2.8, 0.58);
+    const egL = new THREE.Mesh(spectatorEyeGlowGeo, spectatorEyeGlowMat);
+    egL.position.copy(eL.position);
+    const egR = new THREE.Mesh(spectatorEyeGlowGeo, spectatorEyeGlowMat);
+    egR.position.copy(eR.position);
+    g.add(eL, eR, egL, egR);
+
+    // Purple demonic aura shell & ground ring
+    const auraShell = new THREE.Mesh(spectatorAuraShellGeo, auraMat);
+    auraShell.position.y = 1.8;
+    auraShell.scale.set(0.95, 1.35, 0.95);
+    g.add(auraShell);
+
+    const ring = new THREE.Mesh(spectatorAuraRingGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.08;
+    g.add(ring);
+
+    g.visible = false;
+    forestGroup.add(g);
+
+    // Spread emergence across levels 1 -> 5+ so the crowd visibly grows with rope speed!
+    const minLevel = i === 0 || i === SPECTATOR_COUNT - 1 ? 1 : Math.min(5, 1 + Math.ceil(i * 0.45));
+    spectatorDemons.push({
+      group: g,
+      auraMat,
+      ringMat,
+      auraShell,
+      ring,
+      baseX: dx,
+      baseZ: dz,
+      phase: i * 0.95,
+      scale: s,
+      minLevel,
+      appear: 0,
+    });
+  }
+
+  // Three purple demonic aura cluster PointLights bathing the arena perimeter as the crowd gathers
+  const purpleCrowdLights = [
+    new THREE.PointLight(0x9b22ff, 0, 26, 1.35),
+    new THREE.PointLight(0x7c14ff, 0, 28, 1.3),
+    new THREE.PointLight(0xa92cff, 0, 26, 1.35),
+  ];
+  purpleCrowdLights[0].position.set(cx - 12.5, 4.2, cz - 7.5);
+  purpleCrowdLights[1].position.set(cx, 5.8, cz - 14.2);
+  purpleCrowdLights[2].position.set(cx + 12.5, 4.2, cz - 7.5);
+  forestGroup.add(purpleCrowdLights[0], purpleCrowdLights[1], purpleCrowdLights[2]);
 
   // 6. Dynamic 3x-Longer Fiery Volcanic Rock Jump Rope + Spinning Smoke Trail!
   const SEGMENT_COUNT = 38;
@@ -878,9 +1056,11 @@ export function buildJumpRopeForest({
   }
 
   // Two dynamic flickering PointLights following the swinging fiery rope arc
-  const ropeLightA = new THREE.PointLight(0xff6214, 5.2, 20, 1.4);
-  const ropeLightB = new THREE.PointLight(0xff8c1a, 4.6, 18, 1.4);
-  forestGroup.add(ropeLightA, ropeLightB);
+  const ropeLightA = new THREE.PointLight(0xff6214, 5.6, 26, 1.3);
+  const ropeLightB = new THREE.PointLight(0xff8c1a, 5.0, 24, 1.3);
+  const whipFlashLight = new THREE.PointLight(0xff9224, 0, 28, 1.25);
+  whipFlashLight.position.set(cx, 0.75, cz);
+  forestGroup.add(ropeLightA, ropeLightB, whipFlashLight);
 
   // Pre-allocated smoke puff & whip-crack spark pool trailing off the fiery rock rope
   const SMOKE_COUNT = 34;
@@ -967,6 +1147,7 @@ export function buildJumpRopeForest({
   const _up = new THREE.Vector3(0, 1, 0);
   const _quat = new THREE.Quaternion();
 
+  let curDarkBoost = 0;
   const updateRopeSegments = (ropeAngle: number, elapsed: number) => {
     const sinA = Math.sin(ropeAngle);
     const cosA = Math.cos(ropeAngle);
@@ -1010,22 +1191,23 @@ export function buildJumpRopeForest({
       rf.group.position.copy(p);
       const flickA = 0.82 + Math.sin(elapsed * 18 + rf.phase) * 0.28;
       const flickB = 0.78 + Math.cos(elapsed * 23 + rf.phase * 1.4) * 0.26;
-      const s = rf.baseScale;
+      const s = rf.baseScale * (1 + curDarkBoost * 0.2);
       rf.outer.scale.set(s * (0.9 + flickB * 0.16), s * flickA, s * (0.9 + flickB * 0.16));
       rf.inner.scale.set(s * 0.95, s * flickB * 1.05, s * 0.95);
       rf.group.rotation.z = Math.sin(elapsed * 12 + rf.phase) * 0.22;
       rf.group.rotation.x = Math.cos(elapsed * 10 + rf.phase * 0.7) * 0.16;
     }
 
-    // Move dynamic firelights along the fiery rope arc to illuminate ground, trees & players
+    // Move dynamic firelights along the fiery rope arc — dramatically brighter as world darkens!
     const pLeft = _pts[Math.floor(SEGMENT_COUNT * 0.34)];
     const pRight = _pts[Math.floor(SEGMENT_COUNT * 0.66)];
-    ropeLightA.position.set(pLeft.x, pLeft.y + 0.38, pLeft.z);
-    ropeLightB.position.set(pRight.x, pRight.y + 0.38, pRight.z);
-    ropeLightA.intensity = 4.9 + Math.sin(elapsed * 19) * 1.1;
-    ropeLightB.intensity = 4.4 + Math.cos(elapsed * 22 + 1.1) * 0.95;
-    ropeMat.emissiveIntensity = 1.05 + Math.sin(elapsed * 15) * 0.22;
-    emberChunkMat.emissiveIntensity = 1.15 + Math.cos(elapsed * 17) * 0.25;
+    ropeLightA.position.set(pLeft.x, pLeft.y + 0.45, pLeft.z);
+    ropeLightB.position.set(pRight.x, pRight.y + 0.45, pRight.z);
+    const darkLift = 1 + curDarkBoost * 0.62;
+    ropeLightA.intensity = (5.4 + Math.sin(elapsed * 19) * 1.25) * darkLift;
+    ropeLightB.intensity = (4.8 + Math.cos(elapsed * 22 + 1.1) * 1.1) * darkLift;
+    ropeMat.emissiveIntensity = (1.1 + Math.sin(elapsed * 15) * 0.24) * (1 + curDarkBoost * 0.45);
+    emberChunkMat.emissiveIntensity = (1.2 + Math.cos(elapsed * 17) * 0.26) * (1 + curDarkBoost * 0.45);
   };
 
   updateRopeSegments(0, 0);
@@ -1039,9 +1221,21 @@ export function buildJumpRopeForest({
   let wasLaughing = false;
 
   return {
-    update: (elapsed: number, ropeAngle: number, laughIntensity: number) => {
+    update: (
+      elapsed: number,
+      ropeAngle: number,
+      laughIntensity: number,
+      level = 1,
+      darkness = 0
+    ) => {
       const dt = Math.min(0.08, Math.max(0.001, elapsed - prevElapsed));
       prevElapsed = elapsed;
+      const clampedDark = Math.max(0, Math.min(1, darkness));
+      curDarkBoost = clampedDark;
+
+      // Dim ambient moonlight down to pitch darkness so only fire, red eyes & purple auras shine!
+      spookyMoonLight.intensity = 2.8 * (1 - clampedDark * 0.96);
+      dogEyeLight.intensity = 1.9 + clampedDark * 2.1 + Math.sin(elapsed * 9) * 0.25;
 
       fireRockTex.offset.x = (elapsed * 0.14) % 1;
       updateRopeSegments(ropeAngle, elapsed);
@@ -1076,12 +1270,14 @@ export function buildJumpRopeForest({
         const t = 1 - whipFlashTimer / WHIP_FLASH_DUR; // 0 -> 1
         const fade = Math.pow(1 - t, 1.7);
         whipFlash.scale.set(1, 1 + t * 2.35, 1);
-        whipFlashMat.opacity = fade * 0.85;
+        whipFlashMat.opacity = fade * 0.92;
         whipCore.scale.set(1, 1 + t * 0.9, 1);
-        whipCoreMat.opacity = fade * 0.95;
+        whipCoreMat.opacity = fade * 0.98;
+        whipFlashLight.intensity = fade * (8.5 + clampedDark * 4.5);
         if (whipFlashTimer <= 0) {
           whipFlash.visible = false;
           whipCore.visible = false;
+          whipFlashLight.intensity = 0;
         }
       }
 
@@ -1140,8 +1336,13 @@ export function buildJumpRopeForest({
         : -0.05 + Math.sin(elapsed * 3.8) * 0.1;
       demonHeadPivot.rotation.z = Math.sin(elapsed * (isLaughing ? 9.5 : 4.2)) * (isLaughing ? 0.18 : 0.1);
       grinMesh.scale.y = isLaughing ? 1.2 + Math.abs(Math.sin(elapsed * 19)) * 0.85 : 0.95 + Math.abs(Math.sin(elapsed * 6)) * 0.3;
-      demonHornMat.emissiveIntensity = isLaughing ? 1.05 + Math.sin(elapsed * 16) * 0.35 : 0.58 + Math.sin(elapsed * 5) * 0.18;
-      demonLight.intensity = isLaughing ? 5.2 + Math.sin(elapsed * 18) * 1.1 : 3.8 + Math.sin(elapsed * 4.5) * 0.6;
+      demonHornMat.emissiveIntensity = (isLaughing ? 1.05 + Math.sin(elapsed * 16) * 0.35 : 0.58 + Math.sin(elapsed * 5) * 0.18) * (1 + clampedDark * 0.65);
+      demonLight.intensity = (isLaughing ? 5.6 + Math.sin(elapsed * 18) * 1.2 : 4.2 + Math.sin(elapsed * 4.5) * 0.7) * (1 + clampedDark * 0.55);
+      demonEyeLight.intensity = (isLaughing ? 5.2 : 3.2) + clampedDark * 3.8 + Math.sin(elapsed * 15) * 0.6;
+      demonAuraMat.opacity = 0.18 + clampedDark * 0.28 + Math.sin(elapsed * 6.5) * 0.06;
+      demonAuraHalo.rotation.z = -elapsed * 0.65;
+      const auraS = 1 + Math.sin(elapsed * 4.2) * 0.08 + (isLaughing ? 0.14 : 0);
+      demonAuraHalo.scale.set(auraS, auraS, 1);
       demonCrimsonGlowMat.opacity = isLaughing ? 0.72 + Math.sin(elapsed * 14) * 0.16 : 0.5 + Math.sin(elapsed * 3.5) * 0.1;
       demonTailPivot.rotation.y = Math.sin(elapsed * (isLaughing ? 13.5 : 9.2)) * 0.78;
       demonTailPivot.rotation.x = Math.sin(elapsed * 4.6) * 0.16;
@@ -1150,6 +1351,33 @@ export function buildJumpRopeForest({
       const tauntScalePulse = isLaughing ? 1.18 + Math.sin(elapsed * 18) * 0.09 : 1.0 + Math.sin(elapsed * 4.5) * 0.05;
       demonTauntSprite.scale.set(4.8 * tauntScalePulse, 1.8 * tauntScalePulse, 1);
       demonTauntSprite.position.y = 7.25 + Math.sin(elapsed * 4.2) * 0.22 + (isLaughing ? 0.2 : 0);
+
+      // Update Spectator Demons rising from the shadows as the fiery rope accelerates!
+      let activeCount = 0;
+      for (let i = 0; i < spectatorDemons.length; i++) {
+        const sd = spectatorDemons[i];
+        const wantsShow = clampedDark > 0.12 && level >= sd.minLevel;
+        const targetAppear = wantsShow ? 1 : 0;
+        sd.appear += (targetAppear - sd.appear) * Math.min(1, dt * 2.2);
+        if (sd.appear <= 0.02) {
+          sd.group.visible = false;
+          continue;
+        }
+        sd.group.visible = true;
+        activeCount += sd.appear;
+        const riseY = -4.2 * (1 - sd.appear) + Math.abs(Math.sin(elapsed * (3.8 + level * 0.9) + sd.phase)) * 0.28 * sd.appear;
+        sd.group.position.set(sd.baseX, riseY, sd.baseZ);
+        sd.group.rotation.z = Math.sin(elapsed * (2.6 + level * 0.45) + sd.phase) * 0.06;
+        const pulse = 0.88 + Math.sin(elapsed * 7 + sd.phase) * 0.14;
+        sd.auraMat.opacity = sd.appear * (0.2 + clampedDark * 0.16) * pulse;
+        sd.ringMat.opacity = sd.appear * (0.48 + clampedDark * 0.34) * pulse;
+        sd.auraShell.scale.set(0.92 * pulse, 1.32 * pulse, 0.92 * pulse);
+        sd.ring.rotation.z = elapsed * (i % 2 === 0 ? 1.1 : -1.1);
+      }
+      const crowdRatio = Math.min(1, activeCount / 6.5);
+      purpleCrowdLights[0].intensity = crowdRatio * (4.6 + clampedDark * 2.8) + Math.sin(elapsed * 5.1) * 0.45 * crowdRatio;
+      purpleCrowdLights[1].intensity = crowdRatio * (5.4 + clampedDark * 3.2) + Math.cos(elapsed * 4.4) * 0.55 * crowdRatio;
+      purpleCrowdLights[2].intensity = crowdRatio * (4.6 + clampedDark * 2.8) + Math.sin(elapsed * 5.8 + 1.3) * 0.45 * crowdRatio;
 
       // Sinister Dog Crank + Evil Laugh Animation
       crankArmPivot.rotation.x = ropeAngle;

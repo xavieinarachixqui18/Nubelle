@@ -776,6 +776,177 @@ class RetroAudioEngine {
     src.start(now);
   }
 
+  /**
+   * Shrill creepy demonic opening yell ("¡AHHHH SALTAAAAAR!") followed by
+   * a playful melodic "je-je-je" giggle for Demonic Nubelle.
+   */
+  playDemonJumpStartScream(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Subtle creepy cave echo bus
+    const echoIn = ctx.createGain();
+    echoIn.gain.setValueAtTime(1.0, now);
+    const delay = ctx.createDelay(0.45);
+    delay.delayTime.setValueAtTime(0.16, now);
+    const fb = ctx.createGain();
+    fb.gain.setValueAtTime(0.32, now);
+    const echoLp = ctx.createBiquadFilter();
+    echoLp.type = 'lowpass';
+    echoLp.frequency.setValueAtTime(2400, now);
+    echoIn.connect(ctx.destination);
+    echoIn.connect(delay);
+    delay.connect(echoLp);
+    echoLp.connect(fb);
+    fb.connect(delay);
+    echoLp.connect(ctx.destination);
+
+    // Helper for shrill formant vowel tone with spooky vibrato
+    const spawnShrillVoice = (
+      start: number,
+      dur: number,
+      fStart: number,
+      fMid: number,
+      fEnd: number,
+      fForm1: number,
+      fForm2: number,
+      amp: number,
+      vibRate = 9.5,
+      vibDepth = 26
+    ) => {
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      const bp1 = ctx.createBiquadFilter();
+      const bp2 = ctx.createBiquadFilter();
+      const mix = ctx.createGain();
+      const out = ctx.createGain();
+
+      osc1.type = 'sawtooth';
+      osc2.type = 'triangle';
+      osc1.frequency.setValueAtTime(fStart, start);
+      osc1.frequency.exponentialRampToValueAtTime(fMid, start + dur * 0.42);
+      osc1.frequency.exponentialRampToValueAtTime(fEnd, start + dur);
+      osc2.frequency.setValueAtTime(fStart * 1.995, start);
+      osc2.frequency.exponentialRampToValueAtTime(fMid * 2.01, start + dur * 0.42);
+      osc2.frequency.exponentialRampToValueAtTime(fEnd * 1.98, start + dur);
+
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(vibRate, start);
+      lfoGain.gain.setValueAtTime(vibDepth, start);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc1.frequency);
+      lfoGain.connect(osc2.frequency);
+
+      bp1.type = 'bandpass';
+      bp1.frequency.setValueAtTime(fForm1, start);
+      bp1.Q.value = 3.2;
+      bp2.type = 'bandpass';
+      bp2.frequency.setValueAtTime(fForm2, start);
+      bp2.Q.value = 4.0;
+
+      mix.gain.setValueAtTime(0.65, start);
+      out.gain.setValueAtTime(0.0001, start);
+      out.gain.linearRampToValueAtTime(amp * volume, start + Math.min(0.045, dur * 0.18));
+      out.gain.setValueAtTime(amp * volume * 0.88, start + dur * 0.65);
+      out.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+
+      osc1.connect(mix);
+      osc2.connect(mix);
+      mix.connect(bp1);
+      mix.connect(bp2);
+      bp1.connect(out);
+      bp2.connect(out);
+      out.connect(echoIn);
+
+      osc1.onended = () => {
+        osc1.disconnect();
+        osc2.disconnect();
+        lfo.disconnect();
+        lfoGain.disconnect();
+        bp1.disconnect();
+        bp2.disconnect();
+        mix.disconnect();
+        out.disconnect();
+      };
+      osc1.start(start);
+      osc2.start(start);
+      lfo.start(start);
+      osc1.stop(start + dur + 0.03);
+      osc2.stop(start + dur + 0.03);
+      lfo.stop(start + dur + 0.03);
+    };
+
+    // 1. Eerie shrill "¡AHHHH...!"
+    spawnShrillVoice(now, 0.56, 590, 1180, 940, 880, 2050, 0.15, 11.5, 34);
+
+    // 2. Sharp "S-" hiss for "SALTAAAAAR!"
+    const hissDur = 0.11;
+    const hissBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * hissDur), ctx.sampleRate);
+    const hd = hissBuf.getChannelData(0);
+    for (let i = 0; i < hd.length; i++) {
+      hd[i] = (Math.random() * 2 - 1) * Math.sin((i / hd.length) * Math.PI);
+    }
+    const hissSrc = ctx.createBufferSource();
+    hissSrc.buffer = hissBuf;
+    const hissHp = ctx.createBiquadFilter();
+    hissHp.type = 'highpass';
+    hissHp.frequency.setValueAtTime(4200, now + 0.54);
+    const hissG = ctx.createGain();
+    hissG.gain.setValueAtTime(0.11 * volume, now + 0.54);
+    hissSrc.connect(hissHp);
+    hissHp.connect(hissG);
+    hissG.connect(echoIn);
+    hissSrc.onended = () => {
+      hissSrc.disconnect();
+      hissHp.disconnect();
+      hissG.disconnect();
+    };
+    hissSrc.start(now + 0.54);
+
+    // 3. Stretched haunting shriek "ALTAAAAAR!"
+    spawnShrillVoice(now + 0.61, 0.17, 720, 920, 620, 940, 1850, 0.13, 8, 16);
+    spawnShrillVoice(now + 0.77, 0.52, 820, 1260, 660, 980, 2240, 0.16, 13, 42);
+
+    // 4. Melodious teasing demonic "je-je-je-je-jé!" (creepy minor-key motif: E5-G5-F#5-D#5-E5)
+    const melody = [
+      { t: 1.32, f: 659.25, d: 0.12 }, // E5  "je"
+      { t: 1.46, f: 783.99, d: 0.12 }, // G5  "je"
+      { t: 1.60, f: 739.99, d: 0.13 }, // F#5 "je"
+      { t: 1.75, f: 622.25, d: 0.13 }, // D#5 "je"
+      { t: 1.90, f: 659.25, d: 0.28 }, // E5  "jé!"
+    ];
+    for (const n of melody) {
+      spawnShrillVoice(
+        now + n.t,
+        n.d,
+        n.f * 0.98,
+        n.f * 1.05,
+        n.f * 0.92,
+        1320,
+        2450,
+        0.13,
+        14,
+        18
+      );
+    }
+
+    // Cleanup echo bus safely after tail decays
+    setTimeout(() => {
+      try {
+        echoIn.disconnect();
+        delay.disconnect();
+        fb.disconnect();
+        echoLp.disconnect();
+      } catch {
+        // ignore if context closed
+      }
+    }, 3400);
+  }
+
   /** Mocking macabre demonic laugh ("mua-ha-ha-ha!") for Demonic Nubelle. */
   playDemonicLaugh(enabled = true, volume = 0.7) {
     if (!enabled) return;

@@ -2880,6 +2880,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const snowSkyTint = new THREE.Color(0xdceeff);
     const dustSkyTint = new THREE.Color(0xd6a76c);
     const forestSkyColor = new THREE.Color(0x090d1a);
+    const pitchAbyssSkyColor = new THREE.Color(0x020105);
     const sunsetSkyColor = new THREE.Color(0xff9a62);
     const raceSnowSkyColor = new THREE.Color(0xdcf2ff);
     const raceForestSkyColor = new THREE.Color(0x0a101c);
@@ -5010,7 +5011,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               radPerSec: 3.1,
               speedTimer: 0,
               survivedSec: 0,
-              laughTimer: 0.9,
+              laughTimer: 2.6,
               hitSent: false,
               opponentId: oppId,
               opponentName: oppName,
@@ -5036,7 +5037,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
-            showToast(`🌲 ¡Bosque Oscuro vs ${oppName}! Prepárate para saltar`);
+            retroAudio.playDemonJumpStartScream(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast(`😈🔥 ¡AHHHH SALTAAAAAR! je-je-je · vs ${oppName}`);
           },
           onRopeGo: (payload) => {
             if (!jumpRopeRef.current.active) return;
@@ -5099,7 +5104,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             jrCur.speedTimer = 0;
             jrCur.survivedSec = 0;
             jrCur.hitSent = false;
-            jrCur.laughTimer = 1.2;
+            jrCur.laughTimer = 2.6;
             setJumpRopeHud((prev) => ({
               ...prev,
               active: true,
@@ -5116,8 +5121,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
+            retroAudio.playDemonJumpStartScream(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
             showToast(
-              `🔥 Ronda ${payload.finishedRound}: ¡Ganó ${payload.winnerName}! (${myWins}-${oppWins}) · Siguiente ronda`
+              `🔥 Ronda ${payload.finishedRound}: ¡Ganó ${payload.winnerName}! (${myWins}-${oppWins}) · ¡AHHHH SALTAAAAAR! je-je-je`
             );
           },
           onRopeWin: (payload) => {
@@ -8016,6 +8025,35 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         return;
       }
 
+      // Salta la Cuerda: default dramatic side-view camera (+25% farther back)
+      // framing both jumping players, the blazing fiery rope arc, Demonic Nubelle
+      // laughing at the start, and emerging red-eyed purple-aura spectator demons!
+      if (jumpRopeRef.current.active) {
+        const jrCam = jumpRopeRef.current;
+        const isIntro = jrCam.phase === 'countdown';
+        const targetFov = isIntro ? 50 : 53;
+        if (Math.abs(cam.fov - targetFov) > 0.15) {
+          cam.fov = THREE.MathUtils.damp(cam.fov, targetFov, 6, delta);
+          cam.updateProjectionMatrix();
+        }
+        const desiredCamX = JUMP_ROPE_ARENA.cx + (isIntro ? 10.6 : 13.8);
+        const desiredCamY = isIntro ? 4.9 : 5.4;
+        const desiredCamZ = JUMP_ROPE_ARENA.cz + (isIntro ? 14.4 : 15.0);
+        const lookX = JUMP_ROPE_ARENA.cx - 0.4;
+        const lookY = isIntro ? 3.05 : 2.55;
+        const lookZ = JUMP_ROPE_ARENA.cz - (isIntro ? 3.6 : 2.2);
+        if (cam.position.lengthSq() < 0.01) {
+          cam.position.set(desiredCamX, desiredCamY, desiredCamZ);
+        } else {
+          cam.position.x = THREE.MathUtils.damp(cam.position.x, desiredCamX, 5.5, delta);
+          cam.position.y = THREE.MathUtils.damp(cam.position.y, desiredCamY, 5.5, delta);
+          cam.position.z = THREE.MathUtils.damp(cam.position.z, desiredCamZ, 5.5, delta);
+        }
+        _tmpVec.set(lookX, lookY, lookZ);
+        cam.lookAt(_tmpVec);
+        return;
+      }
+
       const isMiniDwarf = miniScreamRef.current.active;
       const isScreamGiantPlayer =
         isMiniDwarf && miniScreamRef.current.playerIsScream && !miniScreamRef.current.mimicActive;
@@ -8852,7 +8890,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           radPerSec: 3.1,
           speedTimer: 0,
           survivedSec: 0,
-          laughTimer: 0.9,
+          laughTimer: 2.6,
           hitSent: false,
           opponentId: 'local-p2',
           opponentName: info.opponentName,
@@ -8877,7 +8915,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           settingsRef.current.sfxEnabled,
           settingsRef.current.volume
         );
-        showToast(`🌲 ¡Bosque Oscuro vs ${info.opponentName}! Prepárate para saltar`);
+        retroAudio.playDemonJumpStartScream(
+          settingsRef.current.sfxEnabled,
+          settingsRef.current.volume
+        );
+        showToast(`😈🔥 ¡AHHHH SALTAAAAAR! je-je-je · vs ${info.opponentName}`);
       }
 
       // Start Carrera de Bocas (Local Split or Online)
@@ -11001,6 +11043,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }
 
       // Dark-Forest, Day Cycle, Weather & Minigame Atmosphere Transitions
+      const ropeDarkness = jumpRopeRef.current.active
+        ? Math.min(
+            1,
+            (jumpRopeRef.current.phase === 'countdown' ? 0.24 : 0.34) +
+              jumpRopeRef.current.survivedSec * 0.055 +
+              Math.max(0, jumpRopeRef.current.level - 1) * 0.14
+          )
+        : 0;
       const inDarkForest =
         jumpRopeRef.current.active ||
         Math.hypot(player.x - JUMP_ROPE_ARENA.cx, player.z - JUMP_ROPE_ARENA.cz) <=
@@ -11071,7 +11121,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           ? retroVolcanoSkyColor
           : volcanoSkyColor
         : inDarkForest
-        ? forestSkyColor
+        ? _workSkyColor.copy(forestSkyColor).lerp(pitchAbyssSkyColor, ropeDarkness)
         : inKartRace
           ? raceTheme === 'dark_forest'
             ? raceForestSkyColor
@@ -11089,7 +11139,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           : inSunsetSoccer
             ? sunsetSkyColor
             : _workSkyColor;
-      currentSkyColor.lerp(targetSkyCol, Math.min(1, delta * 3.5));
+      currentSkyColor.lerp(targetSkyCol, Math.min(1, delta * (jumpRopeRef.current.active ? 2.4 : 3.5)));
 
       if (scene.fog instanceof THREE.FogExp2) {
         scene.fog.color.copy(currentSkyColor);
@@ -11109,7 +11159,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             : inScreamOnly
               ? 0.0088
               : inDarkForest || inKartDarkForest
-            ? 0.011
+            ? 0.011 + ropeDarkness * 0.0045
             : inKartRace && raceTheme === 'underwater'
               ? 0.0085
               : inKartRace && raceTheme === 'snow'
@@ -11170,7 +11220,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         inKartDarkForest
           ? 0.22
           : inDarkForest
-            ? 0.28
+            ? THREE.MathUtils.lerp(0.28, 0.032, ropeDarkness)
             : inSunsetSoccer
               ? 0.78
               : baseHemiInt * weatherDim,
@@ -11182,7 +11232,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         inKartDarkForest
           ? 0.18
           : inDarkForest
-            ? 0.22
+            ? THREE.MathUtils.lerp(0.22, 0.015, ropeDarkness)
             : inSunsetSoccer
               ? 1.55
               : baseSunInt * weatherDim,
@@ -11332,7 +11382,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 jr.radPerSec = 3.1;
                 jr.speedTimer = 0;
                 jr.survivedSec = 0;
-                jr.laughTimer = 1.1;
+                jr.laughTimer = 2.6;
                 jr.hitSent = false;
                 const starts = world.jumpRope.getStartPositions();
                 player.x = starts.p1.x;
@@ -11367,8 +11417,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   settingsRef.current.sfxEnabled,
                   settingsRef.current.volume
                 );
+                retroAudio.playDemonJumpStartScream(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
                 showToast(
-                  `🔥 Ronda ${finishedRound}: ¡Ganó ${lr.winnerName}! (${jr.p1Wins}-${jr.p2Wins}) · ¡Vamos a la Ronda ${jr.round}!`
+                  `🔥 Ronda ${finishedRound}: ¡Ganó ${lr.winnerName}! (${jr.p1Wins}-${jr.p2Wins}) · ¡AHHHH SALTAAAAAR! je-je-je`
                 );
               } else {
                 const officialP1Won = jr.p1Wins >= 2;
@@ -11559,7 +11613,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       world.jumpRope.update(
         t,
         jr.active && jr.phase === 'playing' ? jr.ropeAngle : 0,
-        jr.laughTimer
+        jr.laughTimer,
+        jr.active ? jr.level : 1,
+        ropeDarkness
       );
 
       // Process Find Rabbit Claims
