@@ -15,7 +15,9 @@ export interface SoccerFieldDeps {
 }
 
 export interface SoccerFieldSystem {
+  group: THREE.Group;
   setMode: (mode: SoccerArenaMode, boardColors?: number[], targetColor?: number) => void;
+  setScreamHorizonVisible: (visible: boolean) => void;
   update: (elapsed: number) => void;
   isLavaAt: (x: number, z: number) => boolean;
 }
@@ -533,8 +535,64 @@ export function buildSoccerField({
     return cIdx !== activeTarget;
   };
 
+  // Low-resolution distant horizon ONLY shown during isolated Scream minigame mode
+  const screamHorizonGroup = new THREE.Group();
+  screamHorizonGroup.name = 'ScreamLowResHorizon';
+  screamHorizonGroup.visible = false;
+  const lowGround = new THREE.Mesh(
+    trackGeo(new THREE.CircleGeometry(210, 18)),
+    trackMat(new THREE.MeshBasicMaterial({ color: 0x6ea66b, fog: true }))
+  );
+  lowGround.rotation.x = -Math.PI / 2;
+  lowGround.position.y = -0.18;
+  const skyCanvas = document.createElement('canvas');
+  skyCanvas.width = 64;
+  skyCanvas.height = 16;
+  const sCtx = skyCanvas.getContext('2d')!;
+  const sGrad = sCtx.createLinearGradient(0, 0, 0, 16);
+  sGrad.addColorStop(0, '#5a6b8c');
+  sGrad.addColorStop(0.55, '#8fa0ba');
+  sGrad.addColorStop(1, '#6f8c68');
+  sCtx.fillStyle = sGrad;
+  sCtx.fillRect(0, 0, 64, 16);
+  // Pixelated distant low-res hill/tree & building silhouettes
+  sCtx.fillStyle = '#3d4c42';
+  for (let i = 0; i < 64; i += 2) {
+    const h = 3 + ((i * 7) % 5);
+    sCtx.fillRect(i, 16 - h, 2, h);
+  }
+  sCtx.fillStyle = '#4f566e';
+  for (let i = 4; i < 64; i += 14) {
+    sCtx.fillRect(i, 6, 5, 10);
+  }
+  const lowTex = trackTex(new THREE.CanvasTexture(skyCanvas));
+  lowTex.colorSpace = THREE.SRGBColorSpace;
+  lowTex.magFilter = THREE.LinearFilter;
+  lowTex.minFilter = THREE.NearestFilter;
+  lowTex.wrapS = THREE.RepeatWrapping;
+  lowTex.repeat.set(3, 1);
+  const lowRing = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(162, 186, 46, 20, 1, true)),
+    trackMat(
+      new THREE.MeshBasicMaterial({
+        map: lowTex,
+        side: THREE.BackSide,
+        fog: true,
+      })
+    )
+  );
+  lowRing.position.y = 18;
+  screamHorizonGroup.add(lowGround, lowRing);
+  pitchGroup.add(screamHorizonGroup);
+
+  const setScreamHorizonVisible = (visible: boolean) => {
+    screamHorizonGroup.visible = visible;
+  };
+
   return {
+    group: pitchGroup,
     setMode,
+    setScreamHorizonVisible,
     update,
     isLavaAt,
   };

@@ -1989,6 +1989,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     pisotonBanner: boolean;
     mimicActive: boolean;
     leapCd: number;
+    stunCharges: number;
+    giantTomatoes: number;
+    screamStunned: boolean;
+    nearSparkle: boolean;
   }>({
     active: false,
     phase: 'countdown',
@@ -2006,6 +2010,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     pisotonBanner: false,
     mimicActive: false,
     leapCd: 0,
+    stunCharges: 0,
+    giantTomatoes: 0,
+    screamStunned: false,
+    nearSparkle: false,
   });
   const [incomingMiniInvite, setIncomingMiniInvite] = useState<{
     fromId: string;
@@ -2058,6 +2066,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     leapVx: number;
     leapVz: number;
     survivorMaskTimer: number;
+    stunTimer: number;
+    stunCharges: number;
+    giantTomatoes: number;
     craters: Array<{ x: number; z: number; r: number }>;
   }>({
     active: false,
@@ -2095,6 +2106,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     leapVx: 0,
     leapVz: 0,
     survivorMaskTimer: 0,
+    stunTimer: 0,
+    stunCharges: 0,
+    giantTomatoes: 0,
     craters: [],
   });
   const miniStartQueueRef = useRef<{
@@ -2106,6 +2120,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const screamPisotonQueueRef = useRef(false);
   const screamMimicQueueRef = useRef(false);
   const screamLeapQueueRef = useRef(false);
+  const screamUseStunQueueRef = useRef(false);
+  const screamThrowTomatoQueueRef = useRef(false);
+  const screamSparkleDigQueueRef = useRef(false);
 
   // Equilibrion (Volcán y Cadena — escenario aislado optimizado)
   const [equilibrionHud, setEquilibrionHud] = useState<{
@@ -2664,6 +2681,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       leapVx: 0,
       leapVz: 0,
       survivorMaskTimer: 0,
+      stunTimer: 0,
+      stunCharges: 0,
+      giantTomatoes: 0,
       craters: [],
     };
     setMiniScreamHud({
@@ -2683,6 +2703,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       pisotonBanner: false,
       mimicActive: false,
       leapCd: 0,
+      stunCharges: 0,
+      giantTomatoes: 0,
+      screamStunned: false,
+      nearSparkle: false,
     });
     setMiniScreamWinner(null);
     equilibrionRef.current = {
@@ -3128,6 +3152,224 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       cg.position.set(cxPos, 0, czPos);
       scene.add(cg);
       craterMeshes.push(cg);
+    };
+
+    // Scream Stun Lightning Halo (shown when Scream is paralyzed for 1s)
+    const screamStunHalo = new THREE.Group();
+    const stunRingMat = new THREE.MeshBasicMaterial({
+      color: 0x38e8ff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const stunRing1 = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.14, 6, 20), stunRingMat);
+    stunRing1.rotation.x = Math.PI / 2;
+    const stunRing2 = new THREE.Mesh(
+      new THREE.TorusGeometry(1.75, 0.1, 6, 16),
+      new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.9 })
+    );
+    stunRing2.rotation.x = Math.PI / 2;
+    stunRing2.position.y = 0.65;
+    screamStunHalo.add(stunRing1, stunRing2);
+    screamStunHalo.visible = false;
+    scene.add(screamStunHalo);
+
+    // 3 Collectible Electric Stun Power-Up Orbs (paralyze Scream for 1s!)
+    const screamStunOrbs: Array<{
+      x: number;
+      z: number;
+      respawnTimer: number;
+      group: THREE.Group;
+      core: THREE.Mesh;
+    }> = [];
+    const stunOrbGeo = new THREE.OctahedronGeometry(0.62, 0);
+    const stunOrbMat = new THREE.MeshStandardMaterial({
+      color: 0x38e8ff,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.25,
+      roughness: 0.15,
+    });
+    const stunBaseGeo = new THREE.RingGeometry(0.7, 1.05, 16);
+    const stunBaseMat = new THREE.MeshBasicMaterial({
+      color: 0xffe066,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+    });
+    const STUN_ORB_SLOTS: Array<[number, number]> = [
+      [-12, -8],
+      [12, 8],
+      [0, -10],
+    ];
+    STUN_ORB_SLOTS.forEach(([ox, oz]) => {
+      const og = new THREE.Group();
+      const base = new THREE.Mesh(stunBaseGeo, stunBaseMat);
+      base.rotation.x = -Math.PI / 2;
+      base.position.y = 0.08;
+      const core = new THREE.Mesh(stunOrbGeo, stunOrbMat);
+      core.position.y = 0.95;
+      og.add(base, core);
+      og.position.set(SOCCER_FIELD.cx + ox, 0, SOCCER_FIELD.cz + oz);
+      og.visible = false;
+      scene.add(og);
+      screamStunOrbs.push({
+        x: SOCCER_FIELD.cx + ox,
+        z: SOCCER_FIELD.cz + oz,
+        respawnTimer: 0,
+        group: og,
+        core,
+      });
+    });
+
+    // 4 Ground Sparkle Spots ("brillos en la tierra") -> tap to unearth a Giant Tomato!
+    const screamSparkles: Array<{
+      x: number;
+      z: number;
+      respawnTimer: number;
+      group: THREE.Group;
+      hitMesh: THREE.Mesh;
+      starA: THREE.Mesh;
+      starB: THREE.Mesh;
+    }> = [];
+    const screamSparkleHitMeshes: THREE.Mesh[] = [];
+    const spRingGeo = new THREE.RingGeometry(0.35, 1.15, 14);
+    const spRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfff08a,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+    });
+    const spStarGeo = new THREE.OctahedronGeometry(0.34, 0);
+    const spStarMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const spHitGeo = new THREE.SphereGeometry(1.75, 8, 6);
+    const spHitMat = new THREE.MeshBasicMaterial({ visible: false });
+    const SPARKLE_SLOTS: Array<[number, number]> = [
+      [-10, 7],
+      [10, -7],
+      [-5, -2],
+      [6, 3],
+    ];
+    SPARKLE_SLOTS.forEach(([sx, sz], idx) => {
+      const sg = new THREE.Group();
+      const ring = new THREE.Mesh(spRingGeo, spRingMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.09;
+      const starA = new THREE.Mesh(spStarGeo, spStarMat);
+      starA.position.set(0, 0.35, 0);
+      const starB = new THREE.Mesh(spStarGeo, spRingMat);
+      starB.position.set(0.32, 0.52, -0.2);
+      starB.scale.setScalar(0.65);
+      const hitMesh = new THREE.Mesh(spHitGeo, spHitMat);
+      hitMesh.position.y = 0.65;
+      hitMesh.userData.screamSparkleIdx = idx;
+      sg.add(ring, starA, starB, hitMesh);
+      sg.position.set(SOCCER_FIELD.cx + sx, 0, SOCCER_FIELD.cz + sz);
+      sg.visible = false;
+      scene.add(sg);
+      screamSparkleHitMeshes.push(hitMesh);
+      screamSparkles.push({
+        x: SOCCER_FIELD.cx + sx,
+        z: SOCCER_FIELD.cz + sz,
+        respawnTimer: 0,
+        group: sg,
+        hitMesh,
+        starA,
+        starB,
+      });
+    });
+
+    // Thrown Giant Tomato Projectile for Scream Minigame
+    const screamTomatoProjGroup = new THREE.Group();
+    const stBody = new THREE.Mesh(
+      new THREE.SphereGeometry(1.15, 14, 12),
+      new THREE.MeshStandardMaterial({
+        color: 0xe61c2b,
+        emissive: 0x6e0810,
+        emissiveIntensity: 0.45,
+        roughness: 0.25,
+      })
+    );
+    stBody.scale.set(1.12, 0.9, 1.12);
+    const stStem = new THREE.Mesh(
+      new THREE.ConeGeometry(0.42, 0.34, 6),
+      new THREE.MeshStandardMaterial({ color: 0x2ea043, roughness: 0.45 })
+    );
+    stStem.rotation.x = Math.PI;
+    stStem.position.y = 1.05;
+    screamTomatoProjGroup.add(stBody, stStem);
+    screamTomatoProjGroup.visible = false;
+    scene.add(screamTomatoProjGroup);
+    const screamTomatoProj = {
+      active: false,
+      x: 0,
+      y: 0,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      life: 0,
+    };
+
+    // Reusable Kart Boost Smoke & Fire Particle Pool (trails behind kart during empujones!)
+    const kartFxPool: Array<{
+      mesh: THREE.Mesh;
+      vx: number;
+      vy: number;
+      vz: number;
+      life: number;
+      maxLife: number;
+      isFire: boolean;
+    }> = [];
+    const kartSmokeGeo = new THREE.SphereGeometry(0.44, 7, 6);
+    const kartFireGeo = new THREE.SphereGeometry(0.36, 7, 6);
+    const kartSmokeMat = new THREE.MeshBasicMaterial({
+      color: 0x45454f,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+    });
+    const kartFireMat = new THREE.MeshBasicMaterial({
+      color: 0xff6b1a,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    });
+    const kartFireHotMat = new THREE.MeshBasicMaterial({
+      color: 0xffe066,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    });
+    const spawnKartExhaustFx = (x: number, y: number, z: number, yaw: number, count = 2, burst = false) => {
+      if (kartFxPool.length > 72) return;
+      const bx = x - Math.sin(yaw) * 1.9;
+      const bz = z - Math.cos(yaw) * 1.9;
+      const sideX = Math.cos(yaw);
+      const sideZ = -Math.sin(yaw);
+      for (let i = 0; i < count; i++) {
+        const isFire = i % 2 === 0 || burst;
+        const sideOff = (i % 2 === 0 ? -0.45 : 0.45) + (Math.random() - 0.5) * 0.28;
+        const mat = isFire ? (Math.random() > 0.45 ? kartFireMat : kartFireHotMat) : kartSmokeMat;
+        const mesh = new THREE.Mesh(isFire ? kartFireGeo : kartSmokeGeo, mat);
+        mesh.position.set(
+          bx + sideX * sideOff,
+          y + 0.55 + Math.random() * 0.25,
+          bz + sideZ * sideOff
+        );
+        const speedBack = burst ? 6.5 + Math.random() * 4.5 : 3.2 + Math.random() * 2.5;
+        const scale0 = burst ? 1.15 : isFire ? 0.85 : 0.72;
+        mesh.scale.setScalar(scale0);
+        scene.add(mesh);
+        kartFxPool.push({
+          mesh,
+          vx: -Math.sin(yaw) * speedBack + (Math.random() - 0.5) * 1.8,
+          vy: (isFire ? 1.4 : 2.8) + Math.random() * 1.6,
+          vz: -Math.cos(yaw) * speedBack + (Math.random() - 0.5) * 1.8,
+          life: isFire ? 0.34 : 0.62,
+          maxLife: isFire ? 0.34 : 0.62,
+          isFire,
+        });
+      }
     };
 
     // Slapped Scream mask visual that floats on the survivor's face after Mimic Leap hit
@@ -5361,6 +5603,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               leapVx: 0,
               leapVz: 0,
               survivorMaskTimer: 0,
+              stunTimer: 0,
+              stunCharges: 0,
+              giantTomatoes: 0,
               craters: [],
             };
             setMiniScreamWinner(null);
@@ -5383,6 +5628,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               pisotonCd: 0,
               leapCd: 0,
               pisotonBanner: false,
+              stunCharges: 0,
+              giantTomatoes: 0,
+              screamStunned: false,
+              nearSparkle: false,
             });
             retroAudio.playCountdownBeep(
               false,
@@ -6300,6 +6549,28 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
         _pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
         _raycaster.setFromCamera(_pointerNdc, targetCam);
+        // Check Scream ground sparkles ("brillos en la tierra") tap first!
+        if (miniScreamRef.current.active && !miniScreamRef.current.playerIsScream) {
+          const spHits = _raycaster.intersectObjects(screamSparkleHitMeshes, false);
+          for (let sh = 0; sh < spHits.length; sh++) {
+            const idx = spHits[sh].object.userData.screamSparkleIdx as number | undefined;
+            if (idx !== undefined) {
+              const sp = screamSparkles[idx];
+              if (sp && sp.group.visible && sp.respawnTimer <= 0) {
+                sp.respawnTimer = 9.0;
+                sp.group.visible = false;
+                miniScreamRef.current.giantTomatoes = Math.min(2, miniScreamRef.current.giantTomatoes + 1);
+                spawnShards(sp.x, 0.35, sp.z, 'tomatoRed', 10);
+                retroAudio.playSparkleDig(
+                  settingsRef.current.sfxEnabled,
+                  settingsRef.current.volume
+                );
+                showToast('🍅 ¡Desenterraste un TOMATE GIGANTE! Toca Lanzar para paralizar a Scream');
+                return;
+              }
+            }
+          }
+        }
         const hits = _raycaster.intersectObjects(world.clickableMeshes, false);
         if (hits.length > 0) {
           const hitId = hits[0].object.userData.interactiveId as string | undefined;
@@ -7086,8 +7357,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
         if (miniScreamRef.current.active && isP1 && miniScreamRef.current.playerIsScream) {
           const msRole = miniScreamRef.current;
-          if (msRole.pisotonPhase === 'stuck' || msRole.pisotonPhase === 'windup') {
-            baseSpeed = 0; // Rooted during Pisotón windup or 2s stuck foot struggle
+          if (msRole.pisotonPhase === 'stuck' || msRole.pisotonPhase === 'windup' || msRole.stunTimer > 0) {
+            baseSpeed = 0; // Rooted during Pisotón windup, 2s stuck struggle, or 1s stun paralysis
           } else if (msRole.mimicActive) {
             baseSpeed = 10.5 * 1.15; // +15% faster in tiny Mímica form
           } else {
@@ -7721,6 +7992,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     let prevRaceOnlyMode = false;
     let prevParkourOnlyMode = false;
     let prevEquilibrionOnlyMode = false;
+    let prevScreamOnlyMode = false;
     const kartAirMap = new WeakMap<object, { y: number; vy: number; rampCd: number }>();
     const getKartAir = (ks: object) => {
       let st = kartAirMap.get(ks);
@@ -8860,8 +9132,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           leapVx: 0,
           leapVz: 0,
           survivorMaskTimer: 0,
+          stunTimer: 0,
+          stunCharges: 0,
+          giantTomatoes: 0,
           craters: [],
         };
+        screamTomatoProj.active = false;
+        screamTomatoProjGroup.visible = false;
+        screamStunHalo.visible = false;
+        screamStunOrbs.forEach((o) => {
+          o.respawnTimer = 0;
+          o.group.visible = true;
+        });
+        screamSparkles.forEach((s) => {
+          s.respawnTimer = 0;
+          s.group.visible = true;
+        });
         setMiniScreamWinner(null);
         setTalkModalTarget(null);
         setMiniScreamHud({
@@ -8881,6 +9167,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           pisotonBanner: false,
           mimicActive: false,
           leapCd: 0,
+          stunCharges: 0,
+          giantTomatoes: 0,
+          screamStunned: false,
+          nearSparkle: false,
         });
         retroAudio.playCountdownBeep(
           false,
@@ -10533,32 +10823,37 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         kartRaceRef.current.active && kartRaceRef.current.trackTheme === 'dark_forest';
       const inKartRace = kartRaceRef.current.active;
       const inEquilibrionOnly = equilibrionRef.current.active;
+      const inScreamOnly = miniScreamRef.current.active;
       const inParkourOnly =
         !inKartRace &&
         !inEquilibrionOnly &&
+        !inScreamOnly &&
         !tomatoSoccerRef.current.active &&
         !jumpRopeRef.current.active &&
         !tagRef.current.active &&
-        !miniScreamRef.current.active &&
         player.z >= RAINBOW_PARKOUR_ARENA.startZ - 2 &&
         world.parkour.isInCourseBounds(player.x, player.z);
       if (
         inKartRace !== prevRaceOnlyMode ||
         inParkourOnly !== prevParkourOnlyMode ||
-        inEquilibrionOnly !== prevEquilibrionOnlyMode
+        inEquilibrionOnly !== prevEquilibrionOnlyMode ||
+        inScreamOnly !== prevScreamOnlyMode
       ) {
         prevRaceOnlyMode = inKartRace;
         prevParkourOnlyMode = inParkourOnly;
         prevEquilibrionOnlyMode = inEquilibrionOnly;
+        prevScreamOnlyMode = inScreamOnly;
         if (inKartRace) world.setRaceOnlyMode(true);
         else if (inEquilibrionOnly) world.setEquilibrionOnlyMode(true);
+        else if (inScreamOnly) world.setScreamOnlyMode(true);
         else if (inParkourOnly) world.setParkourOnlyMode(true);
         else {
           world.setRaceOnlyMode(false);
           world.setParkourOnlyMode(false);
           world.setEquilibrionOnlyMode(false);
+          world.setScreamOnlyMode(false);
         }
-        const targetFar = inKartRace ? 310 : inEquilibrionOnly ? 220 : inParkourOnly ? 240 : 360;
+        const targetFar = inKartRace ? 310 : inScreamOnly ? 195 : inEquilibrionOnly ? 220 : inParkourOnly ? 240 : 360;
         camera.far = targetFar;
         camera.updateProjectionMatrix();
         if (camera2) {
@@ -10623,7 +10918,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const targetFog =
           inEquilibrionOnly
             ? 0.0082
-            : inDarkForest || inKartDarkForest
+            : inScreamOnly
+              ? 0.0088
+              : inDarkForest || inKartDarkForest
             ? 0.011
             : inKartRace && raceTheme === 'underwater'
               ? 0.0085
@@ -11164,6 +11461,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       if (!ms.active) {
         if (pisotonShadowGroup.visible) pisotonShadowGroup.visible = false;
         if (slappedMaskSprite.visible) slappedMaskSprite.visible = false;
+        if (screamStunHalo.visible) screamStunHalo.visible = false;
+        if (screamTomatoProjGroup.visible) {
+          screamTomatoProj.active = false;
+          screamTomatoProjGroup.visible = false;
+        }
+        for (let oi = 0; oi < screamStunOrbs.length; oi++) screamStunOrbs[oi].group.visible = false;
+        for (let si = 0; si < screamSparkles.length; si++) screamSparkles[si].group.visible = false;
         if (craterMeshes.length > 0) clearScreamCraters();
       }
       if (ms.active) {
@@ -11257,7 +11561,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             const dx = targetX - ms.giantX;
             const dz = targetZ - ms.giantZ;
             const distToTarget = Math.hypot(dx, dz);
-            if (distToTarget > 0.25) {
+            if (ms.stunTimer > 0) {
+              ms.giantMoving = false;
+            } else if (distToTarget > 0.25) {
               ms.giantMoving = true;
               const speed = 6.9 + Math.min(3.4, ms.footTier * 0.42);
               const inv = 1 / distToTarget;
@@ -11447,19 +11753,19 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               }
             }
 
-            // Trigger PISOTÓN!
+            // Trigger PISOTÓN (+200% reach: 3.4 * 3.0 = 10.2 units forward!)
             if (screamPisotonQueueRef.current) {
               screamPisotonQueueRef.current = false;
-              if (!ms.mimicActive && ms.pisotonPhase === 'none' && ms.pisotonCd <= 0) {
+              if (!ms.mimicActive && ms.pisotonPhase === 'none' && ms.pisotonCd <= 0 && ms.stunTimer <= 0) {
                 ms.pisotonPhase = 'windup';
                 ms.pisotonTimer = 1.15;
                 ms.pisotonTargetX = THREE.MathUtils.clamp(
-                  ms.giantX + Math.sin(ms.giantYaw) * 3.4,
+                  ms.giantX + Math.sin(ms.giantYaw) * 10.2,
                   minPitchX + 1.5,
                   maxPitchX - 1.5
                 );
                 ms.pisotonTargetZ = THREE.MathUtils.clamp(
-                  ms.giantZ + Math.cos(ms.giantYaw) * 3.4,
+                  ms.giantZ + Math.cos(ms.giantYaw) * 10.2,
                   minPitchZ + 1.5,
                   maxPitchZ - 1.5
                 );
@@ -11470,7 +11776,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   settingsRef.current.volume
                 );
                 triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 36);
-                showToast('🦶 ¡PISOOOOOOOTÓN! ¡Escapa de la sombra!');
+                showToast('🦶 ¡PISOOOOOOOTÓN (+200% ALCANCE)! ¡Escapa de la sombra!');
               }
             }
 
@@ -11520,9 +11826,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               ms.pisotonTimer -= delta;
               const pulse = 0.92 + Math.sin(t * 22) * 0.1;
               pisotonShadowGroup.scale.setScalar(pulse);
+              const targetReachDist = Math.hypot(
+                ms.pisotonTargetX - ms.giantX,
+                ms.pisotonTargetZ - ms.giantZ
+              );
+              const curScale = Math.max(0.3, screamGiant.root.scale.x);
               screamGiant.rightFootGroup.scale.setScalar(2.65);
               screamGiant.rightFootGroup.position.y = 1.65;
-              screamGiant.rightFootGroup.position.z = 1.45;
+              screamGiant.rightFootGroup.position.z = Math.min(6.4, targetReachDist / curScale);
               if (ms.pisotonTimer <= 0) {
                 pisotonShadowGroup.visible = false;
                 screamGiant.rightFootGroup.position.y = 0;
@@ -11560,8 +11871,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               }
             } else if (ms.pisotonPhase === 'stuck') {
               ms.pisotonTimer -= delta;
-              // Struggling animation pulling stuck foot free
-              screamGiant.rightFootGroup.position.z = 1.45;
+              const targetReachDist = Math.hypot(
+                ms.pisotonTargetX - ms.giantX,
+                ms.pisotonTargetZ - ms.giantZ
+              );
+              const curScale = Math.max(0.3, screamGiant.root.scale.x);
+              // Struggling animation pulling stretched stuck foot free
+              screamGiant.rightFootGroup.position.z = Math.min(6.4, targetReachDist / curScale);
               screamGiant.rightFootGroup.position.y = -0.18;
               screamGiant.bodyGroup.rotation.x = -0.22 + Math.sin(t * 24) * 0.14;
               screamGiant.bodyGroup.rotation.z = Math.cos(t * 20) * 0.12;
@@ -11644,6 +11960,151 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   settingsRef.current.volume
                 );
               }
+            }
+          }
+
+          // Scream 1s paralysis timer & lightning halo + Electric Stun Orbs + Ground Sparkles & Giant Tomato
+          if (ms.stunTimer > 0) {
+            ms.stunTimer = Math.max(0, ms.stunTimer - delta);
+            screamStunHalo.visible = true;
+            screamStunHalo.position.set(ms.giantX, 1.35, ms.giantZ);
+            screamStunHalo.rotation.y = t * 14;
+            screamGiant.root.position.x = ms.giantX + Math.sin(t * 48) * 0.16;
+            screamGiant.root.position.z = ms.giantZ + Math.cos(t * 48) * 0.16;
+          } else {
+            screamStunHalo.visible = false;
+          }
+
+          const survivorActor = ms.playerIsScream ? player2 : player;
+          // 1. Update Electric Stun Power-Up Orbs
+          for (let oi = 0; oi < screamStunOrbs.length; oi++) {
+            const orb = screamStunOrbs[oi];
+            if (orb.respawnTimer > 0) {
+              orb.respawnTimer = Math.max(0, orb.respawnTimer - delta);
+              orb.group.visible = orb.respawnTimer <= 0;
+            } else {
+              orb.group.visible = true;
+              orb.core.rotation.y = t * 3.4 + oi;
+              orb.core.position.y = 0.95 + Math.sin(t * 4.2 + oi) * 0.18;
+              if (
+                ms.active &&
+                Math.hypot(survivorActor.x - orb.x, survivorActor.z - orb.z) <= 1.85
+              ) {
+                orb.respawnTimer = 11.0;
+                orb.group.visible = false;
+                if (ms.playerIsScream) {
+                  // AI survivor triggers immediate 1s stun on player-Scream!
+                  ms.stunTimer = 1.0;
+                  retroAudio.playScreamStun(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+                  showToast(`⚡ ¡${ms.opponentName} usó un poder y te paralizó 1s!`);
+                } else {
+                  ms.stunCharges = Math.min(2, ms.stunCharges + 1);
+                  retroAudio.playSparkleDig(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+                  showToast('⚡ ¡Poder obtenido! Toca "Paralizar" para congelar a Scream 1s');
+                }
+              }
+            }
+          }
+
+          // 2. Update Ground Sparkles ("brillos en la tierra")
+          for (let si = 0; si < screamSparkles.length; si++) {
+            const sp = screamSparkles[si];
+            if (sp.respawnTimer > 0) {
+              sp.respawnTimer = Math.max(0, sp.respawnTimer - delta);
+              sp.group.visible = sp.respawnTimer <= 0;
+            } else {
+              sp.group.visible = true;
+              const tw = 0.72 + Math.sin(t * 8.5 + si * 1.9) * 0.35;
+              sp.starA.scale.setScalar(tw);
+              sp.starA.rotation.y = t * 5 + si;
+              sp.starB.rotation.y = -t * 4 + si;
+              sp.starB.position.y = 0.48 + Math.sin(t * 6.5 + si) * 0.14;
+            }
+          }
+
+          // Survivor contextual button dig near sparkle
+          if (screamSparkleDigQueueRef.current) {
+            screamSparkleDigQueueRef.current = false;
+            if (!ms.playerIsScream && ms.active) {
+              for (let si = 0; si < screamSparkles.length; si++) {
+                const sp = screamSparkles[si];
+                if (sp.respawnTimer <= 0 && Math.hypot(player.x - sp.x, player.z - sp.z) <= 3.6) {
+                  sp.respawnTimer = 9.0;
+                  sp.group.visible = false;
+                  ms.giantTomatoes = Math.min(2, ms.giantTomatoes + 1);
+                  spawnShards(sp.x, 0.35, sp.z, 'tomatoRed', 10);
+                  retroAudio.playSparkleDig(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+                  showToast('🍅 ¡Tomate gigante listo! Toca Lanzar contra Scream');
+                  break;
+                }
+              }
+            }
+          }
+
+          // Trigger Stun Power-Up charge
+          if (screamUseStunQueueRef.current) {
+            screamUseStunQueueRef.current = false;
+            if (!ms.playerIsScream && ms.active && ms.stunCharges > 0) {
+              ms.stunCharges -= 1;
+              ms.stunTimer = 1.0;
+              spawnShards(ms.giantX, 1.8, ms.giantZ, 'window', 14);
+              retroAudio.playScreamStun(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+              showToast('⚡ ¡Paralizaste a Scream por 1 segundo!');
+            }
+          }
+
+          // Throw Giant Tomato at Scream
+          if (screamThrowTomatoQueueRef.current) {
+            screamThrowTomatoQueueRef.current = false;
+            if (!ms.playerIsScream && ms.active && ms.giantTomatoes > 0 && !screamTomatoProj.active) {
+              ms.giantTomatoes -= 1;
+              const dxT = ms.giantX - player.x;
+              const dzT = ms.giantZ - player.z;
+              const lenT = Math.max(0.1, Math.hypot(dxT, dzT));
+              screamTomatoProj.active = true;
+              screamTomatoProj.x = player.x + (dxT / lenT) * 1.4;
+              screamTomatoProj.y = 1.5;
+              screamTomatoProj.z = player.z + (dzT / lenT) * 1.4;
+              screamTomatoProj.vx = (dxT / lenT) * 28.0;
+              screamTomatoProj.vy = 2.6;
+              screamTomatoProj.vz = (dzT / lenT) * 28.0;
+              screamTomatoProj.life = 1.8;
+              screamTomatoProjGroup.visible = true;
+              retroAudio.playSillyBoing(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+            }
+          }
+
+          // Step Thrown Giant Tomato Projectile
+          if (screamTomatoProj.active) {
+            screamTomatoProj.life -= delta;
+            screamTomatoProj.x += screamTomatoProj.vx * delta;
+            screamTomatoProj.y += screamTomatoProj.vy * delta;
+            screamTomatoProj.z += screamTomatoProj.vz * delta;
+            screamTomatoProj.vy -= 5.5 * delta;
+            screamTomatoProjGroup.position.set(
+              screamTomatoProj.x,
+              Math.max(0.9, screamTomatoProj.y),
+              screamTomatoProj.z
+            );
+            screamTomatoProjGroup.rotation.x += delta * 10;
+            const dHit = Math.hypot(
+              screamTomatoProj.x - ms.giantX,
+              screamTomatoProj.z - ms.giantZ
+            );
+            if (dHit <= 2.95) {
+              screamTomatoProj.active = false;
+              screamTomatoProjGroup.visible = false;
+              ms.stunTimer = 1.0;
+              const pushAng = Math.atan2(ms.giantZ - player.z, ms.giantX - player.x);
+              ms.giantX = THREE.MathUtils.clamp(ms.giantX + Math.cos(pushAng) * 3.2, minPitchX + 1.4, maxPitchX - 1.4);
+              ms.giantZ = THREE.MathUtils.clamp(ms.giantZ + Math.sin(pushAng) * 3.2, minPitchZ + 1.4, maxPitchZ - 1.4);
+              spawnTomatoSplatter(ms.giantX, ms.giantZ);
+              retroAudio.playTomatoSplat(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+              retroAudio.playScreamStun(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+              showToast('🍅💥 ¡Tomatazo gigante! Scream paralizado 1s');
+            } else if (screamTomatoProj.life <= 0) {
+              screamTomatoProj.active = false;
+              screamTomatoProjGroup.visible = false;
             }
           }
         }
@@ -12209,7 +12670,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             if (Math.hypot(kState.x - pad.x, kState.z - pad.z) <= pad.radius) {
               if (kState.turboTimer < 1.15 && kState.spinTimer <= 0) {
                 kState.turboTimer = 1.65;
-                retroAudio.playKartTurbo(
+                spawnKartExhaustFx(kState.x, air.y, kState.z, kState.yaw, 7, true);
+                retroAudio.playKartBoostBog(
                   settingsRef.current.sfxEnabled,
                   settingsRef.current.volume
                 );
@@ -12746,8 +13208,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           for (let fIdx = 0; fIdx < rig.exhaustFlames.length; fIdx++) {
             rig.exhaustFlames[fIdx].visible = boostOn;
             if (boostOn) {
-              const pulse = 0.85 + Math.sin(t * 28 + fIdx) * 0.25;
-              rig.exhaustFlames[fIdx].scale.set(1, pulse, 1);
+              const pulse = 1.05 + Math.sin(t * 34 + fIdx) * 0.38;
+              rig.exhaustFlames[fIdx].scale.set(1.25, pulse, 1.25);
+            }
+          }
+          if (boostOn) {
+            // Subtle nose-up torque kick while boost smoke & fire stream out behind the kart
+            rig.bodyGroup.rotation.x -= 0.08 + Math.sin(t * 42) * 0.025;
+            if (Math.random() < 0.72) {
+              spawnKartExhaustFx(kState.x, air.y, kState.z, kState.yaw, 2, false);
             }
           }
           rig.mouthJaw.rotation.x =
@@ -13322,7 +13791,23 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       });
 
       // 4. Update NPCs, Seesaws, Coins & Break Shards (skip heavy NPC simulation in isolated modes)
-      if (!inKartRace && !inParkourOnly && !inEquilibrionOnly) {
+      // Animate Kart Boost Smoke & Fire Particles
+      for (let kfi = kartFxPool.length - 1; kfi >= 0; kfi--) {
+        const fx = kartFxPool[kfi];
+        fx.life -= delta;
+        if (fx.life <= 0) {
+          scene.remove(fx.mesh);
+          kartFxPool.splice(kfi, 1);
+          continue;
+        }
+        fx.mesh.position.x += fx.vx * delta;
+        fx.mesh.position.y += fx.vy * delta;
+        fx.mesh.position.z += fx.vz * delta;
+        const pct = fx.life / fx.maxLife;
+        fx.mesh.scale.setScalar(fx.isFire ? 0.4 + pct * 1.15 : 0.75 + (1 - pct) * 1.55);
+      }
+
+      if (!inKartRace && !inParkourOnly && !inEquilibrionOnly && !inScreamOnly) {
         world.updateNPCs(delta, t);
       }
       const activeSeesawId =
@@ -14501,6 +14986,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
         if (miniScreamRef.current.active) {
           const msNow = miniScreamRef.current;
+          let isNearSparkle = false;
+          if (!msNow.playerIsScream) {
+            for (let si = 0; si < screamSparkles.length; si++) {
+              const sp = screamSparkles[si];
+              if (sp.respawnTimer <= 0 && Math.hypot(player.x - sp.x, player.z - sp.z) <= 3.6) {
+                isNearSparkle = true;
+                break;
+              }
+            }
+          }
           setMiniScreamHud((prev) => ({
             ...prev,
             active: true,
@@ -14518,6 +15013,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             pisotonBanner: msNow.pisotonPhase === 'windup',
             mimicActive: msNow.mimicActive,
             leapCd: Number(msNow.leapCd.toFixed(1)),
+            stunCharges: msNow.stunCharges,
+            giantTomatoes: msNow.giantTomatoes,
+            screamStunned: msNow.stunTimer > 0,
+            nearSparkle: isNearSparkle,
           }));
         }
 
@@ -17351,6 +17850,46 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                         className="min-h-[52px] px-3 bg-[#ff9f1c] hover:bg-[#e88a0c] border-2 border-white shadow-[3px_3px_0_rgba(150,70,0,0.5)] font-pixel text-xs text-[#3b1c00] active:scale-95 transition-transform"
                       >
                         {miniScreamHud.leapCd > 0 ? `Salto ${miniScreamHud.leapCd}s` : '🎭 Salto'}
+                      </button>
+                    )}
+                  </>
+                )}
+                {miniScreamHud.active && !miniScreamHud.playerIsScream && (
+                  <>
+                    {miniScreamHud.stunCharges > 0 && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          screamUseStunQueueRef.current = true;
+                        }}
+                        className="min-h-[52px] px-3 bg-[#0ea5e9] hover:bg-[#0284c7] border-2 border-white shadow-[3px_3px_0_rgba(14,116,144,0.55)] font-pixel text-xs text-white active:scale-95 transition-transform"
+                      >
+                        ⚡ Paralizar ({miniScreamHud.stunCharges})
+                      </button>
+                    )}
+                    {miniScreamHud.nearSparkle && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          screamSparkleDigQueueRef.current = true;
+                        }}
+                        className="min-h-[52px] px-3 bg-[#fde047] hover:bg-[#facc15] border-2 border-white shadow-[3px_3px_0_rgba(161,98,7,0.55)] font-pixel text-xs text-[#422006] active:scale-95 transition-transform"
+                      >
+                        ✨ Sacar Tomate
+                      </button>
+                    )}
+                    {miniScreamHud.giantTomatoes > 0 && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          screamThrowTomatoQueueRef.current = true;
+                        }}
+                        className="min-h-[52px] px-3 bg-[#ef233c] hover:bg-[#d90429] border-2 border-white shadow-[3px_3px_0_rgba(140,0,20,0.55)] font-pixel text-xs text-white active:scale-95 transition-transform"
+                      >
+                        🍅 Tomate ({miniScreamHud.giantTomatoes})
                       </button>
                     )}
                   </>

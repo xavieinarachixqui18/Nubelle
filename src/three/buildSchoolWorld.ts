@@ -191,6 +191,7 @@ export interface SchoolWorld {
   setRaceOnlyMode: (active: boolean) => void;
   setParkourOnlyMode: (active: boolean) => void;
   setEquilibrionOnlyMode: (active: boolean) => void;
+  setScreamOnlyMode: (active: boolean) => void;
   updateDynamicProps: (
     dt: number,
     elapsed: number,
@@ -2376,9 +2377,9 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     }
   };
 
-  let isolatedMode: 'none' | 'race' | 'parkour' | 'equilibrion' = 'none';
+  let isolatedMode: 'none' | 'race' | 'parkour' | 'equilibrion' | 'scream' = 'none';
   const savedWorldChildVis = new Map<THREE.Object3D, boolean>();
-  const applyIsolatedMode = (next: 'none' | 'race' | 'parkour' | 'equilibrion') => {
+  const applyIsolatedMode = (next: 'none' | 'race' | 'parkour' | 'equilibrion' | 'scream') => {
     if (next === isolatedMode) return;
     // Restore previous visibility first before switching or disabling
     if (isolatedMode !== 'none') {
@@ -2389,15 +2390,18 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       kartTrack.setRaceHorizonVisible(false);
       parkour.setParkourHorizonVisible(false);
       equilibrion.group.visible = false;
+      soccerField.setScreamHorizonVisible(false);
     }
     isolatedMode = next;
-    if (next === 'race' || next === 'parkour' || next === 'equilibrion') {
+    if (next === 'race' || next === 'parkour' || next === 'equilibrion' || next === 'scream') {
       const keepGroup =
         next === 'race'
           ? kartTrack.group
           : next === 'parkour'
             ? parkour.group
-            : equilibrion.group;
+            : next === 'equilibrion'
+              ? equilibrion.group
+              : soccerField.group;
       for (let i = 0; i < group.children.length; i++) {
         const ch = group.children[i];
         if (ch === keepGroup) continue;
@@ -2407,6 +2411,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       keepGroup.visible = true;
       if (next === 'race') kartTrack.setRaceHorizonVisible(true);
       else if (next === 'parkour') parkour.setParkourHorizonVisible(true);
+      else if (next === 'scream') soccerField.setScreamHorizonVisible(true);
     }
   };
   const setRaceOnlyMode = (active: boolean) => {
@@ -2417,6 +2422,9 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   };
   const setEquilibrionOnlyMode = (active: boolean) => {
     applyIsolatedMode(active ? 'equilibrion' : isolatedMode === 'equilibrion' ? 'none' : isolatedMode);
+  };
+  const setScreamOnlyMode = (active: boolean) => {
+    applyIsolatedMode(active ? 'scream' : isolatedMode === 'scream' ? 'none' : isolatedMode);
   };
 
   return {
@@ -2447,6 +2455,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     setRaceOnlyMode,
     setParkourOnlyMode,
     setEquilibrionOnlyMode,
+    setScreamOnlyMode,
     updateDynamicProps: (
       dt: number,
       elapsed: number,
@@ -2463,6 +2472,10 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       }
       if (isolatedMode === 'equilibrion') {
         equilibrion.update(elapsed, dt);
+        return;
+      }
+      if (isolatedMode === 'scream') {
+        soccerField.update(elapsed);
         return;
       }
       for (let i = 0; i < breakables.length; i++) {

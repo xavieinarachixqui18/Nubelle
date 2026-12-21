@@ -721,6 +721,87 @@ class RetroAudioEngine {
     this.playTone(880, 0.18, 'sine', 0.09 * volume, 0.1);
   }
 
+  /** Choked/bogged-down engine sputter that coughs and then roars into boost! */
+  playKartBoostBog(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Low sputtering engine oscillator (choked glug-glug -> revving roar)
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const lp = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(68, now);
+    osc.frequency.linearRampToValueAtTime(52, now + 0.12);
+    osc.frequency.linearRampToValueAtTime(92, now + 0.28);
+    osc.frequency.exponentialRampToValueAtTime(280, now + 0.62);
+    osc.frequency.exponentialRampToValueAtTime(165, now + 0.88);
+    lfo.type = 'square';
+    lfo.frequency.setValueAtTime(22, now);
+    lfo.frequency.linearRampToValueAtTime(38, now + 0.45);
+    lfoGain.gain.setValueAtTime(28, now);
+    lfoGain.gain.exponentialRampToValueAtTime(3, now + 0.65);
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(240, now);
+    lp.frequency.exponentialRampToValueAtTime(1600, now + 0.52);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.18 * volume, now + 0.04);
+    gain.gain.setValueAtTime(0.14 * volume, now + 0.22);
+    gain.gain.linearRampToValueAtTime(0.19 * volume, now + 0.48);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.92);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+    osc.connect(lp);
+    lp.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + 0.94);
+    lfo.stop(now + 0.94);
+
+    // Exhaust cough/smoke noise puff
+    const bufLen = Math.floor(ctx.sampleRate * 0.42);
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      const env = Math.pow(1 - i / bufLen, 1.5);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const nSrc = ctx.createBufferSource();
+    nSrc.buffer = buf;
+    const nFilt = ctx.createBiquadFilter();
+    nFilt.type = 'bandpass';
+    nFilt.frequency.setValueAtTime(340, now);
+    nFilt.frequency.exponentialRampToValueAtTime(980, now + 0.36);
+    nFilt.Q.value = 1.6;
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.15 * volume, now + 0.06);
+    nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.48);
+    nSrc.connect(nFilt);
+    nFilt.connect(nGain);
+    nGain.connect(ctx.destination);
+    nSrc.start(now + 0.06);
+  }
+
+  playScreamStun(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    this.playTone(980, 0.08, 'square', 0.1 * volume, 0);
+    this.playTone(740, 0.09, 'sawtooth', 0.1 * volume, 0.06);
+    this.playTone(1240, 0.12, 'square', 0.09 * volume, 0.12);
+    this.playTone(520, 0.18, 'triangle', 0.11 * volume, 0.18);
+  }
+
+  playSparkleDig(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    this.playTone(783.99, 0.08, 'sine', 0.11 * volume, 0);
+    this.playTone(1046.5, 0.1, 'triangle', 0.12 * volume, 0.06);
+    this.playTone(1318.5, 0.14, 'sine', 0.13 * volume, 0.12);
+    this.playTone(1568, 0.22, 'sine', 0.12 * volume, 0.18);
+  }
+
   playKartSpinout(enabled = true, volume = 0.7) {
     if (!enabled) return;
     const ctx = this.ensureContext();

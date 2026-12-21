@@ -1318,76 +1318,173 @@ export function buildKartTrack({
   };
   syncHorizonPalette('crimson');
 
-  // 1. Distinct Double-Wide Circuit Shapes per Theme (trackWidth = 22.4m, zero self-overlap!)
+  // Curated wide-arc racing circuits (zero dead-back hairpins!)
   const TRACK_SHAPES: Record<KartTrackTheme, Array<[number, number]>> = {
     crimson: [
-      [-42, 78], [18, 78], [86, 78], [136, 64], [150, 30], [136, -4],
-      [96, 8], [66, 28], [30, 20], [20, -14], [64, -36], [126, -42],
-      [146, -74], [108, -92], [46, -86], [-14, -68], [-72, -88], [-134, -84],
-      [-150, -46], [-128, -14], [-76, -18], [-60, 14], [-106, 30], [-138, 56], [-104, 78],
+      [-40, 78], [24, 78], [94, 78], [138, 60], [148, 22], [132, -12],
+      [92, -10], [58, 12], [24, 8], [18, -26], [56, -46], [110, -48],
+      [142, -70], [112, -92], [54, -88], [-10, -70], [-72, -88], [-130, -80],
+      [-146, -40], [-124, -6], [-80, -8], [-62, 22], [-106, 42], [-136, 64], [-96, 78],
     ],
     snow: [
-      [-48, 82], [20, 82], [96, 80], [146, 56], [148, 12], [110, -12],
-      [60, -8], [16, -24], [38, -62], [104, -74], [142, -92], [86, -96],
-      [18, -86], [-48, -94], [-116, -86], [-148, -48], [-136, -6], [-84, -4],
-      [-58, 22], [-102, 42], [-142, 64], [-110, 84],
+      [-42, 80], [26, 80], [98, 78], [144, 54], [146, 10], [120, -22],
+      [74, -20], [34, -28], [40, -64], [90, -86], [138, -74], [122, -92],
+      [60, -90], [-12, -84], [-80, -90], [-136, -72], [-146, -28], [-118, 4],
+      [-74, 8], [-60, 36], [-102, 58], [-136, 72], [-96, 80],
     ],
     dark_forest: [
-      [-46, 78], [16, 78], [88, 74], [138, 48], [148, 6], [120, -26],
-      [78, -6], [42, 24], [4, 14], [10, -32], [58, -56], [122, -62],
-      [144, -88], [96, -94], [28, -82], [-34, -92], [-96, -76], [-144, -84],
-      [-150, -36], [-122, -6], [-72, -26], [-56, 12], [-100, 38], [-138, 60], [-102, 80],
+      [-44, 78], [22, 78], [90, 74], [136, 48], [146, 8], [120, -26],
+      [76, -16], [42, 10], [8, 0], [16, -38], [64, -54], [118, -60],
+      [142, -82], [102, -92], [38, -84], [-28, -90], [-92, -82], [-140, -68],
+      [-146, -26], [-116, 4], [-72, -8], [-58, 24], [-100, 50], [-134, 70], [-96, 78],
     ],
     rocks: [
-      [-44, 80], [28, 80], [108, 78], [148, 52], [144, 14], [96, 2],
-      [48, 22], [10, -6], [34, -46], [96, -48], [144, -68], [118, -92],
-      [48, -88], [-22, -74], [-90, -90], [-142, -72], [-148, -28], [-110, -8],
-      [-68, -22], [-66, 24], [-118, 40], [-142, 68], [-102, 82],
+      [-42, 80], [28, 80], [104, 78], [144, 52], [142, 10], [100, -6],
+      [54, 10], [18, -14], [40, -48], [98, -50], [140, -70], [114, -92],
+      [48, -88], [-22, -76], [-88, -90], [-138, -70], [-146, -26], [-110, -2],
+      [-66, -4], [-66, 30], [-112, 48], [-136, 72], [-94, 80],
     ],
     underwater: [
-      [-50, 74], [10, 78], [76, 76], [132, 60], [148, 22], [128, -22],
-      [78, -32], [38, -2], [8, -12], [28, -58], [88, -74], [140, -84],
-      [112, -94], [46, -86], [-18, -92], [-80, -80], [-136, -86], [-148, -42],
-      [-126, 2], [-76, 10], [-42, 32], [-96, 52], [-136, 70], [-102, 82],
+      [-44, 76], [18, 78], [84, 76], [134, 58], [146, 18], [126, -22],
+      [80, -34], [38, -20], [18, -46], [56, -74], [110, -82], [138, -60],
+      [130, -86], [78, -92], [16, -86], [-48, -90], [-112, -80], [-146, -44],
+      [-128, 2], [-80, 14], [-52, 38], [-98, 60], [-134, 72], [-96, 78],
     ],
     skate: [
-      [-46, 82], [22, 82], [96, 82], [146, 62], [150, 14], [146, -44],
-      [118, -86], [56, -90], [-4, -84], [-62, -90], [-126, -84], [-150, -42],
-      [-136, 2], [-84, 4], [-58, 24], [-102, 42], [-146, 56], [-116, 82],
+      [-44, 82], [24, 82], [98, 82], [144, 60], [148, 12], [142, -44],
+      [112, -84], [54, -90], [-6, -82], [-66, -90], [-126, -80], [-146, -38],
+      [-126, 4], [-78, 14], [-58, 38], [-104, 58], [-136, 74], [-98, 82],
     ],
     candy_xmas: [
-      [-44, 80], [20, 78], [86, 80], [140, 58], [148, 20], [118, -8],
-      [68, 12], [34, -8], [50, -52], [112, -56], [144, -82], [102, -94],
-      [34, -82], [-28, -92], [-92, -82], [-142, -62], [-148, -18], [-112, 8],
-      [-64, -10], [-48, 28], [-98, 46], [-140, 68], [-104, 82],
+      [-42, 80], [22, 78], [88, 80], [138, 56], [146, 16], [118, -14],
+      [70, -2], [32, -18], [50, -54], [110, -58], [142, -80], [100, -92],
+      [34, -82], [-30, -90], [-92, -82], [-140, -58], [-146, -16], [-110, 8],
+      [-66, 2], [-58, 34], [-104, 56], [-136, 72], [-98, 80],
     ],
   };
 
-  const makeCurveForTheme = (theme: KartTrackTheme) =>
-    new THREE.CatmullRomCurve3(
+  // Resample & gently relax control points so every bend flows uniformly without pinching
+  const makeCurveForTheme = (theme: KartTrackTheme) => {
+    const rawCurve = new THREE.CatmullRomCurve3(
       TRACK_SHAPES[theme].map(([ox, oz]) => new THREE.Vector3(cx + ox, 0.05, cz + oz)),
       true,
-      'catmullrom',
-      0.45
+      'centripetal',
+      0.5
     );
+    const SAMPLE_N = 96;
+    let pts: Array<[number, number]> = [];
+    for (let i = 0; i < SAMPLE_N; i++) {
+      const p = rawCurve.getPointAt(i / SAMPLE_N);
+      pts.push([p.x, p.z]);
+    }
+    // Iterative gentle smoothing to round tight corners cleanly while keeping track identity
+    for (let pass = 0; pass < 10; pass++) {
+      const next: Array<[number, number]> = new Array(SAMPLE_N);
+      for (let i = 0; i < SAMPLE_N; i++) {
+        const prev = pts[(i - 1 + SAMPLE_N) % SAMPLE_N];
+        const cur = pts[i];
+        const nxt = pts[(i + 1) % SAMPLE_N];
+        next[i] = [
+          cur[0] * 0.56 + (prev[0] + nxt[0]) * 0.22,
+          cur[1] * 0.56 + (prev[1] + nxt[1]) * 0.22,
+        ];
+      }
+      pts = next;
+    }
+    return new THREE.CatmullRomCurve3(
+      pts.map(([x, z]) => new THREE.Vector3(x, 0.05, z)),
+      true,
+      'centripetal',
+      0.5
+    );
+  };
 
   let curve = makeCurveForTheme('crimson');
   const trackWidth = 22.4; // Double-wide Grand Prix road!
-  const SEGMENTS = 480;
+  const SEGMENTS = 560;
   const halfW = trackWidth / 2;
 
+  // Build smoothed, curvature-clamped road edge offsets so inner turns NEVER fold or z-fight
+  const sampleSafeRibbonFrames = (c: THREE.CatmullRomCurve3, maxSideOffset: number) => {
+    const centers: Array<{ x: number; z: number; tx: number; tz: number; nx: number; nz: number }> = [];
+    for (let i = 0; i <= SEGMENTS; i++) {
+      const t = (i / SEGMENTS) % 1;
+      const pt = c.getPointAt(t);
+      const tan = c.getTangentAt(t).normalize();
+      centers.push({
+        x: pt.x,
+        z: pt.z,
+        tx: tan.x,
+        tz: tan.z,
+        nx: -tan.z,
+        nz: tan.x,
+      });
+    }
+    // Left edge = center - n * offL, Right edge = center + n * offR
+    // Compute raw offset points, then clamp/prevent backward folding on tight inner apexes
+    const leftPts: Array<[number, number]> = centers.map((f) => [f.x - f.nx * maxSideOffset, f.z - f.nz * maxSideOffset]);
+    const rightPts: Array<[number, number]> = centers.map((f) => [f.x + f.nx * maxSideOffset, f.z + f.nz * maxSideOffset]);
+
+    const enforceNonFolding = (edge: Array<[number, number]>, sideSign: 1 | -1) => {
+      // Detect any segment that reverses along centerline tangent and smoothly pull toward safe radius
+      for (let pass = 0; pass < 6; pass++) {
+        for (let i = 0; i < SEGMENTS; i++) {
+          const prev = edge[(i - 1 + SEGMENTS) % SEGMENTS];
+          const cur = edge[i];
+          const nxt = edge[(i + 1) % SEGMENTS];
+          const f = centers[i];
+          const stepDot = (cur[0] - prev[0]) * f.tx + (cur[1] - prev[1]) * f.tz;
+          const nextDot = (nxt[0] - cur[0]) * f.tx + (nxt[1] - cur[1]) * f.tz;
+          if (stepDot < 0.05 || nextDot < 0.05) {
+            // Pull slightly closer to average of neighbors and keep outside centerline minimum gap
+            const avgX = (prev[0] + nxt[0]) * 0.5;
+            const avgZ = (prev[1] + nxt[1]) * 0.5;
+            const blendedX = cur[0] * 0.35 + avgX * 0.65;
+            const blendedZ = cur[1] * 0.35 + avgZ * 0.65;
+            const lat = (blendedX - f.x) * (f.nx * sideSign) + (blendedZ - f.z) * (f.nz * sideSign);
+            const safeLat = Math.max(halfW * 0.42, Math.min(maxSideOffset, lat));
+            edge[i] = [f.x + f.nx * sideSign * safeLat, f.z + f.nz * sideSign * safeLat];
+          }
+        }
+      }
+      // Subtle smoothing pass on the clamped inner edge so the curve stays uniform & crisp
+      for (let pass = 0; pass < 2; pass++) {
+        const copy = edge.map((p) => [p[0], p[1]] as [number, number]);
+        for (let i = 0; i < SEGMENTS; i++) {
+          const prev = copy[(i - 1 + SEGMENTS) % SEGMENTS];
+          const cur = copy[i];
+          const nxt = copy[(i + 1) % SEGMENTS];
+          const f = centers[i];
+          const smX = cur[0] * 0.6 + (prev[0] + nxt[0]) * 0.2;
+          const smZ = cur[1] * 0.6 + (prev[1] + nxt[1]) * 0.2;
+          const lat = (smX - f.x) * (f.nx * sideSign) + (smZ - f.z) * (f.nz * sideSign);
+          if (lat >= halfW * 0.4) {
+            edge[i] = [smX, smZ];
+          }
+        }
+      }
+      edge[SEGMENTS] = [edge[0][0], edge[0][1]];
+    };
+
+    enforceNonFolding(leftPts, -1);
+    enforceNonFolding(rightPts, 1);
+    return { centers, leftPts, rightPts };
+  };
+
   const buildRoadGeoFromCurve = (c: THREE.CatmullRomCurve3) => {
+    const { leftPts, rightPts } = sampleSafeRibbonFrames(c, halfW);
     const positions: number[] = [];
+    const normals: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
     for (let i = 0; i <= SEGMENTS; i++) {
       const t = i / SEGMENTS;
-      const pt = c.getPointAt(t % 1);
-      const tan = c.getTangentAt(t % 1).normalize();
-      const nx = -tan.z;
-      const nz = tan.x;
-      positions.push(pt.x - nx * halfW, 0.05, pt.z - nz * halfW);
-      positions.push(pt.x + nx * halfW, 0.05, pt.z + nz * halfW);
+      const lp = leftPts[i];
+      const rp = rightPts[i];
+      positions.push(lp[0], 0.055, lp[1]);
+      positions.push(rp[0], 0.055, rp[1]);
+      // Explicitly point ALL road normals straight UP for 100% uniform corner shading!
+      normals.push(0, 1, 0, 0, 1, 0);
       uvs.push(0, t);
       uvs.push(1, t);
       if (i < SEGMENTS) {
@@ -1395,33 +1492,41 @@ export function buildKartTrack({
         const b = i * 2 + 1;
         const cc = (i + 1) * 2;
         const d = (i + 1) * 2 + 1;
-        indices.push(a, b, cc, b, d, cc);
+        // Verify triangle Y-normal points upward (+Y) to avoid inverted faces in any curve
+        const ax = positions[a * 3], az = positions[a * 3 + 2];
+        const bx = positions[b * 3], bz = positions[b * 3 + 2];
+        const cxv = positions[cc * 3], czv = positions[cc * 3 + 2];
+        const ny = (bz - az) * (cxv - ax) - (bx - ax) * (czv - az);
+        if (ny >= 0) {
+          indices.push(a, b, cc, b, d, cc);
+        } else {
+          indices.push(a, cc, b, b, cc, d);
+        }
       }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     g.setIndex(indices);
-    g.computeVertexNormals();
     return g;
   };
 
-  // Continuous 3D Kerb / Rumble Strip Geometries (both inner & outer edges!)
-  const kerbInnerW = halfW - 0.15;
-  const kerbOuterW = halfW + 1.25;
+  // Continuous 3D Kerb / Rumble Strip Geometries built from the exact same non-folding edges!
   const buildKerbGeo = (c: THREE.CatmullRomCurve3, side: 1 | -1) => {
+    const innerR = sampleSafeRibbonFrames(c, halfW - 0.12);
+    const outerR = sampleSafeRibbonFrames(c, halfW + 1.25);
+    const inEdge = side === 1 ? innerR.rightPts : innerR.leftPts;
+    const outEdge = side === 1 ? outerR.rightPts : outerR.leftPts;
     const kp: number[] = [];
+    const kn: number[] = [];
     const ki: number[] = [];
     const kc: number[] = [];
     for (let i = 0; i <= SEGMENTS; i++) {
-      const t = i / SEGMENTS;
-      const pt = c.getPointAt(t % 1);
-      const tan = c.getTangentAt(t % 1).normalize();
-      const nx = -tan.z * side;
-      const nz = tan.x * side;
-      kp.push(pt.x + nx * kerbInnerW, 0.12, pt.z + nz * kerbInnerW);
-      kp.push(pt.x + nx * kerbOuterW, 0.24, pt.z + nz * kerbOuterW);
-      const alt = Math.floor(i / 3) % 2 === 0 ? 1 : 0;
+      kp.push(inEdge[i][0], 0.105, inEdge[i][1]);
+      kp.push(outEdge[i][0], 0.21, outEdge[i][1]);
+      kn.push(0, 1, 0, 0, 1, 0);
+      const alt = Math.floor(i / 4) % 2 === 0 ? 1 : 0;
       kc.push(alt, alt, alt, alt, alt, alt);
       if (i < SEGMENTS) {
         const a = i * 2;
@@ -1434,9 +1539,9 @@ export function buildKartTrack({
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(kp, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(kn, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(kc, 3));
     g.setIndex(ki);
-    g.computeVertexNormals();
     return g;
   };
 
@@ -1445,7 +1550,7 @@ export function buildKartTrack({
     const cB = new THREE.Color(colB);
     const attr = g.getAttribute('color') as THREE.BufferAttribute;
     for (let i = 0; i <= SEGMENTS; i++) {
-      const col = Math.floor(i / 3) % 2 === 0 ? cA : cB;
+      const col = Math.floor(i / 4) % 2 === 0 ? cA : cB;
       attr.setXYZ(i * 2, col.r, col.g, col.b);
       attr.setXYZ(i * 2 + 1, col.r, col.g, col.b);
     }
@@ -1977,6 +2082,8 @@ export function buildKartTrack({
   };
   rebuildCurveLut();
 
+  const RAMP_SLOTS = [0.09, 0.24, 0.41, 0.56, 0.73, 0.89];
+
   const repositionTrackItemsForCurve = () => {
     const sPt = curve.getPointAt(0);
     const sTan = curve.getTangentAt(0).normalize();
@@ -1997,64 +2104,125 @@ export function buildKartTrack({
         sPt.z + sNz * laneOffset - sTan.z * backOffset
       );
     });
+
+    // Helper: pick nearest curve t whose (x,z) stays strictly outside forbidden zones (ramps, pads, pickups)
+    const isFarFrom = (x: number, z: number, list: Array<{ x: number; z: number; minDist: number }>) => {
+      for (let k = 0; k < list.length; k++) {
+        const dx = x - list[k].x;
+        const dz = z - list[k].z;
+        if (dx * dx + dz * dz < list[k].minDist * list[k].minDist) return false;
+      }
+      return true;
+    };
+
+    const rampExclusion: Array<{ x: number; z: number; minDist: number }> = jumpRamps.map((r) => ({
+      x: r.x,
+      z: r.z,
+      minDist: 17.5,
+    }));
+    const startExclusion: Array<{ x: number; z: number; minDist: number }> = [
+      { x: sPt.x, z: sPt.z, minDist: 14.0 },
+    ];
+
+    // 1. Place Turbo Boost Pads strictly away from ramps and start line
+    const placedPads: Array<{ x: number; z: number; minDist: number }> = [];
     turboPads.forEach((pad, i) => {
-      const ptVal = (i + 0.5) / PAD_COUNT;
-      const p = curve.getPointAt(ptVal);
-      const tg = curve.getTangentAt(ptVal).normalize();
-      pad.x = p.x;
-      pad.z = p.z;
+      let bestT = (i + 0.5) / PAD_COUNT;
+      let chosenX = 0;
+      let chosenZ = 0;
+      let chosenTanX = 0;
+      let chosenTanZ = 1;
+      for (let step = 0; step < 36; step++) {
+        const offsetT = step === 0 ? 0 : (step % 2 === 1 ? 1 : -1) * Math.ceil(step / 2) * 0.009;
+        const tryT = ((bestT + offsetT) % 1 + 1) % 1;
+        const p = curve.getPointAt(tryT);
+        const tg = curve.getTangentAt(tryT).normalize();
+        if (
+          isFarFrom(p.x, p.z, rampExclusion) &&
+          isFarFrom(p.x, p.z, startExclusion) &&
+          isFarFrom(p.x, p.z, placedPads)
+        ) {
+          chosenX = p.x;
+          chosenZ = p.z;
+          chosenTanX = tg.x;
+          chosenTanZ = tg.z;
+          break;
+        }
+      }
+      if (chosenX === 0 && chosenZ === 0) {
+        const p = curve.getPointAt(bestT);
+        const tg = curve.getTangentAt(bestT).normalize();
+        chosenX = p.x;
+        chosenZ = p.z;
+        chosenTanX = tg.x;
+        chosenTanZ = tg.z;
+      }
+      pad.x = chosenX;
+      pad.z = chosenZ;
+      placedPads.push({ x: chosenX, z: chosenZ, minDist: 16.0 });
       const g = turboPadGroups[i];
       if (g) {
-        g.position.set(p.x, 0.068, p.z);
-        g.rotation.y = Math.atan2(tg.x, tg.z);
+        g.position.set(chosenX, 0.068, chosenZ);
+        g.rotation.y = Math.atan2(chosenTanX, chosenTanZ);
       }
     });
+
+    // 2. Place ALL pickups strictly away from ramps, turbo pads, start line, and each other
+    const pickupExclusions: Array<{ x: number; z: number; minDist: number }> = [
+      ...jumpRamps.map((r) => ({ x: r.x, z: r.z, minDist: 14.5 })),
+      ...turboPads.map((p) => ({ x: p.x, z: p.z, minDist: 12.5 })),
+      { x: sPt.x, z: sPt.z, minDist: 12.0 },
+    ];
+    const placedPickups: Array<{ x: number; z: number; minDist: number }> = [];
+    const findSafePickupPos = (prefT: number, laneOffset: number) => {
+      for (let step = 0; step < 48; step++) {
+        const offsetT = step === 0 ? 0 : (step % 2 === 1 ? 1 : -1) * Math.ceil(step / 2) * 0.008;
+        const tryT = ((prefT + offsetT) % 1 + 1) % 1;
+        const p = curve.getPointAt(tryT);
+        const tg = curve.getTangentAt(tryT).normalize();
+        const nx = -tg.z;
+        const nz = tg.x;
+        const sx = p.x + nx * laneOffset;
+        const sz = p.z + nz * laneOffset;
+        if (isFarFrom(sx, sz, pickupExclusions) && isFarFrom(sx, sz, placedPickups)) {
+          placedPickups.push({ x: sx, z: sz, minDist: 4.8 });
+          return { x: sx, z: sz };
+        }
+      }
+      const p = curve.getPointAt(prefT % 1);
+      const tg = curve.getTangentAt(prefT % 1).normalize();
+      const sx = p.x - tg.z * laneOffset;
+      const sz = p.z + tg.x * laneOffset;
+      placedPickups.push({ x: sx, z: sz, minDist: 4.8 });
+      return { x: sx, z: sz };
+    };
+
     tomatoPickups.forEach((tp, i) => {
-      const tVal = (i + 0.32) / TOMATO_COUNT;
-      const p = curve.getPointAt(tVal % 1);
-      const tg = curve.getTangentAt(tVal % 1).normalize();
-      const nx = -tg.z;
-      const nz = tg.x;
-      const laneOffset = lanes3[i % 3];
-      tp.x = p.x + nx * laneOffset;
-      tp.z = p.z + nz * laneOffset;
+      const pos = findSafePickupPos((i + 0.32) / TOMATO_COUNT, lanes3[i % 3]);
+      tp.x = pos.x;
+      tp.z = pos.z;
       tp.group.position.set(tp.x, 0.08, tp.z);
     });
-    const gp = curve.getPointAt(0.28);
-    giantPurplePickup.x = gp.x;
-    giantPurplePickup.z = gp.z;
-    giantPurplePickup.group.position.set(gp.x, 0.08, gp.z);
+    const gpPos = findSafePickupPos(0.28, 0);
+    giantPurplePickup.x = gpPos.x;
+    giantPurplePickup.z = gpPos.z;
+    giantPurplePickup.group.position.set(gpPos.x, 0.08, gpPos.z);
     shieldPickups.forEach((sp, i) => {
-      const tVal = (i + 0.18) / SHIELD_COUNT;
-      const p = curve.getPointAt(tVal % 1);
-      const tg = curve.getTangentAt(tVal % 1).normalize();
-      const nx = -tg.z;
-      const nz = tg.x;
-      const laneOffset = i % 2 === 0 ? -5.8 : 5.8;
-      sp.x = p.x + nx * laneOffset;
-      sp.z = p.z + nz * laneOffset;
+      const pos = findSafePickupPos((i + 0.18) / SHIELD_COUNT, i % 2 === 0 ? -5.8 : 5.8);
+      sp.x = pos.x;
+      sp.z = pos.z;
       sp.group.position.set(sp.x, 0.08, sp.z);
     });
     rottenPickups.forEach((rp, i) => {
-      const tVal = (i + 0.58) / ROTTEN_COUNT;
-      const p = curve.getPointAt(tVal % 1);
-      const tg = curve.getTangentAt(tVal % 1).normalize();
-      const nx = -tg.z;
-      const nz = tg.x;
-      const laneOffset = i % 2 === 0 ? -3.4 : 3.4;
-      rp.x = p.x + nx * laneOffset;
-      rp.z = p.z + nz * laneOffset;
+      const pos = findSafePickupPos((i + 0.58) / ROTTEN_COUNT, i % 2 === 0 ? -3.4 : 3.4);
+      rp.x = pos.x;
+      rp.z = pos.z;
       rp.group.position.set(rp.x, 0.08, rp.z);
     });
     missilePickups.forEach((mp, i) => {
-      const tVal = (i + 0.72) / MISSILE_COUNT;
-      const p = curve.getPointAt(tVal % 1);
-      const tg = curve.getTangentAt(tVal % 1).normalize();
-      const nx = -tg.z;
-      const nz = tg.x;
-      const laneOffset = i % 2 === 0 ? 7.4 : -7.4;
-      mp.x = p.x + nx * laneOffset;
-      mp.z = p.z + nz * laneOffset;
+      const pos = findSafePickupPos((i + 0.72) / MISSILE_COUNT, i % 2 === 0 ? 7.4 : -7.4);
+      mp.x = pos.x;
+      mp.z = pos.z;
       mp.group.position.set(mp.x, 0.08, mp.z);
     });
   };
@@ -2080,10 +2248,9 @@ export function buildKartTrack({
     const pal = ROAD_PALETTES[theme];
     curve = makeCurveForTheme(theme);
     rebuildCurveLut();
-    repositionTrackItemsForCurve();
     jumpRamps.length = 0;
 
-    // 1. High-Detail Procedural Asphalt Surface (unique shape per theme!)
+    // 1. High-Detail Procedural Asphalt Surface (unique shape per theme, uniform flat upward normals!)
     const roadGeo = dtg(buildRoadGeoFromCurve(curve));
     const roadTex = dtt(createDetailedRoadTexture(theme, maxAnisotropy));
     const roadMat = dtm(
@@ -2093,13 +2260,16 @@ export function buildKartTrack({
         roughness: theme === 'snow' ? 0.45 : theme === 'skate' ? 0.72 : 0.88,
         metalness: theme === 'snow' ? 0.08 : 0.04,
         side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
       })
     );
     const roadMesh = new THREE.Mesh(roadGeo, roadMat);
     roadMesh.receiveShadow = true;
     themeGroup.add(roadMesh);
 
-    // 2. 3D Vertex-Colored Rumble Kerbs on BOTH inner & outer edges
+    // 2. 3D Vertex-Colored Rumble Kerbs on BOTH inner & outer edges (shared non-folding ribbon!)
     const kerbLeftGeo = dtg(buildKerbGeo(curve, -1));
     const kerbRightGeo = dtg(buildKerbGeo(curve, 1));
     recolorKerbGeo(kerbLeftGeo, pal.kerbA, pal.kerbB);
@@ -2109,6 +2279,9 @@ export function buildKartTrack({
         vertexColors: true,
         roughness: 0.62,
         side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       })
     );
     const kerbL = new THREE.Mesh(kerbLeftGeo, kerbMat);
@@ -2117,7 +2290,7 @@ export function buildKartTrack({
     kerbR.receiveShadow = true;
     themeGroup.add(kerbL, kerbR);
 
-    // 2b. 6 Vivid 3D Jump Ramps placed on straights/exits around the circuit
+    // 2b. 6 Vivid 3D Jump Ramps placed FIRST so turbo pads & pickups NEVER overlap them
     const rampW = 8.4;
     const rampLen = 6.2;
     const rampH = 1.48;
@@ -2140,7 +2313,6 @@ export function buildKartTrack({
       })
     );
     const rampChevGeo = dtg(new THREE.BoxGeometry(3.2, 0.08, 0.72));
-    const RAMP_SLOTS = [0.09, 0.24, 0.41, 0.56, 0.73, 0.89];
     for (let ri = 0; ri < RAMP_SLOTS.length; ri++) {
       const rt = RAMP_SLOTS[ri];
       const rp = curve.getPointAt(rt);
@@ -2176,6 +2348,9 @@ export function buildKartTrack({
       themeGroup.add(rGroup);
       jumpRamps.push({ x: rx, z: rz, yaw: ryaw, width: rampW, length: rampLen, height: rampH });
     }
+
+    // Place turbo pads & ALL pickups strictly away from ramps and each other!
+    repositionTrackItemsForCurve();
 
     // 3. Infield Ground
     const infieldColorMap: Record<KartTrackTheme, number> = {
