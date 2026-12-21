@@ -47,6 +47,7 @@ jobs:
         run: |
           npm install --legacy-peer-deps
           npm run build
+          rm -f dist/assets/aistudio/Screenshot_*.jpg
 
       - name: Generar proyecto Android y configurar versión Release
         run: |
@@ -61,6 +62,34 @@ jobs:
             g = g.replace(/versionCode\s+\d+/, "versionCode ${{ github.run_number }}");
             g = g.replace(/versionName\s+"[^"]*"/, "versionName \"1.0.${{ github.run_number }}\"");
             g = g.replace(/minifyEnabled\s+true/g, "minifyEnabled false");
+            if (!g.includes("pixelheartReleaseSigning")) {
+              g += `
+// pixelheartReleaseSigning
+android {
+    signingConfigs {
+        release {
+            def ksPath = System.getenv("KEYSTORE_PATH")
+            def ksPass = System.getenv("KS_PASS")
+            if (ksPath) {
+                storeFile file(ksPath)
+                storePassword ksPass
+                keyAlias "pixelheart"
+                keyPassword ksPass
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = false
+            }
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+        }
+    }
+}
+`;
+            }
             fs.writeFileSync(p, g);
 
             const wp = "android/gradle/wrapper/gradle-wrapper.properties";
@@ -193,13 +222,8 @@ jobs:
           fi
           echo "sdk.dir=$SDK_DIR" > android/local.properties
 
-          (
-            cd android && chmod +x gradlew && \
-            (./gradlew assembleRelease --no-daemon --stacktrace || ./gradlew assembleRelease --no-daemon --stacktrace)
-          )
-
           mkdir -p "$HOME/.android"
-          KEYSTORE_PATH="$HOME/.android/pixel-heart-release.jks"
+          export KEYSTORE_PATH="$HOME/.android/pixel-heart-release.jks"
           if [ ! -f "$KEYSTORE_PATH" ]; then
             keytool -genkeypair -v \
               -keystore "$KEYSTORE_PATH" \
@@ -209,27 +233,51 @@ jobs:
               -dname "CN=Pixel Heart, OU=Academia Arcoiris, O=Pixel Heart, L=Ciudad, S=Estado, C=MX"
           fi
 
-          UNSIGNED_APK=$(find android/app/build/outputs/apk/release -name '*.apk' | head -n 1)
-          if [ -z "$UNSIGNED_APK" ]; then
-            echo "No release APK found under android/app/build/outputs/apk/release"
-            exit 1
+          (
+            cd android && chmod +x gradlew && \
+            (./gradlew assembleRelease --no-daemon --stacktrace || ./gradlew assembleRelease --no-daemon --stacktrace)
+          )
+
+          BUILD_TOOLS=$(ls -d "$SDK_DIR/build-tools"/* | grep -v -- '-rc' | sort -V | tail -n 1 || true)
+          if [ -z "$BUILD_TOOLS" ]; then
+            BUILD_TOOLS=$(ls -d "$SDK_DIR/build-tools"/* | sort -V | tail -n 1)
           fi
-          BUILD_TOOLS=$(ls -d "$SDK_DIR/build-tools"/* | sort -V | tail -n 1)
-          "$BUILD_TOOLS/zipalign" -p -f 4 "$UNSIGNED_APK" app-aligned.apk
-          "$BUILD_TOOLS/apksigner" sign \
-            --ks "$KEYSTORE_PATH" \
-            --ks-key-alias pixelheart \
-            --ks-pass "pass:$KS_PASS" \
-            --key-pass "pass:$KS_PASS" \
-            --out Pixel-Heart.apk \
-            app-aligned.apk
-          "$BUILD_TOOLS/apksigner" verify Pixel-Heart.apk
+
+          SIGNED_APK=$(find android/app/build/outputs/apk/release -name 'app-release.apk' | head -n 1)
+          if [ -n "$SIGNED_APK" ]; then
+            cp "$SIGNED_APK" Pixel-Heart.apk
+          else
+            UNSIGNED_APK=$(find android/app/build/outputs/apk/release -name '*.apk' | head -n 1)
+            if [ -z "$UNSIGNED_APK" ]; then
+              echo "No release APK found under android/app/build/outputs/apk/release"
+              exit 1
+            fi
+            "$BUILD_TOOLS/zipalign" -p -f 4 "$UNSIGNED_APK" app-aligned.apk
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks "$KEYSTORE_PATH" \
+              --ks-key-alias pixelheart \
+              --ks-pass "pass:$KS_PASS" \
+              --key-pass "pass:$KS_PASS" \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --v4-signing-enabled false \
+              --out Pixel-Heart.apk \
+              app-aligned.apk
+          fi
+
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs Pixel-Heart.apk
+          cp Pixel-Heart.apk "Pixel-Heart-v1.0.${{ github.run_number }}.apk"
+          sha256sum Pixel-Heart.apk "Pixel-Heart-v1.0.${{ github.run_number }}.apk" | tee Pixel-Heart.sha256
 
       - name: Subir APK descargable (Actions)
         uses: actions/upload-artifact@v4
         with:
           name: Pixel-Heart
-          path: Pixel-Heart.apk
+          path: |
+            Pixel-Heart.apk
+            Pixel-Heart-v1.0.${{ github.run_number }}.apk
+            Pixel-Heart.sha256
 
       - name: Publicar Pixel-Heart.apk en Releases (liga permanente)
         uses: softprops/action-gh-release@v2
@@ -238,6 +286,10 @@ jobs:
           name: Pixel Heart v1.0.${{ github.run_number }}
           body: |
             Versión Release firmada de Pixel Heart (v1.0.${{ github.run_number }}).
-            Liga permanente de descarga: https://github.com/xavieinarachixqui18/Nubelle/releases/latest/download/Pixel-Heart.apk
+            Descarga recomendada (sin colisión de nombre): https://github.com/xavieinarachixqui18/Nubelle/releases/download/v1.0.${{ github.run_number }}/Pixel-Heart-v1.0.${{ github.run_number }}.apk
+            Liga permanente: https://github.com/xavieinarachixqui18/Nubelle/releases/latest/download/Pixel-Heart.apk
           make_latest: true
-          files: Pixel-Heart.apk
+          files: |
+            Pixel-Heart.apk
+            Pixel-Heart-v1.0.${{ github.run_number }}.apk
+            Pixel-Heart.sha256
