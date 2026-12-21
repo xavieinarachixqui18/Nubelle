@@ -719,6 +719,73 @@ export function buildJumpRopeForest({
   demonTailPivot.add(tailShaft, tailSpade);
   demonBodyPivot.add(demonTailPivot);
 
+  // Floating mocking speech bubble above Demonic Nubelle's long devil horns
+  const TAUNT_PHRASES = [
+    '¡JAJAJA!',
+    '¡NO LLEGAS!',
+    '¡MÁS RÁPIDO!',
+    '¡TORPE!',
+    '¡CAES YA!',
+    '¡BUUU!',
+    '¡JEJEJE!',
+    '¡QUÉ LENTO!',
+  ];
+  const tauntCanvas = document.createElement('canvas');
+  tauntCanvas.width = 256;
+  tauntCanvas.height = 96;
+  const tauntCtx = tauntCanvas.getContext('2d');
+  const tauntTex = trackTex(new THREE.CanvasTexture(tauntCanvas));
+  tauntTex.colorSpace = THREE.SRGBColorSpace;
+  const drawTaunt = (text: string) => {
+    if (!tauntCtx) return;
+    tauntCtx.clearRect(0, 0, 256, 96);
+    // Comic bubble body
+    tauntCtx.fillStyle = '#1d050c';
+    tauntCtx.strokeStyle = '#ff2947';
+    tauntCtx.lineWidth = 6;
+    const rx = 12;
+    const ry = 10;
+    const rw = 232;
+    const rh = 64;
+    const rad = 20;
+    tauntCtx.beginPath();
+    tauntCtx.moveTo(rx + rad, ry);
+    tauntCtx.lineTo(rx + rw - rad, ry);
+    tauntCtx.quadraticCurveTo(rx + rw, ry, rx + rw, ry + rad);
+    tauntCtx.lineTo(rx + rw, ry + rh - rad);
+    tauntCtx.quadraticCurveTo(rx + rw, ry + rh, rx + rw - rad, ry + rh);
+    tauntCtx.lineTo(148, ry + rh);
+    tauntCtx.lineTo(128, ry + rh + 18);
+    tauntCtx.lineTo(108, ry + rh);
+    tauntCtx.lineTo(rx + rad, ry + rh);
+    tauntCtx.quadraticCurveTo(rx, ry + rh, rx, ry + rh - rad);
+    tauntCtx.lineTo(rx, ry + rad);
+    tauntCtx.quadraticCurveTo(rx, ry, rx + rad, ry);
+    tauntCtx.closePath();
+    tauntCtx.fill();
+    tauntCtx.stroke();
+    // Bold glowing taunt text
+    tauntCtx.font = '900 32px sans-serif';
+    tauntCtx.textAlign = 'center';
+    tauntCtx.textBaseline = 'middle';
+    tauntCtx.fillStyle = '#ffe588';
+    tauntCtx.fillText(text, 128, ry + rh * 0.5 + 1);
+    tauntTex.needsUpdate = true;
+  };
+  drawTaunt(TAUNT_PHRASES[0]);
+  const demonTauntMat = trackMat(
+    new THREE.SpriteMaterial({
+      map: tauntTex,
+      transparent: true,
+      depthTest: false,
+      opacity: 0.96,
+    })
+  );
+  const demonTauntSprite = new THREE.Sprite(demonTauntMat);
+  demonTauntSprite.position.set(0, 7.25, 0.35);
+  demonTauntSprite.scale.set(4.8, 1.8, 1);
+  demonNubelle.add(demonTauntSprite);
+
   // Eerie crimson light highlighting Demonic Nubelle
   const demonLight = new THREE.PointLight(0xff1e3c, 3.6, 22, 1.4);
   demonLight.position.set(cx, 5.2, cz - 5.5);
@@ -763,8 +830,8 @@ export function buildJumpRopeForest({
     }
   }
 
-  // Pre-allocated smoke puff pool trailing off the spinning fiery rock rope
-  const SMOKE_COUNT = 26;
+  // Pre-allocated smoke puff & whip-crack spark pool trailing off the fiery rock rope
+  const SMOKE_COUNT = 34;
   const ropeSmokeGeo = trackGeo(new THREE.SphereGeometry(0.38, 7, 6));
   const ropeSmokePool: Array<{
     mesh: THREE.Mesh;
@@ -800,6 +867,43 @@ export function buildJumpRopeForest({
       active: false,
     });
   }
+
+  // Whip-crack ("chicotazo") fiery ground-impact shockwave strip & bright core streak
+  const whipFlashMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xff7a1a,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  const whipFlash = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(ropeHalfSpan * 1.92, 1.55)),
+    whipFlashMat
+  );
+  whipFlash.rotation.x = -Math.PI / 2;
+  whipFlash.position.set(cx, 0.09, cz);
+  whipFlash.visible = false;
+  forestGroup.add(whipFlash);
+
+  const whipCoreMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xfff099,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  const whipCore = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(ropeHalfSpan * 1.88, 0.42)),
+    whipCoreMat
+  );
+  whipCore.rotation.x = -Math.PI / 2;
+  whipCore.position.set(cx, 0.11, cz);
+  whipCore.visible = false;
+  forestGroup.add(whipCore);
 
   // Pre-allocated scratch vectors for rope segment transforms
   const _pts: THREE.Vector3[] = [];
@@ -851,6 +955,12 @@ export function buildJumpRopeForest({
   updateRopeSegments(0, 0);
 
   let prevElapsed = 0;
+  let prevSinAngle = Math.sin(0);
+  let whipFlashTimer = 0;
+  const WHIP_FLASH_DUR = 0.34;
+  let tauntIdx = 0;
+  let tauntTimer = 0;
+  let wasLaughing = false;
 
   return {
     update: (elapsed: number, ropeAngle: number, laughIntensity: number) => {
@@ -859,6 +969,45 @@ export function buildJumpRopeForest({
 
       fireRockTex.offset.x = (elapsed * 0.14) % 1;
       updateRopeSegments(ropeAngle, elapsed);
+
+      // Trigger fiery ground-impact whip-crack ("chicotazo") when the rope slams the floor
+      const curSinAngle = Math.sin(ropeAngle);
+      if (prevSinAngle >= -0.94 && curSinAngle < -0.94) {
+        whipFlashTimer = WHIP_FLASH_DUR;
+        whipFlash.visible = true;
+        whipCore.visible = true;
+        // Kick 5 bright fiery sparks/smoke puffs outward along the slam line
+        for (let k = 0; k < 5; k++) {
+          const sp = ropeSmokePool[smokeSpawnIdx % SMOKE_COUNT];
+          smokeSpawnIdx += 1;
+          const u = 0.15 + (k + Math.random() * 0.6) * 0.14;
+          const sx = cx - ropeHalfSpan + ropeHalfSpan * 2 * u;
+          sp.active = true;
+          sp.age = 0;
+          sp.life = 0.38 + Math.random() * 0.24;
+          sp.vx = (Math.random() - 0.5) * 4.2;
+          sp.vy = 2.4 + Math.random() * 2.2;
+          sp.vz = (Math.random() < 0.5 ? -1 : 1) * (2.6 + Math.random() * 2.4);
+          sp.mesh.position.set(sx, 0.18, cz);
+          sp.mesh.scale.setScalar(0.5);
+          sp.mesh.visible = true;
+        }
+      }
+      prevSinAngle = curSinAngle;
+
+      if (whipFlashTimer > 0) {
+        whipFlashTimer = Math.max(0, whipFlashTimer - dt);
+        const t = 1 - whipFlashTimer / WHIP_FLASH_DUR; // 0 -> 1
+        const fade = Math.pow(1 - t, 1.7);
+        whipFlash.scale.set(1, 1 + t * 2.35, 1);
+        whipFlashMat.opacity = fade * 0.85;
+        whipCore.scale.set(1, 1 + t * 0.9, 1);
+        whipCoreMat.opacity = fade * 0.95;
+        if (whipFlashTimer <= 0) {
+          whipFlash.visible = false;
+          whipCore.visible = false;
+        }
+      }
 
       // Spawn curling dark smoke & ember puffs behind the spinning fiery rock rope
       smokeSpawnTimer += dt;
@@ -896,14 +1045,35 @@ export function buildJumpRopeForest({
         sp.mat.opacity = Math.sin(p * Math.PI) * 0.52;
       }
 
-      // Demonic Nubelle hovering, mocking laugh & side-to-side tail wag!
-      const laughBob = laughIntensity > 0.05 ? Math.abs(Math.sin(elapsed * 18)) * 0.28 : 0;
-      demonBodyPivot.position.y = 2.0 + Math.sin(elapsed * 2.4) * 0.18 + laughBob;
-      demonHeadPivot.rotation.x = laughIntensity > 0.05 ? -0.14 - Math.sin(elapsed * 18) * 0.16 : Math.sin(elapsed * 1.9) * 0.06;
-      demonHeadPivot.rotation.z = Math.sin(elapsed * 3.1) * 0.08;
-      demonTailPivot.rotation.y = Math.sin(elapsed * 8.5) * 0.72; // Side-to-side wag!
-      demonTailPivot.rotation.x = Math.sin(elapsed * 4.2) * 0.14;
-      demonRing.rotation.z = elapsed * 0.8;
+      // Demonic Nubelle continuously mocking, swaying, pulsing & wagging tail!
+      const isLaughing = laughIntensity > 0.05;
+      tauntTimer += dt;
+      if ((isLaughing && !wasLaughing) || tauntTimer >= 2.6) {
+        tauntTimer = 0;
+        tauntIdx = (tauntIdx + 1) % TAUNT_PHRASES.length;
+        drawTaunt(TAUNT_PHRASES[tauntIdx]);
+      }
+      wasLaughing = isLaughing;
+
+      const mockBounce = Math.abs(Math.sin(elapsed * (isLaughing ? 18 : 6.2))) * (isLaughing ? 0.34 : 0.16);
+      demonBodyPivot.position.y = 2.0 + Math.sin(elapsed * 2.4) * 0.16 + mockBounce;
+      demonBodyPivot.position.x = Math.sin(elapsed * (isLaughing ? 5.2 : 2.8)) * 0.36;
+      demonBodyPivot.rotation.z = Math.sin(elapsed * (isLaughing ? 8.0 : 3.4)) * (isLaughing ? 0.14 : 0.07);
+      demonHeadPivot.rotation.x = isLaughing
+        ? -0.18 - Math.sin(elapsed * 19) * 0.18
+        : -0.05 + Math.sin(elapsed * 3.8) * 0.1;
+      demonHeadPivot.rotation.z = Math.sin(elapsed * (isLaughing ? 9.5 : 4.2)) * (isLaughing ? 0.18 : 0.1);
+      grinMesh.scale.y = isLaughing ? 1.2 + Math.abs(Math.sin(elapsed * 19)) * 0.85 : 0.95 + Math.abs(Math.sin(elapsed * 6)) * 0.3;
+      demonHornMat.emissiveIntensity = isLaughing ? 1.05 + Math.sin(elapsed * 16) * 0.35 : 0.58 + Math.sin(elapsed * 5) * 0.18;
+      demonLight.intensity = isLaughing ? 5.2 + Math.sin(elapsed * 18) * 1.1 : 3.8 + Math.sin(elapsed * 4.5) * 0.6;
+      demonCrimsonGlowMat.opacity = isLaughing ? 0.72 + Math.sin(elapsed * 14) * 0.16 : 0.5 + Math.sin(elapsed * 3.5) * 0.1;
+      demonTailPivot.rotation.y = Math.sin(elapsed * (isLaughing ? 13.5 : 9.2)) * 0.78;
+      demonTailPivot.rotation.x = Math.sin(elapsed * 4.6) * 0.16;
+      demonRing.rotation.z = elapsed * (isLaughing ? 1.6 : 0.9);
+
+      const tauntScalePulse = isLaughing ? 1.18 + Math.sin(elapsed * 18) * 0.09 : 1.0 + Math.sin(elapsed * 4.5) * 0.05;
+      demonTauntSprite.scale.set(4.8 * tauntScalePulse, 1.8 * tauntScalePulse, 1);
+      demonTauntSprite.position.y = 7.25 + Math.sin(elapsed * 4.2) * 0.22 + (isLaughing ? 0.2 : 0);
 
       // Sinister Dog Crank + Evil Laugh Animation
       crankArmPivot.rotation.x = ropeAngle;

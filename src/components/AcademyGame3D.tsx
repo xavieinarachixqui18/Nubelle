@@ -11262,12 +11262,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               settingsRef.current.volume
             );
           }
-          // Periodic mocking macabre laugh from Demonic Nubelle
-          const prevLaughSlot = Math.floor(jr.survivedSec / 6.2);
+          if (prevSin >= -0.94 && curSin < -0.94) {
+            retroAudio.playWhipCrack(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+          }
+          // Persistent mocking macabre laugh from Demonic Nubelle
+          const prevLaughSlot = Math.floor(jr.survivedSec / 4.4);
           jr.survivedSec += delta;
-          const curLaughSlot = Math.floor(jr.survivedSec / 6.2);
+          const curLaughSlot = Math.floor(jr.survivedSec / 4.4);
           if (curLaughSlot > prevLaughSlot && jr.laughTimer <= 0.1) {
-            jr.laughTimer = 1.25;
+            jr.laughTimer = 1.4;
             retroAudio.playDemonicLaugh(
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume

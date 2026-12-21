@@ -700,6 +700,46 @@ class RetroAudioEngine {
     this.playTone(110, 0.25, 'triangle', 0.12 * volume, 0.08);
   }
 
+  /** Sharp whip-crack ("chicotazo") + ground impact thud when the fiery rope slaps the floor. */
+  playWhipCrack(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // 1. Supersonic whip snap noise burst
+    const dur = 0.16;
+    const bufSize = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      const env = Math.pow(1 - i / bufSize, 3.4);
+      d[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(3400, now);
+    bp.frequency.exponentialRampToValueAtTime(720, now + dur);
+    bp.Q.value = 1.25;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.24 * volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(ctx.destination);
+    src.onended = () => {
+      src.disconnect();
+      bp.disconnect();
+      gain.disconnect();
+    };
+    src.start(now);
+
+    // 2. Heavy ground slap bass punch
+    this.playTone(125, 0.09, 'sawtooth', 0.14 * volume, 0);
+    this.playTone(62, 0.14, 'sine', 0.16 * volume, 0.01);
+  }
+
   /** Crunchy crackling fire embers & low volcanic sizzle for the fiery rock jump rope. */
   playFireEmbersCrackle(enabled = true, volume = 0.7) {
     if (!enabled) return;

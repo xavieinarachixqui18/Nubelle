@@ -290,9 +290,9 @@ export const JUMP_ROPE_ARENA = {
   cx: -235,
   cz: -30,
   radius: 34,
-  ropeHalfSpan: 19.2,
-  ropeAnchorY: 1.52,
-  ropeSagRadius: 1.4,
+  ropeHalfSpan: 13.44,
+  ropeAnchorY: 1.96,
+  ropeSagRadius: 1.84,
 };
 
 export const KART_TRACK_ARENA = {
