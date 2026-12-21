@@ -48,11 +48,13 @@ interface LavaMatchState {
 interface RopeMatchState {
   active: boolean;
   phase: 'countdown' | 'playing';
+  round: number;
   level: number;
   radPerSec: number;
   startedAtMs: number;
   participants: string[];
   names: Record<string, string>;
+  wins: Record<string, number>;
   countdownTimer: ReturnType<typeof setTimeout> | null;
   speedInterval: ReturnType<typeof setInterval> | null;
 }
@@ -823,6 +825,7 @@ async function startServer() {
           const ropeMatch: RopeMatchState = {
             active: true,
             phase: 'countdown',
+            round: 1,
             level: 1,
             radPerSec: 3.1,
             startedAtMs: 0,
@@ -830,6 +833,10 @@ async function startServer() {
             names: {
               [targetId]: targetEntry.state.name,
               [clientId]: entry.state.name,
+            },
+            wins: {
+              [targetId]: 0,
+              [clientId]: 0,
             },
             countdownTimer: null,
             speedInterval: null,
@@ -891,16 +898,75 @@ async function startServer() {
         const survivedSec = match.startedAtMs
           ? Math.max(0, Math.round((Date.now() - match.startedAtMs) / 1000))
           : 0;
-        stopRopeMatch(currentRoom);
-        broadcastRoom(currentRoom, {
-          type: 'rope:win',
-          loserId: clientId,
-          loserName,
-          winnerId,
-          winnerName,
-          level,
-          survivedSec,
-        });
+        match.wins[winnerId] = (match.wins[winnerId] || 0) + 1;
+        const winnerWins = match.wins[winnerId];
+        const scoresCopy = { ...match.wins };
+
+        if (match.countdownTimer) {
+          clearTimeout(match.countdownTimer);
+          match.countdownTimer = null;
+        }
+        if (match.speedInterval) {
+          clearInterval(match.speedInterval);
+          match.speedInterval = null;
+        }
+
+        if (winnerWins >= 2) {
+          const totalRounds = match.round;
+          stopRopeMatch(currentRoom);
+          broadcastRoom(currentRoom, {
+            type: 'rope:win',
+            loserId: clientId,
+            loserName,
+            winnerId,
+            winnerName,
+            level,
+            survivedSec,
+            scores: scoresCopy,
+            totalRounds,
+          });
+        } else {
+          const finishedRound = match.round;
+          match.round += 1;
+          match.phase = 'countdown';
+          match.level = 1;
+          match.radPerSec = 3.1;
+          match.startedAtMs = 0;
+          broadcastRoom(currentRoom, {
+            type: 'rope:round',
+            finishedRound,
+            nextRound: match.round,
+            loserId: clientId,
+            loserName,
+            winnerId,
+            winnerName,
+            level,
+            survivedSec,
+            scores: scoresCopy,
+          });
+          const roomRef = currentRoom;
+          match.countdownTimer = setTimeout(() => {
+            if (!roomRef.ropeMatch || !roomRef.ropeMatch.active) return;
+            roomRef.ropeMatch.phase = 'playing';
+            roomRef.ropeMatch.startedAtMs = Date.now();
+            broadcastRoom(roomRef, {
+              type: 'rope:go',
+              level: roomRef.ropeMatch.level,
+              radPerSec: roomRef.ropeMatch.radPerSec,
+            });
+            roomRef.ropeMatch.speedInterval = setInterval(() => {
+              const rm = roomRef.ropeMatch;
+              if (!rm || !rm.active) return;
+              rm.level += 1;
+              rm.radPerSec = Math.min(8.6, 3.1 + (rm.level - 1) * 0.65);
+              broadcastRoom(roomRef, {
+                type: 'rope:speed',
+                level: rm.level,
+                radPerSec: rm.radPerSec,
+              });
+            }, 5000);
+          }, 4200);
+        }
       } else if (type === 'rope:stop') {
         if (currentRoom.ropeMatch?.active) {
           stopRopeMatch(currentRoom);

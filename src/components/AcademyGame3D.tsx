@@ -1475,11 +1475,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const slashQueueRef = useRef<Array<{ isP1: boolean }>>([]);
   const dodgeQueueRef = useRef<Array<{ isP1: boolean }>>([]);
 
-  // 1. Salta la Cuerda (Bosque Oscuro)
+  // 1. Salta la Cuerda (Bosque Oscuro · Mejor de 3)
   const [jumpRopeHud, setJumpRopeHud] = useState<{
     active: boolean;
     phase: 'countdown' | 'playing';
     countdown: number;
+    round: number;
+    p1Wins: number;
+    p2Wins: number;
     level: number;
     survivedSec: number;
     opponentName: string;
@@ -1487,6 +1490,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     active: false,
     phase: 'countdown',
     countdown: 3,
+    round: 1,
+    p1Wins: 0,
+    p2Wins: 0,
     level: 1,
     survivedSec: 0,
     opponentName: '',
@@ -1497,7 +1503,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   } | null>(null);
   const [jumpRopeWinner, setJumpRopeWinner] = useState<{
     winnerName: string;
+    loserName: string;
     iWon: boolean;
+    p1Wins: number;
+    p2Wins: number;
+    totalRounds: number;
     level: number;
     survivedSec: number;
     opponentId: string;
@@ -1508,6 +1518,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     active: boolean;
     phase: 'idle' | 'countdown' | 'playing' | 'launching';
     countdown: number;
+    round: number;
+    p1Wins: number;
+    p2Wins: number;
+    localIsP1: boolean;
     ropeAngle: number;
     level: number;
     radPerSec: number;
@@ -1523,6 +1537,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     active: false,
     phase: 'idle',
     countdown: 3,
+    round: 1,
+    p1Wins: 0,
+    p2Wins: 0,
+    localIsP1: true,
     ropeAngle: 0,
     level: 1,
     radPerSec: 3.1,
@@ -2589,6 +2607,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       active: false,
       phase: 'idle',
       countdown: 3,
+      round: 1,
+      p1Wins: 0,
+      p2Wins: 0,
+      localIsP1: true,
       ropeAngle: 0,
       level: 1,
       radPerSec: 3.1,
@@ -2605,6 +2627,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       active: false,
       phase: 'countdown',
       countdown: 3,
+      round: 1,
+      p1Wins: 0,
+      p2Wins: 0,
       level: 1,
       survivedSec: 0,
       opponentName: '',
@@ -4976,6 +5001,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               active: true,
               phase: 'countdown',
               countdown: payload.countdownSec || 3,
+              round: 1,
+              p1Wins: 0,
+              p2Wins: 0,
+              localIsP1: isChallenger,
               ropeAngle: 0,
               level: 1,
               radPerSec: 3.1,
@@ -4995,6 +5024,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               active: true,
               phase: 'countdown',
               countdown: 3,
+              round: 1,
+              p1Wins: 0,
+              p2Wins: 0,
               level: 1,
               survivedSec: 0,
               opponentName: oppName,
@@ -5042,17 +5074,72 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             );
             showToast(`😈 ¡Velocidad Nivel ${payload.level}!`);
           },
+          onRopeRound: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const jrCur = jumpRopeRef.current;
+            if (!jrCur.active) return;
+            const oppId = jrCur.opponentId;
+            const myWins = payload.scores?.[selfId] ?? (payload.winnerId === selfId ? jrCur.p1Wins + 1 : jrCur.p1Wins);
+            const oppWins = payload.scores?.[oppId] ?? (payload.winnerId !== selfId ? jrCur.p2Wins + 1 : jrCur.p2Wins);
+            const starts = world.jumpRope.getStartPositions();
+            const myPos = jrCur.localIsP1 ? starts.p1 : starts.p2;
+            player.x = myPos.x;
+            player.z = myPos.z;
+            player.y = 0;
+            player.vy = 0;
+            player.yaw = myPos.yaw;
+            jrCur.phase = 'countdown';
+            jrCur.countdown = 4;
+            jrCur.round = payload.nextRound;
+            jrCur.p1Wins = myWins;
+            jrCur.p2Wins = oppWins;
+            jrCur.ropeAngle = 0;
+            jrCur.level = 1;
+            jrCur.radPerSec = 3.1;
+            jrCur.speedTimer = 0;
+            jrCur.survivedSec = 0;
+            jrCur.hitSent = false;
+            jrCur.laughTimer = 1.2;
+            setJumpRopeHud((prev) => ({
+              ...prev,
+              active: true,
+              phase: 'countdown',
+              countdown: 4,
+              round: payload.nextRound,
+              p1Wins: myWins,
+              p2Wins: oppWins,
+              level: 1,
+              survivedSec: 0,
+            }));
+            retroAudio.playCountdownBeep(
+              false,
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast(
+              `🔥 Ronda ${payload.finishedRound}: ¡Ganó ${payload.winnerName}! (${myWins}-${oppWins}) · Siguiente ronda`
+            );
+          },
           onRopeWin: (payload) => {
             const selfId = onlineClient?.selfId || '';
             const iWon = payload.winnerId === selfId;
             const oppId = jumpRopeRef.current.opponentId;
             const oppName = jumpRopeRef.current.opponentName;
+            const myWins = payload.scores?.[selfId] ?? (iWon ? 2 : jumpRopeRef.current.p1Wins);
+            const oppWins = payload.scores?.[oppId] ?? (!iWon ? 2 : jumpRopeRef.current.p2Wins);
+            const totalRounds = payload.totalRounds || Math.max(2, myWins + oppWins);
             jumpRopeRef.current.active = false;
             jumpRopeRef.current.phase = 'idle';
+            jumpRopeRef.current.p1Wins = myWins;
+            jumpRopeRef.current.p2Wins = oppWins;
             setJumpRopeHud((prev) => ({ ...prev, active: false }));
             setJumpRopeWinner({
               winnerName: payload.winnerName,
+              loserName: payload.loserName,
               iWon,
+              p1Wins: myWins,
+              p2Wins: oppWins,
+              totalRounds,
               level: payload.level,
               survivedSec: payload.survivedSec,
               opponentId: oppId,
@@ -5069,13 +5156,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
               );
-              showToast('🏆 ¡Sobreviviste a la cuerda! +100 monedas');
+              showToast(`🏆 ¡Ganaste la serie ${myWins}-${oppWins}! +100 monedas`);
             } else {
               retroAudio.playRopeSnap(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
               );
-              showToast(`💥 ¡Tocaste la cuerda! Ganó ${payload.winnerName}`);
+              showToast(`💥 ¡Perdiste 2 veces! Ganó ${payload.winnerName} (${oppWins}-${myWins})`);
             }
           },
           onRopeEnded: (payload) => {
@@ -8756,6 +8843,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           active: true,
           phase: 'countdown',
           countdown: 3,
+          round: 1,
+          p1Wins: 0,
+          p2Wins: 0,
+          localIsP1: true,
           ropeAngle: 0,
           level: 1,
           radPerSec: 3.1,
@@ -8774,6 +8865,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           active: true,
           phase: 'countdown',
           countdown: 3,
+          round: 1,
+          p1Wins: 0,
+          p2Wins: 0,
           level: 1,
           survivedSec: 0,
           opponentName: info.opponentName,
@@ -11221,30 +11315,102 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 loserRig.root.rotation.x = 0;
                 loserRig.root.rotation.z = 0;
               }
-              jr.active = false;
-              jr.phase = 'idle';
-              setJumpRopeHud((prev) => ({ ...prev, active: false }));
-              setJumpRopeWinner({
-                winnerName: lr.winnerName,
-                iWon: lr.p1Won,
-                level: lr.level,
-                survivedSec: lr.survivedSec,
-                opponentId: 'local-p2',
-                opponentName: lr.opponentName,
-                isLocal: true,
-              });
               if (lr.p1Won) {
-                setEconomy((prev) => ({
+                jr.p1Wins += 1;
+              } else {
+                jr.p2Wins += 1;
+              }
+              const finishedRound = jr.round;
+              const matchDecided = jr.p1Wins >= 2 || jr.p2Wins >= 2;
+              if (!matchDecided) {
+                // Next round of Best of 3!
+                jr.round += 1;
+                jr.phase = 'countdown';
+                jr.countdown = 3;
+                jr.ropeAngle = 0;
+                jr.level = 1;
+                jr.radPerSec = 3.1;
+                jr.speedTimer = 0;
+                jr.survivedSec = 0;
+                jr.laughTimer = 1.1;
+                jr.hitSent = false;
+                const starts = world.jumpRope.getStartPositions();
+                player.x = starts.p1.x;
+                player.z = starts.p1.z;
+                player.y = 0;
+                player.vy = 0;
+                player.grounded = true;
+                player.yaw = starts.p1.yaw;
+                nubelle.root.rotation.set(0, 0, 0);
+                if ((isLocalSplit || soloAiActiveRef.current) && p2Rig) {
+                  player2.x = starts.p2.x;
+                  player2.z = starts.p2.z;
+                  player2.y = 0;
+                  player2.vy = 0;
+                  player2.grounded = true;
+                  player2.yaw = starts.p2.yaw;
+                  p2Rig.root.rotation.set(0, 0, 0);
+                }
+                setJumpRopeHud((prev) => ({
                   ...prev,
-                  coins: prev.coins + 100,
-                  rewardCookies: (prev.rewardCookies || 0) + 1,
+                  active: true,
+                  phase: 'countdown',
+                  countdown: 3,
+                  round: jr.round,
+                  p1Wins: jr.p1Wins,
+                  p2Wins: jr.p2Wins,
+                  level: 1,
+                  survivedSec: 0,
                 }));
-                retroAudio.playSuccess(
+                retroAudio.playCountdownBeep(
+                  false,
                   settingsRef.current.sfxEnabled,
                   settingsRef.current.volume
                 );
+                showToast(
+                  `🔥 Ronda ${finishedRound}: ¡Ganó ${lr.winnerName}! (${jr.p1Wins}-${jr.p2Wins}) · ¡Vamos a la Ronda ${jr.round}!`
+                );
+              } else {
+                const officialP1Won = jr.p1Wins >= 2;
+                const officialWinner = officialP1Won
+                  ? sessionConfig.p1Name
+                  : sessionConfig.p2Name;
+                const officialLoser = officialP1Won
+                  ? sessionConfig.p2Name
+                  : sessionConfig.p1Name;
+                const finalP1Wins = jr.p1Wins;
+                const finalP2Wins = jr.p2Wins;
+                jr.active = false;
+                jr.phase = 'idle';
+                setJumpRopeHud((prev) => ({ ...prev, active: false }));
+                setJumpRopeWinner({
+                  winnerName: officialWinner,
+                  loserName: officialLoser,
+                  iWon: officialP1Won,
+                  p1Wins: finalP1Wins,
+                  p2Wins: finalP2Wins,
+                  totalRounds: finishedRound,
+                  level: lr.level,
+                  survivedSec: lr.survivedSec,
+                  opponentId: 'local-p2',
+                  opponentName: lr.opponentName,
+                  isLocal: true,
+                });
+                if (officialP1Won) {
+                  setEconomy((prev) => ({
+                    ...prev,
+                    coins: prev.coins + 100,
+                    rewardCookies: (prev.rewardCookies || 0) + 1,
+                  }));
+                  retroAudio.playSuccess(
+                    settingsRef.current.sfxEnabled,
+                    settingsRef.current.volume
+                  );
+                }
+                showToast(
+                  `🏆 ¡${officialWinner} ganó el Mejor de 3 (${finalP1Wins}-${finalP2Wins})! ${officialLoser} perdió 2 veces`
+                );
               }
-              showToast(`🏆 ¡${lr.winnerName} ganó Salta la Cuerda!`);
             }
           }
         } else if (jr.phase === 'playing') {
@@ -15085,6 +15251,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             active: true,
             phase: jrNow.phase === 'countdown' ? 'countdown' : 'playing',
             countdown: Math.ceil(jrNow.countdown),
+            round: jrNow.round,
+            p1Wins: jrNow.p1Wins,
+            p2Wins: jrNow.p2Wins,
             level: jrNow.level,
             survivedSec: Number(jrNow.survivedSec.toFixed(1)),
           }));
@@ -16762,13 +16931,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
-      {/* Active Salta la Cuerda (Bosque Oscuro) Scoreboard */}
+      {/* Active Salta la Cuerda (Bosque Oscuro · Mejor de 3) Scoreboard */}
       {jumpRopeHud.active && (
         <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#121626]/95 border-2 border-[#ff385c] shadow-[3px_3px_0_rgba(0,0,0,0.55)] flex items-center gap-2 max-w-[94%]">
           <p className="font-pixel text-[11px] text-[#ffe8ee] whitespace-nowrap">
             {jumpRopeHud.phase === 'countdown'
-              ? `🌲 Bosque Oscuro · Empieza en ${jumpRopeHud.countdown}...`
-              : `🌲 Nivel ${jumpRopeHud.level} · ⏱ ${jumpRopeHud.survivedSec}s vs ${jumpRopeHud.opponentName}`}
+              ? `🔥 R${jumpRopeHud.round}/3 (${jumpRopeHud.p1Wins}-${jumpRopeHud.p2Wins}) · Empieza en ${jumpRopeHud.countdown}...`
+              : `🔥 R${jumpRopeHud.round}/3 (${'●'.repeat(jumpRopeHud.p1Wins)}${'○'.repeat(Math.max(0, 2 - jumpRopeHud.p1Wins))} vs ${'●'.repeat(jumpRopeHud.p2Wins)}${'○'.repeat(Math.max(0, 2 - jumpRopeHud.p2Wins))}) · Nv${jumpRopeHud.level} · ⏱ ${jumpRopeHud.survivedSec}s`}
           </p>
           <button
             type="button"
@@ -19794,13 +19963,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         >
           <div className="w-full max-w-[390px] bg-[#1a0b12] border-[4px] border-[#ff385c] shadow-[8px_8px_0_rgba(0,0,0,0.65)] p-5 space-y-3 text-center">
             <p className="font-pixel text-[11px] uppercase tracking-widest text-[#ffb3c1]">
-              🔥😈 Salta la Cuerda · Resultado
+              🔥😈 Mejor de 3 · Resultado Oficial
             </p>
             <h3 className="font-pixel text-2xl sm:text-3xl leading-tight text-[#ffe066] drop-shadow-[0_3px_0_rgba(160,0,32,0.9)]">
               ¡GANÓ {jumpRopeWinner.winnerName.toUpperCase()}!
             </h3>
+            <p className="font-pixel text-xs text-[#ffd0d8]">
+              Marcador final: {jumpRopeWinner.p1Wins} - {jumpRopeWinner.p2Wins} ({jumpRopeWinner.totalRounds} {jumpRopeWinner.totalRounds === 1 ? 'ronda' : 'rondas'})
+            </p>
             <p className="font-body text-sm text-[#e8ecf7]">
-              Supervivencia: <strong>{jumpRopeWinner.survivedSec}s</strong> · Nivel {jumpRopeWinner.level}
+              Perdedor oficial: <strong>{jumpRopeWinner.loserName}</strong> (2 derrotas) · Última ronda: {jumpRopeWinner.survivedSec}s (Nv {jumpRopeWinner.level})
             </p>
             {jumpRopeWinner.iWon && (
               <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">

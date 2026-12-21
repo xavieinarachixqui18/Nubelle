@@ -798,18 +798,18 @@ export function buildJumpRopeForest({
   const ropeMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: fireRockTex,
-      color: 0xffc899,
-      emissive: 0xff4500,
-      emissiveIntensity: 0.78,
-      roughness: 0.62,
+      color: 0xffd2a6,
+      emissive: 0xff4d00,
+      emissiveIntensity: 1.15,
+      roughness: 0.56,
     })
   );
   const emberChunkMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x3b1410,
-      emissive: 0xff5a00,
-      emissiveIntensity: 0.85,
-      roughness: 0.55,
+      emissive: 0xff6200,
+      emissiveIntensity: 1.2,
+      roughness: 0.5,
     })
   );
   const ropeSegGeo = trackGeo(
@@ -829,6 +829,58 @@ export function buildJumpRopeForest({
       emberNodes.push({ mesh: rock, segIdx: i });
     }
   }
+
+  // Attached flickering little flames ("llamitas") riding directly along the fiery rope!
+  const outerFlameGeo = trackGeo(new THREE.ConeGeometry(0.18, 0.62, 6));
+  outerFlameGeo.translate(0, 0.28, 0);
+  const innerFlameGeo = trackGeo(new THREE.ConeGeometry(0.095, 0.38, 5));
+  innerFlameGeo.translate(0, 0.18, 0);
+  const outerFlameMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xff5900,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    })
+  );
+  const innerFlameMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xffe46b,
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+    })
+  );
+  const ropeFlames: Array<{
+    group: THREE.Group;
+    outer: THREE.Mesh;
+    inner: THREE.Mesh;
+    ptIdx: number;
+    phase: number;
+    baseScale: number;
+  }> = [];
+  for (let i = 2; i <= SEGMENT_COUNT - 2; i += 2) {
+    const fg = new THREE.Group();
+    const outer = new THREE.Mesh(outerFlameGeo, outerFlameMat);
+    const inner = new THREE.Mesh(innerFlameGeo, innerFlameMat);
+    fg.add(outer, inner);
+    forestGroup.add(fg);
+    const u = i / SEGMENT_COUNT;
+    const centerBias = 0.85 + Math.sin(u * Math.PI) * 0.45;
+    ropeFlames.push({
+      group: fg,
+      outer,
+      inner,
+      ptIdx: i,
+      phase: i * 1.37,
+      baseScale: centerBias,
+    });
+  }
+
+  // Two dynamic flickering PointLights following the swinging fiery rope arc
+  const ropeLightA = new THREE.PointLight(0xff6214, 5.2, 20, 1.4);
+  const ropeLightB = new THREE.PointLight(0xff8c1a, 4.6, 18, 1.4);
+  forestGroup.add(ropeLightA, ropeLightB);
 
   // Pre-allocated smoke puff & whip-crack spark pool trailing off the fiery rock rope
   const SMOKE_COUNT = 34;
@@ -950,6 +1002,30 @@ export function buildJumpRopeForest({
       en.mesh.position.copy(p);
       en.mesh.rotation.set(elapsed * 4 + i, elapsed * 3, 0);
     }
+
+    // Move & flicker little flames anchored right along the fiery rope
+    for (let i = 0; i < ropeFlames.length; i++) {
+      const rf = ropeFlames[i];
+      const p = _pts[rf.ptIdx];
+      rf.group.position.copy(p);
+      const flickA = 0.82 + Math.sin(elapsed * 18 + rf.phase) * 0.28;
+      const flickB = 0.78 + Math.cos(elapsed * 23 + rf.phase * 1.4) * 0.26;
+      const s = rf.baseScale;
+      rf.outer.scale.set(s * (0.9 + flickB * 0.16), s * flickA, s * (0.9 + flickB * 0.16));
+      rf.inner.scale.set(s * 0.95, s * flickB * 1.05, s * 0.95);
+      rf.group.rotation.z = Math.sin(elapsed * 12 + rf.phase) * 0.22;
+      rf.group.rotation.x = Math.cos(elapsed * 10 + rf.phase * 0.7) * 0.16;
+    }
+
+    // Move dynamic firelights along the fiery rope arc to illuminate ground, trees & players
+    const pLeft = _pts[Math.floor(SEGMENT_COUNT * 0.34)];
+    const pRight = _pts[Math.floor(SEGMENT_COUNT * 0.66)];
+    ropeLightA.position.set(pLeft.x, pLeft.y + 0.38, pLeft.z);
+    ropeLightB.position.set(pRight.x, pRight.y + 0.38, pRight.z);
+    ropeLightA.intensity = 4.9 + Math.sin(elapsed * 19) * 1.1;
+    ropeLightB.intensity = 4.4 + Math.cos(elapsed * 22 + 1.1) * 0.95;
+    ropeMat.emissiveIntensity = 1.05 + Math.sin(elapsed * 15) * 0.22;
+    emberChunkMat.emissiveIntensity = 1.15 + Math.cos(elapsed * 17) * 0.25;
   };
 
   updateRopeSegments(0, 0);

@@ -243,6 +243,17 @@ export interface OnlineClientCallbacks {
   onRopeDeclined?: (payload: { fromId: string; fromName: string }) => void;
   onRopeGo?: (payload: { level: number; radPerSec: number }) => void;
   onRopeSpeed?: (payload: { level: number; radPerSec: number }) => void;
+  onRopeRound?: (payload: {
+    finishedRound: number;
+    nextRound: number;
+    loserId: string;
+    loserName: string;
+    winnerId: string;
+    winnerName: string;
+    level: number;
+    survivedSec: number;
+    scores?: Record<string, number>;
+  }) => void;
   onRopeWin?: (payload: {
     loserId: string;
     loserName: string;
@@ -250,6 +261,8 @@ export interface OnlineClientCallbacks {
     winnerName: string;
     level: number;
     survivedSec: number;
+    scores?: Record<string, number>;
+    totalRounds?: number;
   }) => void;
   onRopeEnded?: (payload: { byName: string }) => void;
   onRaceInvite?: (payload: {
@@ -692,11 +705,13 @@ export class OnlineRoomClient {
   private ropeMatch: {
     active: boolean;
     phase: 'countdown' | 'playing';
+    round: number;
     level: number;
     radPerSec: number;
     startedAtMs: number;
     participants: string[];
     names: Record<string, string>;
+    wins: Record<string, number>;
     countdownTimer: ReturnType<typeof setTimeout> | null;
     speedInterval: ReturnType<typeof setInterval> | null;
   } | null = null;
@@ -2225,6 +2240,7 @@ export class OnlineRoomClient {
           this.ropeMatch = {
             active: true,
             phase: 'countdown',
+            round: 1,
             level: 1,
             radPerSec: 3.1,
             startedAtMs: 0,
@@ -2232,6 +2248,10 @@ export class OnlineRoomClient {
             names: {
               [challengerId]: this.getPlayerName(challengerId),
               [senderUid]: senderName,
+            },
+            wins: {
+              [challengerId]: 0,
+              [senderUid]: 0,
             },
             countdownTimer: null,
             speedInterval: null,
@@ -2282,15 +2302,68 @@ export class OnlineRoomClient {
         const survivedSec = m.startedAtMs
           ? Math.max(0, Math.round((Date.now() - m.startedAtMs) / 1000))
           : 0;
-        this.stopRopeTimers();
-        this.emitEvent('rope:win', {
-          loserId: senderUid,
-          loserName: senderName,
-          winnerId,
-          winnerName,
-          level,
-          survivedSec,
-        });
+        m.wins[winnerId] = (m.wins[winnerId] || 0) + 1;
+        const winnerWins = m.wins[winnerId];
+        const scoresCopy = { ...m.wins };
+        if (m.countdownTimer) {
+          clearTimeout(m.countdownTimer);
+          m.countdownTimer = null;
+        }
+        if (m.speedInterval) {
+          clearInterval(m.speedInterval);
+          m.speedInterval = null;
+        }
+        if (winnerWins >= 2) {
+          const totalRounds = m.round;
+          this.stopRopeTimers();
+          this.emitEvent('rope:win', {
+            loserId: senderUid,
+            loserName: senderName,
+            winnerId,
+            winnerName,
+            level,
+            survivedSec,
+            scores: scoresCopy,
+            totalRounds,
+          });
+        } else {
+          const finishedRound = m.round;
+          m.round += 1;
+          m.phase = 'countdown';
+          m.level = 1;
+          m.radPerSec = 3.1;
+          m.startedAtMs = 0;
+          this.emitEvent('rope:round', {
+            finishedRound,
+            nextRound: m.round,
+            loserId: senderUid,
+            loserName: senderName,
+            winnerId,
+            winnerName,
+            level,
+            survivedSec,
+            scores: scoresCopy,
+          });
+          m.countdownTimer = setTimeout(() => {
+            if (!this.ropeMatch || !this.ropeMatch.active || this.closedByUser) return;
+            this.ropeMatch.phase = 'playing';
+            this.ropeMatch.startedAtMs = Date.now();
+            this.emitEvent('rope:go', {
+              level: this.ropeMatch.level,
+              radPerSec: this.ropeMatch.radPerSec,
+            });
+            this.ropeMatch.speedInterval = setInterval(() => {
+              const rm = this.ropeMatch;
+              if (!rm || !rm.active || this.closedByUser) return;
+              rm.level += 1;
+              rm.radPerSec = Math.min(8.6, 3.1 + (rm.level - 1) * 0.65);
+              this.emitEvent('rope:speed', {
+                level: rm.level,
+                radPerSec: rm.radPerSec,
+              });
+            }, 5000);
+          }, 4200);
+        }
         return;
       }
 
@@ -2984,6 +3057,21 @@ export class OnlineRoomClient {
         level: Number(msg.level || 1),
         radPerSec: Number(msg.radPerSec || 3.75),
       });
+    } else if (kind === 'rope:round') {
+      this.callbacks.onRopeRound?.({
+        finishedRound: Number(msg.finishedRound || 1),
+        nextRound: Number(msg.nextRound || 2),
+        loserId: String(msg.loserId || ''),
+        loserName: String(msg.loserName || 'Jugador'),
+        winnerId: String(msg.winnerId || ''),
+        winnerName: String(msg.winnerName || 'Jugador'),
+        level: Number(msg.level || 1),
+        survivedSec: Number(msg.survivedSec || 0),
+        scores:
+          msg.scores && typeof msg.scores === 'object'
+            ? (msg.scores as Record<string, number>)
+            : undefined,
+      });
     } else if (kind === 'rope:win') {
       this.callbacks.onRopeWin?.({
         loserId: String(msg.loserId || ''),
@@ -2992,6 +3080,11 @@ export class OnlineRoomClient {
         winnerName: String(msg.winnerName || 'Jugador'),
         level: Number(msg.level || 1),
         survivedSec: Number(msg.survivedSec || 0),
+        scores:
+          msg.scores && typeof msg.scores === 'object'
+            ? (msg.scores as Record<string, number>)
+            : undefined,
+        totalRounds: Number(msg.totalRounds || 0) || undefined,
       });
     } else if (kind === 'rope:ended') {
       this.callbacks.onRopeEnded?.({
