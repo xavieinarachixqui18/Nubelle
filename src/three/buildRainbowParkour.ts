@@ -42,6 +42,7 @@ export interface RainbowParkourSystem {
   getTotalCheckpoints: () => number;
   getTotalPlatforms: () => number;
   isInCourseBounds: (x: number, z: number) => boolean;
+  setParkourHorizonVisible: (visible: boolean) => void;
 }
 
 interface BuildRainbowParkourDeps {
@@ -365,12 +366,57 @@ export function buildRainbowParkour(
     })
   );
 
-  // Soft pastel landing zone floor beneath the compact 50-platform course
+  // Lightweight pastel horizon skirt shown ONLY during Parkour isolated optimization mode
+  const parkourHorizonGroup = new THREE.Group();
+  parkourHorizonGroup.name = 'ParkourHorizonOnly';
+  parkourHorizonGroup.visible = false;
+  const horizonSkyFloor = new THREE.Mesh(
+    trackGeo(new THREE.CircleGeometry(280, 28)),
+    trackMat(new THREE.MeshBasicMaterial({ color: 0xe3f1ff, fog: true }))
+  );
+  horizonSkyFloor.rotation.x = -Math.PI / 2;
+  horizonSkyFloor.position.set(0, -1.6, 212);
+  parkourHorizonGroup.add(horizonSkyFloor);
+
+  const hillColors = [0xffc4de, 0xffe8a8, 0xb8f2c8, 0xb4dcff, 0xdfc2ff];
+  const hillGeo = trackGeo(new THREE.SphereGeometry(28, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5));
+  for (let hi = 0; hi < 14; hi++) {
+    const a = (hi / 14) * Math.PI * 2;
+    const dist = 148 + (hi % 3) * 20;
+    const hill = new THREE.Mesh(
+      hillGeo,
+      trackMat(new THREE.MeshBasicMaterial({ color: hillColors[hi % hillColors.length], fog: true }))
+    );
+    hill.position.set(Math.cos(a) * dist, -2.5, 212 + Math.sin(a) * dist);
+    hill.scale.set(1.4 + (hi % 2) * 0.4, 0.55 + (hi % 3) * 0.22, 1.1 + (hi % 2) * 0.35);
+    parkourHorizonGroup.add(hill);
+  }
+  const horizonCloudGeo = trackGeo(new THREE.SphereGeometry(9, 10, 8));
+  const horizonCloudMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff, fog: true }));
+  for (let ci = 0; ci < 12; ci++) {
+    const a = (ci / 12) * Math.PI * 2 + 0.2;
+    const r = 112 + (ci % 2) * 22;
+    const cl = new THREE.Group();
+    cl.position.set(Math.cos(a) * r, 24 + (ci % 3) * 6, 212 + Math.sin(a) * r);
+    const p0 = new THREE.Mesh(horizonCloudGeo, horizonCloudMat);
+    p0.scale.set(1.6, 0.65, 1.0);
+    const p1 = new THREE.Mesh(horizonCloudGeo, horizonCloudMat);
+    p1.scale.set(1.0, 0.55, 0.85);
+    p1.position.set(-9, -1.2, 0);
+    const p2 = new THREE.Mesh(horizonCloudGeo, horizonCloudMat);
+    p2.scale.set(1.05, 0.58, 0.85);
+    p2.position.set(9.5, -1.0, 0);
+    cl.add(p0, p1, p2);
+    parkourHorizonGroup.add(cl);
+  }
+  arenaGroup.add(parkourHorizonGroup);
+
+  // Soft pastel landing zone floor beneath the expanded 50-platform course
+  // (sized/positioned dynamically after platform layout is generated)
   const safetyFloor = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(126, 0.14, 92)),
+    trackGeo(new THREE.BoxGeometry(1, 0.14, 1)),
     safetyMat
   );
-  safetyFloor.position.set(0, 0.02, 194);
   safetyFloor.receiveShadow = true;
   arenaGroup.add(safetyFloor);
 
@@ -383,19 +429,14 @@ export function buildRainbowParkour(
   approachWalk.receiveShadow = true;
   arenaGroup.add(approachWalk);
 
-  // Perimeter border rails around the 50-platform arena
-  const railSpecs: Array<[number, number, number, number, number]> = [
-    [0, 148, 126, 0.55, 0],
-    [0, 240, 126, 0.55, 4],
-    [-63, 194, 0.55, 92, 2],
-    [63, 194, 0.55, 92, 6],
+  // Perimeter rails (positioned dynamically around final course bounding box)
+  const perimeterRails: THREE.Mesh[] = [
+    new THREE.Mesh(unitBoxGeo, rainbowMats[0]),
+    new THREE.Mesh(unitBoxGeo, rainbowMats[4]),
+    new THREE.Mesh(unitBoxGeo, rainbowMats[2]),
+    new THREE.Mesh(unitBoxGeo, rainbowMats[6]),
   ];
-  for (const [rx, rz, rw, rd, cIdx] of railSpecs) {
-    const rail = new THREE.Mesh(unitBoxGeo, rainbowMats[cIdx]);
-    rail.scale.set(rw, 0.45, rd);
-    rail.position.set(rx, 0.22, rz);
-    arenaGroup.add(rail);
-  }
+  for (const rail of perimeterRails) arenaGroup.add(rail);
 
   // 1. Start Pad (static solid pad registered in elevatedSurfaces)
   const startTopY = 0.85;
@@ -466,26 +507,11 @@ export function buildRainbowParkour(
   beaconStar.position.set(0, 14.5, RAINBOW_PARKOUR_ARENA.startZ - 2.2);
   arenaGroup.add(beaconStar);
 
-  // 2. Build EXACTLY 50 Compact, Challenging Serpentine Platforms (6.0m–6.67m center step)
-  const rawCoords: Array<[number, number]> = [];
-  // Connector South (2 platforms): (0, 157.5), (0, 163.5)
-  rawCoords.push([0, 157.5], [0, 163.5]);
-  // Lane 1 East (8 platforms): x = 6..48 at z = 166
-  for (let k = 1; k <= 8; k++) rawCoords.push([k * 6, 166]);
-  // Turn 1 South (3 platforms): z = 172.6, 179.3, 186 at x = 48
-  rawCoords.push([48, 172.6], [48, 179.3], [48, 186]);
-  // Lane 2 West (16 platforms): x = 42..-48 (step 6) at z = 186
-  for (let k = 1; k <= 16; k++) rawCoords.push([48 - k * 6, 186]);
-  // Turn 2 South (3 platforms): z = 192.6, 199.3, 206 at x = -48
-  rawCoords.push([-48, 192.6], [-48, 199.3], [-48, 206]);
-  // Lane 3 East (16 platforms): x = -42..48 (step 6) at z = 206
-  for (let k = 1; k <= 16; k++) rawCoords.push([-48 + k * 6, 206]);
-  // Turn 3 South (2 platforms): z = 212.5, 218.5 at x = 48 -> Finish pad at (48, 226.5)
-  rawCoords.push([48, 212.5], [48, 218.5]);
-
-  // Safety assert slice to guaranteed 50 platforms
-  const coords = rawCoords.slice(0, PLATFORM_COUNT);
-
+  // 2. Build EXACTLY 50 Serpentine Platforms tuned to the new jump physics:
+  //    Jump height H_new = 2.344m (+30%), flat reach R_new = 6.85m (-15%).
+  //    - Flat jumps: exact edge-to-edge gap ≈ 5.5m–6.05m (~80%–88% of reach; tightest ~90%)
+  //    - 10 High-step platforms: rise +1.70m–1.82m (~73%–78% of max height), steady amp=0,
+  //      with safe edge-to-edge gap 3.0m–3.45m (max horizontal travel at Δy=+1.82m is 5.08m).
   const shapeCycle: ParkourPlatformShape[] = [
     'box',
     'cylinder',
@@ -497,23 +523,154 @@ export function buildRainbowParkour(
     'triangle',
   ];
 
+  // Effective directional extent used for gap calculations
+  const shapeExtent = (shape: ParkourPlatformShape, isCp: boolean): number => {
+    if (isCp) return 3.1;
+    switch (shape) {
+      case 'box': return 2.15;
+      case 'cylinder': return 2.55;
+      case 'hexagon': return 2.34;
+      case 'diamond': return 2.25;
+      case 'cross': return 2.65;
+      case 'bar': return 2.1; // rotating narrow bar: fair extent
+      case 'star': return 2.28;
+      case 'triangle': return 2.05;
+    }
+  };
+
+  // High-step platform indices (~80% of 2.344m max jump height)
+  const highStepSet = new Set<number>([3, 8, 13, 18, 23, 28, 33, 38, 43, 47]);
+  // Indices where player turns 90° south/east/west (exact serpentine of 50 platforms)
+  // Step direction vector from previous platform to platform[idx]:
+  const getStepDir = (idx: number): [number, number] => {
+    if (idx <= 1) return [0, 1];   // Connector South (0, 1)
+    if (idx <= 8) return [1, 0];   // Lane 1 East (2..8)
+    if (idx <= 11) return [0, 1];  // Turn 1 South (9..11)
+    if (idx <= 23) return [-1, 0]; // Lane 2 West (12..23)
+    if (idx <= 26) return [0, 1];  // Turn 2 South (24..26)
+    if (idx <= 38) return [1, 0];  // Lane 3 East (27..38)
+    if (idx <= 41) return [0, 1];  // Turn 3 South (39..41)
+    return [-1, 0];                // Lane 4 West (42..49)
+  };
+
+  interface LayoutSpec {
+    cx: number;
+    cz: number;
+    baseY: number;
+    amp: number;
+    shape: ParkourPlatformShape;
+    isCp: boolean;
+  }
+
+  const layoutSpecs: LayoutSpec[] = [];
+  let prevX = RAINBOW_PARKOUR_ARENA.startX;
+  let prevZ = RAINBOW_PARKOUR_ARENA.startZ;
+  let prevY = startTopY;
+  let prevExt = 4.1; // start pad south halfD
+  let minCourseX = prevX - 8;
+  let maxCourseX = prevX + 8;
+  let minCourseZ = prevZ - 8;
+  let maxCourseZ = prevZ + 8;
+
+  for (let idx = 0; idx < PLATFORM_COUNT; idx++) {
+    const isCp = idx === 9 || idx === 19 || idx === 29 || idx === 39;
+    const shape: ParkourPlatformShape = isCp ? 'box' : shapeCycle[idx % shapeCycle.length];
+    const ext = shapeExtent(shape, isCp);
+    const isHighStep = !isCp && highStepSet.has(idx);
+    const nextIsHighStep = idx + 1 < PLATFORM_COUNT && highStepSet.has(idx + 1);
+    const [dx, dz] = getStepDir(idx);
+
+    let edgeGap: number;
+    let deltaY: number;
+    if (idx === 0) {
+      edgeGap = 4.9;
+      deltaY = 0.85;
+    } else if (isHighStep) {
+      // High step (~73%–78% of max jump height 2.344m), steady height & safe gap
+      edgeGap = shape === 'bar' || shape === 'triangle' ? 2.85 : 3.25;
+      deltaY = 1.72 + (idx % 2) * 0.08; // +1.72m or +1.80m
+    } else if (isCp) {
+      edgeGap = 4.6;
+      deltaY = 0.0;
+    } else if (shape === 'bar') {
+      // Slight mercy for rotating narrow plank
+      edgeGap = 5.15;
+      deltaY = 0.0;
+    } else {
+      // Flat jumps spaced ~82%–89% of 6.85m horizontal reach
+      edgeGap = idx % 4 === 1 ? 5.95 : 5.6;
+      // Gentle dips on a few flats so total altitude stays scenic and exciting
+      deltaY = idx % 5 === 2 && prevY > 3.2 ? -0.65 : 0.0;
+    }
+
+    const centerStep = prevExt + ext + edgeGap;
+    const cx = prevX + dx * centerStep;
+    const cz = prevZ + dz * centerStep;
+    const baseY = Math.max(1.65, prevY + deltaY);
+    // Keep high-step platforms and their launchpads steady (amp=0) so every jump is guaranteed fair
+    const amp =
+      isCp || isHighStep || nextIsHighStep
+        ? 0.0
+        : idx % 3 === 0
+          ? 0.28
+          : idx % 2 === 0
+            ? 0.16
+            : 0.0;
+
+    layoutSpecs.push({ cx, cz, baseY, amp, shape, isCp });
+    prevX = cx;
+    prevZ = cz;
+    prevY = baseY;
+    prevExt = ext;
+    if (cx - 10 < minCourseX) minCourseX = cx - 10;
+    if (cx + 10 > maxCourseX) maxCourseX = cx + 10;
+    if (cz - 10 < minCourseZ) minCourseZ = cz - 10;
+    if (cz + 10 > maxCourseZ) maxCourseZ = cz + 10;
+  }
+
+  // Dynamic Finish Pad directly past platform #50 along Lane 4 West
+  const finishPadHalf = 5.3;
+  const finishX = prevX - (prevExt + finishPadHalf + 4.4);
+  const finishZ = prevZ;
+  const endY = Math.max(4.0, prevY + 0.25);
+  minCourseX = Math.min(minCourseX, finishX - 10);
+  maxCourseX = Math.max(maxCourseX, finishX + 10);
+  maxCourseZ = Math.max(maxCourseZ, finishZ + 12);
+
+  // Fit safety floor, perimeter rails, and horizon center to exact generated footprint
+  const floorW = maxCourseX - minCourseX + 8;
+  const floorD = maxCourseZ - minCourseZ + 8;
+  const floorCx = (minCourseX + maxCourseX) * 0.5;
+  const floorCz = (minCourseZ + maxCourseZ) * 0.5;
+  safetyFloor.scale.set(floorW, 1, floorD);
+  safetyFloor.position.set(floorCx, 0.02, floorCz);
+  const railH = 0.45;
+  perimeterRails[0].scale.set(floorW, railH, 0.55);
+  perimeterRails[0].position.set(floorCx, 0.22, floorCz - floorD / 2);
+  perimeterRails[1].scale.set(floorW, railH, 0.55);
+  perimeterRails[1].position.set(floorCx, 0.22, floorCz + floorD / 2);
+  perimeterRails[2].scale.set(0.55, railH, floorD);
+  perimeterRails[2].position.set(floorCx - floorW / 2, 0.22, floorCz);
+  perimeterRails[3].scale.set(0.55, railH, floorD);
+  perimeterRails[3].position.set(floorCx + floorW / 2, 0.22, floorCz);
+  const courseMinBoundX = floorCx - floorW / 2 - 2;
+  const courseMaxBoundX = floorCx + floorW / 2 + 2;
+  const courseMinBoundZ = floorCz - floorD / 2 - 2;
+  const courseMaxBoundZ = floorCz + floorD / 2 + 2;
+  horizonSkyFloor.position.set(floorCx, -1.6, floorCz);
+
   const platforms: ParkourPlatform[] = [];
   const checkpointPlatforms: ParkourPlatform[] = [];
   const floatingDecos: Array<{ mesh: THREE.Object3D; baseY: number; speed: number; phase: number }> = [];
 
-  coords.forEach(([cx, cz], idx) => {
-    const isCp = idx === 9 || idx === 19 || idx === 29 || idx === 39;
-    const shape: ParkourPlatformShape = isCp
-      ? 'box'
-      : shapeCycle[idx % shapeCycle.length];
+  layoutSpecs.forEach((spec, idx) => {
+    const { cx, cz, baseY, amp, shape, isCp } = spec;
 
     const thickness = 0.78;
-    const baseY = 1.65 + (idx / (PLATFORM_COUNT - 1)) * 6.35; // gentle climb 1.65 -> 8.0m
-    const amp = isCp ? 0.2 : idx % 3 === 0 ? 0.58 : idx % 2 === 0 ? 0.35 : 0.0;
     const bobSpeed = isCp ? 1.0 : 1.35 + (idx % 4) * 0.22;
     const bobPhase = idx * 0.72;
 
-    // Spin rotating platforms deterministically (cross, bar, star, and alternating hex/cylinder/diamond/tri!)
+    // Spin rotating platforms deterministically (cross, bar, star, and alternating hex/diamond/tri)
     let rotSpeed = 0;
     if (!isCp) {
       const dir = idx % 2 === 0 ? 1 : -1;
@@ -535,8 +692,9 @@ export function buildRainbowParkour(
     const pGroup = new THREE.Group();
     pGroup.position.set(cx, baseY - thickness / 2, cz);
 
+    const isHigh = highStepSet.has(idx);
     const mat = isCp ? goldMat : rainbowMats[idx % rainbowMats.length];
-    const trimMat = isCp ? whiteGlossMat : rotSpeed !== 0 ? goldMat : whiteGlossMat;
+    const trimMat = isCp || isHigh ? goldMat : rotSpeed !== 0 ? goldMat : whiteGlossMat;
 
     if (shape === 'box') {
       halfW = isCp ? 3.1 : 2.15;
@@ -622,6 +780,17 @@ export function buildRainbowParkour(
       pGroup.add(tr, trim);
     }
 
+    // Subtle upward chevron ring indicator beneath high-step platforms
+    if (isHigh) {
+      const upBeacon = new THREE.Mesh(
+        trackGeo(new THREE.TorusGeometry(2.1, 0.1, 6, 18)),
+        whiteGlossMat
+      );
+      upBeacon.rotation.x = Math.PI / 2;
+      upBeacon.position.y = -thickness / 2 - 0.25;
+      pGroup.add(upBeacon);
+    }
+
     let cpNum = -1;
     if (isCp) {
       cpNum = checkpointPlatforms.length;
@@ -681,14 +850,9 @@ export function buildRainbowParkour(
     if (isCp) checkpointPlatforms.push(mp);
   });
 
-  // 3. Finish Sky Platform at (48, 226.5) + Floating Cloud Reward (1m30s)
-  const endY = RAINBOW_PARKOUR_ARENA.endY;
+  // 3. Finish Sky Platform dynamically connected after Platform #50 + Floating Cloud Reward
   const finishGroup = new THREE.Group();
-  finishGroup.position.set(
-    RAINBOW_PARKOUR_ARENA.endX,
-    endY / 2,
-    RAINBOW_PARKOUR_ARENA.endZ
-  );
+  finishGroup.position.set(finishX, endY / 2, finishZ);
 
   const finishBase = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(10.6, endY, 10.6)),
@@ -726,20 +890,16 @@ export function buildRainbowParkour(
 
   // Finish pad IS a solid full pillar touching the ground so it registers in elevatedSurfaces
   elevatedSurfaces.push({
-    minX: RAINBOW_PARKOUR_ARENA.endX - 5.3,
-    maxX: RAINBOW_PARKOUR_ARENA.endX + 5.3,
-    minZ: RAINBOW_PARKOUR_ARENA.endZ - 5.3,
-    maxZ: RAINBOW_PARKOUR_ARENA.endZ + 5.3,
+    minX: finishX - finishPadHalf,
+    maxX: finishX + finishPadHalf,
+    minZ: finishZ - finishPadHalf,
+    maxZ: finishZ + finishPadHalf,
     getHeight: () => endY,
   });
 
   // Multi-part 3D Fluffy Cloud Collectible on Finish Platform
   const cloudRewardGroup = new THREE.Group();
-  cloudRewardGroup.position.set(
-    RAINBOW_PARKOUR_ARENA.endX,
-    endY + 1.6,
-    RAINBOW_PARKOUR_ARENA.endZ
-  );
+  cloudRewardGroup.position.set(finishX, endY + 1.6, finishZ);
 
   const cloudPuffMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -836,12 +996,7 @@ export function buildRainbowParkour(
       }
       return { x: cp.cx, y: cp.currentY, z: cp.cz };
     },
-    getFinishCloudPos: () =>
-      new THREE.Vector3(
-        RAINBOW_PARKOUR_ARENA.endX,
-        endY + 1.5,
-        RAINBOW_PARKOUR_ARENA.endZ
-      ),
+    getFinishCloudPos: () => new THREE.Vector3(finishX, endY + 1.5, finishZ),
     setCloudCollectedCooldown: (seconds: number) => {
       cloudCooldown = Math.max(cloudCooldown, seconds);
     },
@@ -853,8 +1008,13 @@ export function buildRainbowParkour(
       prevY: number,
       dt: number
     ): ParkourSurfaceHit => {
-      // Quick broadphase outside parkour arena
-      if (Math.abs(x) > 66 || z < 146 || z > 242) {
+      // Quick broadphase outside dynamic parkour arena bounds
+      if (
+        x < courseMinBoundX ||
+        x > courseMaxBoundX ||
+        z < courseMinBoundZ ||
+        z > courseMaxBoundZ
+      ) {
         return {
           hit: false,
           y: 0,
@@ -953,6 +1113,12 @@ export function buildRainbowParkour(
     getTotalCheckpoints: () => checkpointPlatforms.length,
     getTotalPlatforms: () => platforms.length,
     isInCourseBounds: (x: number, z: number) =>
-      Math.abs(x) <= 64 && z >= 147 && z <= 241,
+      x >= courseMinBoundX &&
+      x <= courseMaxBoundX &&
+      z >= courseMinBoundZ &&
+      z <= courseMaxBoundZ,
+    setParkourHorizonVisible: (visible: boolean) => {
+      parkourHorizonGroup.visible = visible;
+    },
   };
 }

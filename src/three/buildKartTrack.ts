@@ -145,6 +145,15 @@ export interface TurboPadSpec {
   radius: number;
 }
 
+export interface JumpRampSpec {
+  x: number;
+  z: number;
+  yaw: number;
+  width: number;
+  length: number;
+  height: number;
+}
+
 export interface TomatoPickupSpec {
   x: number;
   z: number;
@@ -187,9 +196,10 @@ export interface MissilePickupSpec {
 
 export interface KartTrackSystem {
   group: THREE.Group;
-  curve: THREE.CatmullRomCurve3;
+  readonly curve: THREE.CatmullRomCurve3;
   trackWidth: number;
   turboPads: TurboPadSpec[];
+  jumpRamps: JumpRampSpec[];
   tomatoPickups: TomatoPickupSpec[];
   giantPurplePickup: GiantPurplePickupSpec;
   shieldPickups: ShieldPickupSpec[];
@@ -1308,104 +1318,127 @@ export function buildKartTrack({
   };
   syncHorizonPalette('crimson');
 
-  // 1. Double-Wide Elaborate Grand Prix Circuit (trackWidth = 22.4m, zero self-overlap!)
-  // Wide home straight, sweeping carousel, inner S-chicane, fast back straight & hairpin.
-  const rawPts = [
-    new THREE.Vector3(cx - 42, 0.05, cz + 78),
-    new THREE.Vector3(cx + 18, 0.05, cz + 78),
-    new THREE.Vector3(cx + 86, 0.05, cz + 78),
-    new THREE.Vector3(cx + 136, 0.05, cz + 64),
-    new THREE.Vector3(cx + 150, 0.05, cz + 30),
-    new THREE.Vector3(cx + 136, 0.05, cz - 4),
-    new THREE.Vector3(cx + 96, 0.05, cz + 8),
-    new THREE.Vector3(cx + 66, 0.05, cz + 28),
-    new THREE.Vector3(cx + 30, 0.05, cz + 20),
-    new THREE.Vector3(cx + 20, 0.05, cz - 14),
-    new THREE.Vector3(cx + 64, 0.05, cz - 36),
-    new THREE.Vector3(cx + 126, 0.05, cz - 42),
-    new THREE.Vector3(cx + 146, 0.05, cz - 74),
-    new THREE.Vector3(cx + 108, 0.05, cz - 92),
-    new THREE.Vector3(cx + 46, 0.05, cz - 86),
-    new THREE.Vector3(cx - 14, 0.05, cz - 68),
-    new THREE.Vector3(cx - 72, 0.05, cz - 88),
-    new THREE.Vector3(cx - 134, 0.05, cz - 84),
-    new THREE.Vector3(cx - 150, 0.05, cz - 46),
-    new THREE.Vector3(cx - 128, 0.05, cz - 14),
-    new THREE.Vector3(cx - 76, 0.05, cz - 18),
-    new THREE.Vector3(cx - 60, 0.05, cz + 14),
-    new THREE.Vector3(cx - 106, 0.05, cz + 30),
-    new THREE.Vector3(cx - 138, 0.05, cz + 56),
-    new THREE.Vector3(cx - 104, 0.05, cz + 78),
-  ];
-  const curve = new THREE.CatmullRomCurve3(rawPts, true, 'catmullrom', 0.45);
-  const trackWidth = 22.4; // EXACTLY double of previous 11.2m width!
+  // 1. Distinct Double-Wide Circuit Shapes per Theme (trackWidth = 22.4m, zero self-overlap!)
+  const TRACK_SHAPES: Record<KartTrackTheme, Array<[number, number]>> = {
+    crimson: [
+      [-42, 78], [18, 78], [86, 78], [136, 64], [150, 30], [136, -4],
+      [96, 8], [66, 28], [30, 20], [20, -14], [64, -36], [126, -42],
+      [146, -74], [108, -92], [46, -86], [-14, -68], [-72, -88], [-134, -84],
+      [-150, -46], [-128, -14], [-76, -18], [-60, 14], [-106, 30], [-138, 56], [-104, 78],
+    ],
+    snow: [
+      [-48, 82], [20, 82], [96, 80], [146, 56], [148, 12], [110, -12],
+      [60, -8], [16, -24], [38, -62], [104, -74], [142, -92], [86, -96],
+      [18, -86], [-48, -94], [-116, -86], [-148, -48], [-136, -6], [-84, -4],
+      [-58, 22], [-102, 42], [-142, 64], [-110, 84],
+    ],
+    dark_forest: [
+      [-46, 78], [16, 78], [88, 74], [138, 48], [148, 6], [120, -26],
+      [78, -6], [42, 24], [4, 14], [10, -32], [58, -56], [122, -62],
+      [144, -88], [96, -94], [28, -82], [-34, -92], [-96, -76], [-144, -84],
+      [-150, -36], [-122, -6], [-72, -26], [-56, 12], [-100, 38], [-138, 60], [-102, 80],
+    ],
+    rocks: [
+      [-44, 80], [28, 80], [108, 78], [148, 52], [144, 14], [96, 2],
+      [48, 22], [10, -6], [34, -46], [96, -48], [144, -68], [118, -92],
+      [48, -88], [-22, -74], [-90, -90], [-142, -72], [-148, -28], [-110, -8],
+      [-68, -22], [-66, 24], [-118, 40], [-142, 68], [-102, 82],
+    ],
+    underwater: [
+      [-50, 74], [10, 78], [76, 76], [132, 60], [148, 22], [128, -22],
+      [78, -32], [38, -2], [8, -12], [28, -58], [88, -74], [140, -84],
+      [112, -94], [46, -86], [-18, -92], [-80, -80], [-136, -86], [-148, -42],
+      [-126, 2], [-76, 10], [-42, 32], [-96, 52], [-136, 70], [-102, 82],
+    ],
+    skate: [
+      [-46, 82], [22, 82], [96, 82], [146, 62], [150, 14], [146, -44],
+      [118, -86], [56, -90], [-4, -84], [-62, -90], [-126, -84], [-150, -42],
+      [-136, 2], [-84, 4], [-58, 24], [-102, 42], [-146, 56], [-116, 82],
+    ],
+    candy_xmas: [
+      [-44, 80], [20, 78], [86, 80], [140, 58], [148, 20], [118, -8],
+      [68, 12], [34, -8], [50, -52], [112, -56], [144, -82], [102, -94],
+      [34, -82], [-28, -92], [-92, -82], [-142, -62], [-148, -18], [-112, 8],
+      [-64, -10], [-48, 28], [-98, 46], [-140, 68], [-104, 82],
+    ],
+  };
+
+  const makeCurveForTheme = (theme: KartTrackTheme) =>
+    new THREE.CatmullRomCurve3(
+      TRACK_SHAPES[theme].map(([ox, oz]) => new THREE.Vector3(cx + ox, 0.05, cz + oz)),
+      true,
+      'catmullrom',
+      0.45
+    );
+
+  let curve = makeCurveForTheme('crimson');
+  const trackWidth = 22.4; // Double-wide Grand Prix road!
   const SEGMENTS = 480;
   const halfW = trackWidth / 2;
 
-  // Road Ribbon Geometry (shared across themes)
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-  for (let i = 0; i <= SEGMENTS; i++) {
-    const t = i / SEGMENTS;
-    const pt = curve.getPointAt(t % 1);
-    const tan = curve.getTangentAt(t % 1).normalize();
-    const nx = -tan.z;
-    const nz = tan.x;
-    positions.push(pt.x - nx * halfW, 0.05, pt.z - nz * halfW);
-    positions.push(pt.x + nx * halfW, 0.05, pt.z + nz * halfW);
-    uvs.push(0, t);
-    uvs.push(1, t);
-    if (i < SEGMENTS) {
-      const a = i * 2;
-      const b = i * 2 + 1;
-      const c = (i + 1) * 2;
-      const d = (i + 1) * 2 + 1;
-      indices.push(a, b, c, b, d, c);
+  const buildRoadGeoFromCurve = (c: THREE.CatmullRomCurve3) => {
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    for (let i = 0; i <= SEGMENTS; i++) {
+      const t = i / SEGMENTS;
+      const pt = c.getPointAt(t % 1);
+      const tan = c.getTangentAt(t % 1).normalize();
+      const nx = -tan.z;
+      const nz = tan.x;
+      positions.push(pt.x - nx * halfW, 0.05, pt.z - nz * halfW);
+      positions.push(pt.x + nx * halfW, 0.05, pt.z + nz * halfW);
+      uvs.push(0, t);
+      uvs.push(1, t);
+      if (i < SEGMENTS) {
+        const a = i * 2;
+        const b = i * 2 + 1;
+        const cc = (i + 1) * 2;
+        const d = (i + 1) * 2 + 1;
+        indices.push(a, b, cc, b, d, cc);
+      }
     }
-  }
-  const roadGeo = trackGeo(new THREE.BufferGeometry());
-  roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  roadGeo.setIndex(indices);
-  roadGeo.computeVertexNormals();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    g.setIndex(indices);
+    g.computeVertexNormals();
+    return g;
+  };
 
   // Continuous 3D Kerb / Rumble Strip Geometries (both inner & outer edges!)
   const kerbInnerW = halfW - 0.15;
-  const kerbOuterW = halfW + 1.15;
-  const buildKerbGeo = (side: 1 | -1) => {
+  const kerbOuterW = halfW + 1.25;
+  const buildKerbGeo = (c: THREE.CatmullRomCurve3, side: 1 | -1) => {
     const kp: number[] = [];
     const ki: number[] = [];
     const kc: number[] = [];
     for (let i = 0; i <= SEGMENTS; i++) {
       const t = i / SEGMENTS;
-      const pt = curve.getPointAt(t % 1);
-      const tan = curve.getTangentAt(t % 1).normalize();
+      const pt = c.getPointAt(t % 1);
+      const tan = c.getTangentAt(t % 1).normalize();
       const nx = -tan.z * side;
       const nz = tan.x * side;
       kp.push(pt.x + nx * kerbInnerW, 0.12, pt.z + nz * kerbInnerW);
-      kp.push(pt.x + nx * kerbOuterW, 0.22, pt.z + nz * kerbOuterW);
-      // Placeholder vertex colors overridden by theme via geometry attribute swap
+      kp.push(pt.x + nx * kerbOuterW, 0.24, pt.z + nz * kerbOuterW);
       const alt = Math.floor(i / 3) % 2 === 0 ? 1 : 0;
       kc.push(alt, alt, alt, alt, alt, alt);
       if (i < SEGMENTS) {
         const a = i * 2;
         const b = i * 2 + 1;
-        const c = (i + 1) * 2;
+        const cc = (i + 1) * 2;
         const d = (i + 1) * 2 + 1;
-        if (side === 1) ki.push(a, b, c, b, d, c);
-        else ki.push(a, c, b, b, c, d);
+        if (side === 1) ki.push(a, b, cc, b, d, cc);
+        else ki.push(a, cc, b, b, cc, d);
       }
     }
-    const g = trackGeo(new THREE.BufferGeometry());
+    const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(kp, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(kc, 3));
     g.setIndex(ki);
     g.computeVertexNormals();
     return g;
   };
-  const kerbLeftGeo = buildKerbGeo(-1);
-  const kerbRightGeo = buildKerbGeo(1);
 
   const recolorKerbGeo = (g: THREE.BufferGeometry, colA: number, colB: number) => {
     const cA = new THREE.Color(colA);
@@ -1493,6 +1526,7 @@ export function buildKartTrack({
       polygonOffsetFactor: -1,
     })
   );
+  const gridBoxMeshes: THREE.Mesh[] = [];
   const startNx = -startTan.z;
   const startNz = startTan.x;
   [0, 1, 2, 3].forEach((slot) => {
@@ -1508,11 +1542,14 @@ export function buildKartTrack({
       0.068,
       startPt.z + startNz * laneOffset - startTan.z * backOffset
     );
+    gridBoxMeshes.push(box);
     trackGroup.add(box);
   });
 
   // 12 Equally Distributed Wide Turbo Boost Pads around the elaborated track
   const turboPads: TurboPadSpec[] = [];
+  const turboPadGroups: THREE.Group[] = [];
+  const jumpRamps: JumpRampSpec[] = [];
   const PAD_COUNT = 12;
   const padMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -1547,6 +1584,7 @@ export function buildKartTrack({
     });
 
     trackGroup.add(padG);
+    turboPadGroups.push(padG);
     turboPads.push({ x: p.x, z: p.z, radius: 3.1 });
   }
 
@@ -1924,12 +1962,129 @@ export function buildKartTrack({
     return out;
   };
 
+  // Pre-allocated curve LUT (640 points) refreshed whenever a theme changes track shape
+  const LUT_N = 640;
+  const lutPts: THREE.Vector3[] = [];
+  const lutTans: THREE.Vector3[] = [];
+  const rebuildCurveLut = () => {
+    lutPts.length = 0;
+    lutTans.length = 0;
+    for (let i = 0; i < LUT_N; i++) {
+      const t = i / LUT_N;
+      lutPts.push(curve.getPointAt(t));
+      lutTans.push(curve.getTangentAt(t).normalize());
+    }
+  };
+  rebuildCurveLut();
+
+  const repositionTrackItemsForCurve = () => {
+    const sPt = curve.getPointAt(0);
+    const sTan = curve.getTangentAt(0).normalize();
+    const sYaw = Math.atan2(sTan.x, sTan.z);
+    const sNx = -sTan.z;
+    const sNz = sTan.x;
+    finishStrip.rotation.z = -sYaw;
+    finishStrip.position.set(sPt.x, 0.072, sPt.z);
+    gridBoxMeshes.forEach((box, slot) => {
+      const row = Math.floor(slot / 2);
+      const col = slot % 2 === 0 ? -1 : 1;
+      const laneOffset = col * 4.6;
+      const backOffset = 3.6 + row * 5.2;
+      box.rotation.z = -sYaw;
+      box.position.set(
+        sPt.x + sNx * laneOffset - sTan.x * backOffset,
+        0.068,
+        sPt.z + sNz * laneOffset - sTan.z * backOffset
+      );
+    });
+    turboPads.forEach((pad, i) => {
+      const ptVal = (i + 0.5) / PAD_COUNT;
+      const p = curve.getPointAt(ptVal);
+      const tg = curve.getTangentAt(ptVal).normalize();
+      pad.x = p.x;
+      pad.z = p.z;
+      const g = turboPadGroups[i];
+      if (g) {
+        g.position.set(p.x, 0.068, p.z);
+        g.rotation.y = Math.atan2(tg.x, tg.z);
+      }
+    });
+    tomatoPickups.forEach((tp, i) => {
+      const tVal = (i + 0.32) / TOMATO_COUNT;
+      const p = curve.getPointAt(tVal % 1);
+      const tg = curve.getTangentAt(tVal % 1).normalize();
+      const nx = -tg.z;
+      const nz = tg.x;
+      const laneOffset = lanes3[i % 3];
+      tp.x = p.x + nx * laneOffset;
+      tp.z = p.z + nz * laneOffset;
+      tp.group.position.set(tp.x, 0.08, tp.z);
+    });
+    const gp = curve.getPointAt(0.28);
+    giantPurplePickup.x = gp.x;
+    giantPurplePickup.z = gp.z;
+    giantPurplePickup.group.position.set(gp.x, 0.08, gp.z);
+    shieldPickups.forEach((sp, i) => {
+      const tVal = (i + 0.18) / SHIELD_COUNT;
+      const p = curve.getPointAt(tVal % 1);
+      const tg = curve.getTangentAt(tVal % 1).normalize();
+      const nx = -tg.z;
+      const nz = tg.x;
+      const laneOffset = i % 2 === 0 ? -5.8 : 5.8;
+      sp.x = p.x + nx * laneOffset;
+      sp.z = p.z + nz * laneOffset;
+      sp.group.position.set(sp.x, 0.08, sp.z);
+    });
+    rottenPickups.forEach((rp, i) => {
+      const tVal = (i + 0.58) / ROTTEN_COUNT;
+      const p = curve.getPointAt(tVal % 1);
+      const tg = curve.getTangentAt(tVal % 1).normalize();
+      const nx = -tg.z;
+      const nz = tg.x;
+      const laneOffset = i % 2 === 0 ? -3.4 : 3.4;
+      rp.x = p.x + nx * laneOffset;
+      rp.z = p.z + nz * laneOffset;
+      rp.group.position.set(rp.x, 0.08, rp.z);
+    });
+    missilePickups.forEach((mp, i) => {
+      const tVal = (i + 0.72) / MISSILE_COUNT;
+      const p = curve.getPointAt(tVal % 1);
+      const tg = curve.getTangentAt(tVal % 1).normalize();
+      const nx = -tg.z;
+      const nz = tg.x;
+      const laneOffset = i % 2 === 0 ? 7.4 : -7.4;
+      mp.x = p.x + nx * laneOffset;
+      mp.z = p.z + nz * laneOffset;
+      mp.group.position.set(mp.x, 0.08, mp.z);
+    });
+  };
+
+  // Build wedge geometry for kart jump ramps (sloping UP along +Z)
+  const makeJumpRampGeometry = (w: number, len: number, h: number) => {
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0);
+    shape.lineTo(len, 0);
+    shape.lineTo(len, h);
+    shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: w, bevelEnabled: false });
+    // Center in X and Z, ramp slopes UP toward +Z
+    geo.translate(-len / 2, 0, -w / 2);
+    geo.rotateY(-Math.PI / 2);
+    geo.computeVertexNormals();
+    return geo;
+  };
+
   const buildThemeScene = (theme: KartTrackTheme) => {
     clearTheme();
     currentTheme = theme;
     const pal = ROAD_PALETTES[theme];
+    curve = makeCurveForTheme(theme);
+    rebuildCurveLut();
+    repositionTrackItemsForCurve();
+    jumpRamps.length = 0;
 
-    // 1. High-Detail Procedural Asphalt Surface (with linear roughnessMap!)
+    // 1. High-Detail Procedural Asphalt Surface (unique shape per theme!)
+    const roadGeo = dtg(buildRoadGeoFromCurve(curve));
     const roadTex = dtt(createDetailedRoadTexture(theme, maxAnisotropy));
     const roadMat = dtm(
       new THREE.MeshStandardMaterial({
@@ -1945,6 +2100,8 @@ export function buildKartTrack({
     themeGroup.add(roadMesh);
 
     // 2. 3D Vertex-Colored Rumble Kerbs on BOTH inner & outer edges
+    const kerbLeftGeo = dtg(buildKerbGeo(curve, -1));
+    const kerbRightGeo = dtg(buildKerbGeo(curve, 1));
     recolorKerbGeo(kerbLeftGeo, pal.kerbA, pal.kerbB);
     recolorKerbGeo(kerbRightGeo, pal.kerbA, pal.kerbB);
     const kerbMat = dtm(
@@ -1959,6 +2116,66 @@ export function buildKartTrack({
     kerbL.receiveShadow = true;
     kerbR.receiveShadow = true;
     themeGroup.add(kerbL, kerbR);
+
+    // 2b. 6 Vivid 3D Jump Ramps placed on straights/exits around the circuit
+    const rampW = 8.4;
+    const rampLen = 6.2;
+    const rampH = 1.48;
+    const rampGeo = dtg(makeJumpRampGeometry(rampW, rampLen, rampH));
+    const rampMat = dtm(
+      new THREE.MeshStandardMaterial({
+        color: 0xffd23f,
+        emissive: 0xff6b00,
+        emissiveIntensity: 0.38,
+        roughness: 0.32,
+      })
+    );
+    const rampRailGeo = dtg(new THREE.BoxGeometry(0.38, 0.34, rampLen));
+    const rampRailMat = dtm(
+      new THREE.MeshStandardMaterial({
+        color: 0x00e5ff,
+        emissive: 0x00a8cc,
+        emissiveIntensity: 0.6,
+        roughness: 0.25,
+      })
+    );
+    const rampChevGeo = dtg(new THREE.BoxGeometry(3.2, 0.08, 0.72));
+    const RAMP_SLOTS = [0.09, 0.24, 0.41, 0.56, 0.73, 0.89];
+    for (let ri = 0; ri < RAMP_SLOTS.length; ri++) {
+      const rt = RAMP_SLOTS[ri];
+      const rp = curve.getPointAt(rt);
+      const rtg = curve.getTangentAt(rt).normalize();
+      const ryaw = Math.atan2(rtg.x, rtg.z);
+      const laneOff = ri % 2 === 0 ? -3.2 : 3.2;
+      const rx = rp.x - rtg.z * laneOff;
+      const rz = rp.z + rtg.x * laneOff;
+
+      const rGroup = new THREE.Group();
+      rGroup.position.set(rx, 0.06, rz);
+      rGroup.rotation.y = ryaw;
+      const wedge = new THREE.Mesh(rampGeo, rampMat);
+      wedge.receiveShadow = true;
+      wedge.castShadow = true;
+      addDarkEdges(wedge);
+      rGroup.add(wedge);
+
+      const slopeAng = -Math.atan2(rampH, rampLen);
+      [-rampW / 2 + 0.19, rampW / 2 - 0.19].forEach((sx) => {
+        const rail = new THREE.Mesh(rampRailGeo, rampRailMat);
+        rail.position.set(sx, rampH * 0.5 + 0.12, 0);
+        rail.rotation.x = slopeAng;
+        rGroup.add(rail);
+      });
+      [-1.4, 0.2, 1.8].forEach((sz) => {
+        const yOnSlope = ((sz + rampLen / 2) / rampLen) * rampH;
+        const stripe = new THREE.Mesh(rampChevGeo, rampRailMat);
+        stripe.position.set(0, yOnSlope + 0.05, sz);
+        stripe.rotation.x = slopeAng;
+        rGroup.add(stripe);
+      });
+      themeGroup.add(rGroup);
+      jumpRamps.push({ x: rx, z: rz, yaw: ryaw, width: rampW, length: rampLen, height: rampH });
+    }
 
     // 3. Infield Ground
     const infieldColorMap: Record<KartTrackTheme, number> = {
@@ -1992,9 +2209,12 @@ export function buildKartTrack({
       skate: 0xff4fa3,
       candy_xmas: 0xe6294b,
     };
+    const curStartPt = curve.getPointAt(0);
+    const curStartTan = curve.getTangentAt(0).normalize();
+    const curStartYaw = Math.atan2(curStartTan.x, curStartTan.z);
     const archGroup = new THREE.Group();
-    archGroup.position.set(startPt.x, 0, startPt.z);
-    archGroup.rotation.y = startYaw;
+    archGroup.position.set(curStartPt.x, 0, curStartPt.z);
+    archGroup.rotation.y = curStartYaw;
     const pillarMat = dtm(
       new THREE.MeshStandardMaterial({ color: pillarColors[theme], roughness: 0.45 })
     );
@@ -2117,11 +2337,27 @@ export function buildKartTrack({
       themeGroup.add(lamp);
     }
 
-    // 6. Sharp-Turn Corner Chevron Indicator Signboards
+    // 6. Extra-Detailed Turns: Double-Post Chevron Boards, Stacked Tire Barriers & Inner Apex Markers
     const chevMat = dtm(new THREE.MeshBasicMaterial({ map: chevronTex }));
-    const signGeo = dtg(new THREE.BoxGeometry(1.75, 1.75, 0.16));
-    const signPostGeo = dtg(new THREE.CylinderGeometry(0.08, 0.08, 2.2, 6));
-    const SIGN_SAMPLES = 72;
+    const signGeo = dtg(new THREE.BoxGeometry(2.15, 1.85, 0.16));
+    const signPostGeo = dtg(new THREE.CylinderGeometry(0.08, 0.08, 2.3, 6));
+    const tireGeo = dtg(new THREE.CylinderGeometry(0.68, 0.68, 0.42, 12));
+    const tireDarkMat = dtm(
+      new THREE.MeshStandardMaterial({ color: pal.kerbA, roughness: 0.65 })
+    );
+    const tireLightMat = dtm(
+      new THREE.MeshStandardMaterial({ color: pal.kerbB, roughness: 0.58 })
+    );
+    const apexGeo = dtg(new THREE.BoxGeometry(1.1, 0.18, 2.2));
+    const apexMat = dtm(
+      new THREE.MeshStandardMaterial({
+        color: pal.lampGlow,
+        emissive: pal.lampHalo,
+        emissiveIntensity: 0.65,
+        roughness: 0.3,
+      })
+    );
+    const SIGN_SAMPLES = 96;
     for (let i = 0; i < SIGN_SAMPLES; i++) {
       const t0 = ((i - 1 + SIGN_SAMPLES) % SIGN_SAMPLES) / SIGN_SAMPLES;
       const t1 = i / SIGN_SAMPLES;
@@ -2130,23 +2366,65 @@ export function buildKartTrack({
       const tg1 = curve.getTangentAt(t1).normalize();
       const tg2 = curve.getTangentAt(t2).normalize();
       const crossY = tg0.z * tg2.x - tg0.x * tg2.z;
-      if (Math.abs(crossY) < 0.24) continue; // Only place on real bends!
+      const bend = Math.abs(crossY);
+      if (bend < 0.16) continue;
       const p = curve.getPointAt(t1);
       const outerSide = crossY > 0 ? 1 : -1;
       const nx = -tg1.z * outerSide;
       const nz = tg1.x * outerSide;
-      const sx = p.x + nx * (halfW + 2.0);
-      const sz = p.z + nz * (halfW + 2.0);
+      const sx = p.x + nx * (halfW + 2.25);
+      const sz = p.z + nz * (halfW + 2.25);
 
-      const sign = new THREE.Group();
-      sign.position.set(sx, 0, sz);
-      sign.rotation.y = Math.atan2(-tg1.x, -tg1.z);
-      const sp = new THREE.Mesh(signPostGeo, lampPoleMat);
-      sp.position.y = 1.1;
-      const board = new THREE.Mesh(signGeo, chevMat);
-      board.position.y = 2.05;
-      sign.add(sp, board);
-      themeGroup.add(sign);
+      // Avoid placing barriers overlapping another branch of the circuit
+      let overlapsRoad = false;
+      for (let k = 0; k < 120; k++) {
+        const dtDist = Math.abs(k / 120 - t1);
+        if (dtDist < 0.05 || dtDist > 0.95) continue;
+        const cp = curve.getPointAt(k / 120);
+        if ((sx - cp.x) ** 2 + (sz - cp.z) ** 2 < (halfW + 1.5) ** 2) {
+          overlapsRoad = true;
+          break;
+        }
+      }
+      if (!overlapsRoad) {
+        // Double-post chevron turn sign on sharper bends
+        if (bend >= 0.21) {
+          const sign = new THREE.Group();
+          sign.position.set(sx, 0, sz);
+          sign.rotation.y = Math.atan2(-tg1.x, -tg1.z);
+          [-0.75, 0.75].forEach((ox) => {
+            const sp = new THREE.Mesh(signPostGeo, lampPoleMat);
+            sp.position.set(ox, 1.15, 0);
+            sign.add(sp);
+          });
+          const board = new THREE.Mesh(signGeo, chevMat);
+          board.position.y = 2.18;
+          sign.add(board);
+          themeGroup.add(sign);
+        }
+        // Cushioned 3-tier tire stack barrier along outer edge of turns
+        const stack = new THREE.Group();
+        stack.position.set(p.x + nx * (halfW + 1.65), 0, p.z + nz * (halfW + 1.65));
+        for (let tier = 0; tier < 3; tier++) {
+          const tire = new THREE.Mesh(
+            tireGeo,
+            (tier + i) % 2 === 0 ? tireDarkMat : tireLightMat
+          );
+          tire.position.y = 0.21 + tier * 0.42;
+          stack.add(tire);
+        }
+        themeGroup.add(stack);
+      }
+
+      // Glowing raised inner-apex rumble markers along tight corners
+      if (bend >= 0.24) {
+        const ax = p.x - nx * (halfW + 0.35);
+        const az = p.z - nz * (halfW + 0.35);
+        const apex = new THREE.Mesh(apexGeo, apexMat);
+        apex.position.set(ax, 0.16, az);
+        apex.rotation.y = Math.atan2(tg1.x, tg1.z);
+        themeGroup.add(apex);
+      }
     }
 
     // 7. Theme-Specific Scenery Props
@@ -2560,21 +2838,14 @@ export function buildKartTrack({
 
   buildThemeScene('crimson');
 
-  // Pre-sample curve LUT (640 points) for fast, allocation-free closest-t & autopilot steering!
-  const LUT_N = 640;
-  const lutPts: THREE.Vector3[] = [];
-  const lutTans: THREE.Vector3[] = [];
-  for (let i = 0; i < LUT_N; i++) {
-    const t = i / LUT_N;
-    lutPts.push(curve.getPointAt(t));
-    lutTans.push(curve.getTangentAt(t).normalize());
-  }
-
   return {
     group: trackGroup,
-    curve,
+    get curve() {
+      return curve;
+    },
     trackWidth,
     turboPads,
+    jumpRamps,
     tomatoPickups,
     giantPurplePickup,
     shieldPickups,

@@ -13,6 +13,11 @@ export interface PrefectSnapshot {
 export interface SchoolNPCSystem {
   update: (dt: number, elapsed: number) => void;
   getPrefects: () => PrefectSnapshot[];
+  transformNearestToSheep: (
+    px: number,
+    pz: number,
+    maxRange: number
+  ) => { hit: boolean; name: string; x: number; z: number };
 }
 
 interface RotatingSlot {
@@ -48,6 +53,9 @@ interface NPCRig {
   wpIndex?: number;
   pauseTimer?: number;
   speed?: number;
+  // Fluffy sheep transformation (lasts until session exit)
+  sheeped?: boolean;
+  sheepGroup?: THREE.Group;
 }
 
 function getRoomDoorWaypoint(room: RoomSpec): THREE.Vector3 {
@@ -727,10 +735,126 @@ export function buildSchoolNPCs(deps: BuildNPCsDeps): SchoolNPCSystem {
   // =========================================================================
   const CYCLE_LEN = 54; // 54s full class + park + rotation loop
 
+  const buildCuteSheepRig = (
+    trackGeoFn: <T extends THREE.BufferGeometry>(g: T) => T,
+    trackMatFn: <T extends THREE.Material>(m: T) => T
+  ): THREE.Group => {
+    const sheep = new THREE.Group();
+    const woolMat = trackMatFn(
+      new THREE.MeshStandardMaterial({
+        color: 0xfffaf0,
+        roughness: 0.92,
+        emissive: 0xfff2e6,
+        emissiveIntensity: 0.14,
+      })
+    );
+    const faceMat = trackMatFn(
+      new THREE.MeshStandardMaterial({ color: 0x4b3d3a, roughness: 0.72 })
+    );
+    const pinkMat = trackMatFn(
+      new THREE.MeshStandardMaterial({ color: 0xffb3c9, roughness: 0.55 })
+    );
+    const eyeWhiteMat = trackMatFn(
+      new THREE.MeshBasicMaterial({ color: 0xffffff })
+    );
+    const eyePupilMat = trackMatFn(
+      new THREE.MeshBasicMaterial({ color: 0x1e1522 })
+    );
+    const puffGeo = trackGeoFn(new THREE.SphereGeometry(0.42, 10, 8));
+    const bodyCore = new THREE.Mesh(puffGeo, woolMat);
+    bodyCore.scale.set(1.25, 1.05, 1.55);
+    bodyCore.position.set(0, 0.72, 0);
+    sheep.add(bodyCore);
+    const puffs: Array<[number, number, number, number]> = [
+      [-0.36, 0.76, -0.22, 0.8],
+      [0.36, 0.76, -0.22, 0.8],
+      [-0.38, 0.72, 0.22, 0.76],
+      [0.38, 0.72, 0.22, 0.76],
+      [0, 1.05, -0.1, 0.82],
+      [0, 0.98, 0.34, 0.74],
+      [0, 0.72, -0.62, 0.52], // puffy tail
+    ];
+    for (const [px, py, pz, s] of puffs) {
+      const m = new THREE.Mesh(puffGeo, woolMat);
+      m.position.set(px, py, pz);
+      m.scale.setScalar(s);
+      sheep.add(m);
+    }
+    const legGeo = trackGeoFn(new THREE.CylinderGeometry(0.085, 0.075, 0.42, 8));
+    const legs: Array<[number, number]> = [
+      [-0.24, -0.34],
+      [0.24, -0.34],
+      [-0.24, 0.34],
+      [0.24, 0.34],
+    ];
+    for (const [lx, lz] of legs) {
+      const leg = new THREE.Mesh(legGeo, faceMat);
+      leg.position.set(lx, 0.21, lz);
+      sheep.add(leg);
+    }
+    const headGrp = new THREE.Group();
+    headGrp.position.set(0, 0.96, 0.68);
+    const headSphere = new THREE.Mesh(
+      trackGeoFn(new THREE.SphereGeometry(0.32, 12, 10)),
+      faceMat
+    );
+    headSphere.scale.set(0.95, 0.92, 1.15);
+    headGrp.add(headSphere);
+    const hairTuft = new THREE.Mesh(puffGeo, woolMat);
+    hairTuft.scale.set(0.56, 0.38, 0.52);
+    hairTuft.position.set(0, 0.26, -0.02);
+    headGrp.add(hairTuft);
+    const earGeo = trackGeoFn(new THREE.SphereGeometry(0.14, 8, 6));
+    const earL = new THREE.Mesh(earGeo, faceMat);
+    earL.scale.set(1.35, 0.52, 0.72);
+    earL.position.set(-0.34, 0.04, -0.04);
+    earL.rotation.z = 0.42;
+    const earR = new THREE.Mesh(earGeo, faceMat);
+    earR.scale.set(1.35, 0.52, 0.72);
+    earR.position.set(0.34, 0.04, -0.04);
+    earR.rotation.z = -0.42;
+    const blushL = new THREE.Mesh(
+      trackGeoFn(new THREE.SphereGeometry(0.06, 6, 6)),
+      pinkMat
+    );
+    blushL.position.set(-0.18, -0.07, 0.25);
+    const blushR = blushL.clone();
+    blushR.position.x = 0.18;
+    const nose = new THREE.Mesh(
+      trackGeoFn(new THREE.SphereGeometry(0.065, 8, 6)),
+      pinkMat
+    );
+    nose.position.set(0, -0.08, 0.34);
+    const eyeGeo = trackGeoFn(new THREE.SphereGeometry(0.088, 10, 8));
+    const pupilGeo = trackGeoFn(new THREE.SphereGeometry(0.056, 8, 6));
+    const glintGeo = trackGeoFn(new THREE.SphereGeometry(0.022, 6, 6));
+    for (const side of [-1, 1]) {
+      const ew = new THREE.Mesh(eyeGeo, eyeWhiteMat);
+      ew.position.set(side * 0.14, 0.06, 0.25);
+      const ep = new THREE.Mesh(pupilGeo, eyePupilMat);
+      ep.position.set(side * 0.14, 0.06, 0.31);
+      const eg = new THREE.Mesh(glintGeo, eyeWhiteMat);
+      eg.position.set(side * 0.115, 0.09, 0.355);
+      headGrp.add(ew, ep, eg);
+    }
+    headGrp.add(earL, earR, blushL, blushR, nose);
+    headGrp.name = 'SheepHead';
+    sheep.add(headGrp);
+    return sheep;
+  };
+
   const update = (dt: number, elapsed: number) => {
     for (let i = 0; i < npcs.length; i++) {
       const npc = npcs[i];
       const t = elapsed + npc.phaseOffset;
+
+      if (npc.sheeped && npc.sheepGroup) {
+        // Cute fluffy sheep stays transformed until exiting session, hopping happily around
+        npc.sheepGroup.position.y = Math.abs(Math.sin(t * 4.8)) * 0.18;
+        npc.sheepGroup.rotation.z = Math.sin(t * 4.8) * 0.05;
+        const shHead = npc.sheepGroup.getObjectByName('SheepHead');
+        if (shHead) shHead.rotation.x = Math.sin(t * 2.4) * 0.16;
+      }
 
       if (npc.role === 'prefect' && npc.waypoints && npc.wpIndex !== undefined) {
         if (npc.pauseTimer && npc.pauseTimer > 0) {
@@ -859,5 +983,44 @@ export function buildSchoolNPCs(deps: BuildNPCsDeps): SchoolNPCSystem {
       yaw: p.root.rotation.y,
     }));
 
-  return { update, getPrefects };
+  const transformNearestToSheep = (
+    px: number,
+    pz: number,
+    maxRange: number
+  ): { hit: boolean; name: string; x: number; z: number } => {
+    let best: NPCRig | null = null;
+    let bestD = maxRange;
+    for (let i = 0; i < npcs.length; i++) {
+      const npc = npcs[i];
+      if (npc.sheeped) continue;
+      const d = Math.hypot(npc.root.position.x - px, npc.root.position.z - pz);
+      if (d < bestD) {
+        bestD = d;
+        best = npc;
+      }
+    }
+    if (!best) return { hit: false, name: '', x: 0, z: 0 };
+    best.sheeped = true;
+    best.body.visible = false;
+    best.head.visible = false;
+    best.leftArm.visible = false;
+    best.rightArm.visible = false;
+    best.leftLeg.visible = false;
+    best.rightLeg.visible = false;
+    if (!best.sheepGroup) {
+      best.sheepGroup = buildCuteSheepRig(trackGeo, trackMat);
+      best.root.add(best.sheepGroup);
+    } else {
+      best.sheepGroup.visible = true;
+    }
+    best.interactive.label = `🐑 ${best.name} (Borreguito)`;
+    return {
+      hit: true,
+      name: best.name,
+      x: best.root.position.x,
+      z: best.root.position.z,
+    };
+  };
+
+  return { update, getPrefects, transformNearestToSheep };
 }

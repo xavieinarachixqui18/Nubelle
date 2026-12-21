@@ -178,7 +178,13 @@ export interface SchoolWorld {
   parkour: RainbowParkourSystem;
   getPrefects: () => PrefectSnapshot[];
   updateNPCs: (dt: number, elapsed: number) => void;
+  transformNearestNpcToSheep: (
+    px: number,
+    pz: number,
+    maxRange: number
+  ) => { hit: boolean; name: string; x: number; z: number };
   setRaceOnlyMode: (active: boolean) => void;
+  setParkourOnlyMode: (active: boolean) => void;
   updateDynamicProps: (
     dt: number,
     elapsed: number,
@@ -2354,28 +2360,38 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     }
   };
 
-  let raceOnlyActive = false;
+  let isolatedMode: 'none' | 'race' | 'parkour' = 'none';
   const savedWorldChildVis = new Map<THREE.Object3D, boolean>();
-  const setRaceOnlyMode = (active: boolean) => {
-    if (active === raceOnlyActive) return;
-    raceOnlyActive = active;
-    if (active) {
-      savedWorldChildVis.clear();
-      for (let i = 0; i < group.children.length; i++) {
-        const ch = group.children[i];
-        if (ch === kartTrack.group) continue;
-        savedWorldChildVis.set(ch, ch.visible);
-        ch.visible = false;
-      }
-      kartTrack.group.visible = true;
-      kartTrack.setRaceHorizonVisible(true);
-    } else {
+  const applyIsolatedMode = (next: 'none' | 'race' | 'parkour') => {
+    if (next === isolatedMode) return;
+    // Restore previous visibility first before switching or disabling
+    if (isolatedMode !== 'none') {
       savedWorldChildVis.forEach((wasVis, ch) => {
         ch.visible = wasVis;
       });
       savedWorldChildVis.clear();
       kartTrack.setRaceHorizonVisible(false);
+      parkour.setParkourHorizonVisible(false);
     }
+    isolatedMode = next;
+    if (next === 'race' || next === 'parkour') {
+      const keepGroup = next === 'race' ? kartTrack.group : parkour.group;
+      for (let i = 0; i < group.children.length; i++) {
+        const ch = group.children[i];
+        if (ch === keepGroup) continue;
+        savedWorldChildVis.set(ch, ch.visible);
+        ch.visible = false;
+      }
+      keepGroup.visible = true;
+      if (next === 'race') kartTrack.setRaceHorizonVisible(true);
+      else parkour.setParkourHorizonVisible(true);
+    }
+  };
+  const setRaceOnlyMode = (active: boolean) => {
+    applyIsolatedMode(active ? 'race' : isolatedMode === 'race' ? 'none' : isolatedMode);
+  };
+  const setParkourOnlyMode = (active: boolean) => {
+    applyIsolatedMode(active ? 'parkour' : isolatedMode === 'parkour' ? 'none' : isolatedMode);
   };
 
   return {
@@ -2401,15 +2417,21 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     parkour,
     getPrefects: npcSystem.getPrefects,
     updateNPCs: npcSystem.update,
+    transformNearestNpcToSheep: npcSystem.transformNearestToSheep,
     setRaceOnlyMode,
+    setParkourOnlyMode,
     updateDynamicProps: (
       dt: number,
       elapsed: number,
       activeSeesawId?: string | null,
       seesawBoostPhase = 0
     ) => {
-      if (raceOnlyActive) {
+      if (isolatedMode === 'race') {
         kartTrack.update(elapsed, dt);
+        return;
+      }
+      if (isolatedMode === 'parkour') {
+        parkour.update(elapsed);
         return;
       }
       for (let i = 0; i < breakables.length; i++) {

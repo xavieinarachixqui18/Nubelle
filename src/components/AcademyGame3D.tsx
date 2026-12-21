@@ -185,7 +185,7 @@ const SHOP_CATALOG: ShopCatalogItem[] = [
   {
     id: 'starWand',
     name: 'Varita Estrella',
-    desc: 'Varita mágica flotante en tu mano.',
+    desc: 'Varita mágica: convierte un NPC o enemigo en borrego lindo cada 10 min.',
     price: 5,
     emoji: '🪄',
   },
@@ -1298,6 +1298,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   }>({ highJump: 0, superSpeed: 0, tinyMode: 0, cloudFloat: 0 });
   const cloudHoldRef = useRef(false);
   const cloudHoldP2Ref = useRef(false);
+  const wandSheepCdRef = useRef(0);
+  const wandSheepSpellQueuedRef = useRef(false);
+  const [wandSheepCdHud, setWandSheepCdHud] = useState(0);
   const parkourCheckpointRef = useRef<{ maxIdx: number; cooldown: number }>({
     maxIdx: -1,
     cooldown: 0,
@@ -6793,6 +6796,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         } else if (isP1 && economyRef.current.equipped.speedBoost) {
           baseSpeed = 14.5;
         }
+        // Inside Parkour, reduce airborne horizontal reach by 15% (pairs with +30% jump height)
+        if (!actor.grounded && world.parkour.isInCourseBounds(actor.x, actor.z)) {
+          baseSpeed *= 0.85;
+        }
         if (
           powerUpsRef.current.cloudFloat > 0 ||
           (isP1 && cloudActiveRef.current && cloudFuelSecRef.current > 0)
@@ -6989,7 +6996,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 14);
           } else if ((actor.grounded || actor.coyoteTimer > 0) && !actor.sittingOn) {
             const hasHighJump = isP1 && powerUpsRef.current.highJump > 0;
-            actor.vy = hasHighJump ? 15.2 : inParkourZone ? 9.4 : 8.2;
+            // Parkour jump tuned: +30% peak height (2.34m vs 1.80m) & -15% reach (6.85m vs 8.06m)
+            actor.vy = hasHighJump ? 15.6 : inParkourZone ? 12.22 : 8.2;
             actor.grounded = false;
             actor.coyoteTimer = 0;
             actor.jumpBufferTimer = 0;
@@ -7037,7 +7045,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               actor.vy -= 4.5 * delta;
               actor.vy = Math.max(actor.vy, -2.4);
             } else if (!holdingFloat) {
-              actor.vy -= (inParkourZone ? 24.5 : 21.0) * delta;
+              actor.vy -= (inParkourZone ? 31.85 : 21.0) * delta;
             }
             actor.y += actor.vy * delta;
             // Re-check surface at new Y while descending so moving/rotating tops catch cleanly
@@ -7430,6 +7438,90 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     };
 
     let prevRaceOnlyMode = false;
+    let prevParkourOnlyMode = false;
+    const kartAirMap = new WeakMap<object, { y: number; vy: number; rampCd: number }>();
+    const getKartAir = (ks: object) => {
+      let st = kartAirMap.get(ks);
+      if (!st) {
+        st = { y: 0, vy: 0, rampCd: 0 };
+        kartAirMap.set(ks, st);
+      }
+      return st;
+    };
+    const sheepedRemoteIds = new Set<string>();
+    const sheepRemoteMeshes = new Map<string, THREE.Group>();
+    const buildRemoteCuteSheep = (): THREE.Group => {
+      const g = new THREE.Group();
+      const woolMat = new THREE.MeshStandardMaterial({
+        color: 0xfffaf0,
+        roughness: 0.92,
+        emissive: 0xfff2e6,
+        emissiveIntensity: 0.14,
+      });
+      const faceMat = new THREE.MeshStandardMaterial({ color: 0x4b3d3a, roughness: 0.72 });
+      const pinkMat = new THREE.MeshStandardMaterial({ color: 0xffb3c9, roughness: 0.55 });
+      const ewMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const epMat = new THREE.MeshBasicMaterial({ color: 0x1e1522 });
+      const puffGeo = new THREE.SphereGeometry(0.42, 10, 8);
+      const core = new THREE.Mesh(puffGeo, woolMat);
+      core.scale.set(1.25, 1.05, 1.55);
+      core.position.set(0, 0.72, 0);
+      g.add(core);
+      for (const [px, py, pz, s] of [
+        [-0.36, 0.76, -0.22, 0.8],
+        [0.36, 0.76, -0.22, 0.8],
+        [-0.38, 0.72, 0.22, 0.76],
+        [0.38, 0.72, 0.22, 0.76],
+        [0, 1.05, -0.1, 0.82],
+        [0, 0.98, 0.34, 0.74],
+        [0, 0.72, -0.62, 0.52],
+      ]) {
+        const m = new THREE.Mesh(puffGeo, woolMat);
+        m.position.set(px, py, pz);
+        m.scale.setScalar(s);
+        g.add(m);
+      }
+      const legGeo = new THREE.CylinderGeometry(0.085, 0.075, 0.42, 8);
+      for (const [lx, lz] of [[-0.24, -0.34], [0.24, -0.34], [-0.24, 0.34], [0.24, 0.34]]) {
+        const leg = new THREE.Mesh(legGeo, faceMat);
+        leg.position.set(lx, 0.21, lz);
+        g.add(leg);
+      }
+      const head = new THREE.Group();
+      head.position.set(0, 0.96, 0.68);
+      head.name = 'SheepHead';
+      const hs = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), faceMat);
+      hs.scale.set(0.95, 0.92, 1.15);
+      const tuft = new THREE.Mesh(puffGeo, woolMat);
+      tuft.scale.set(0.56, 0.38, 0.52);
+      tuft.position.set(0, 0.26, -0.02);
+      const earGeo = new THREE.SphereGeometry(0.14, 8, 6);
+      const earL = new THREE.Mesh(earGeo, faceMat);
+      earL.scale.set(1.35, 0.52, 0.72);
+      earL.position.set(-0.34, 0.04, -0.04);
+      earL.rotation.z = 0.42;
+      const earR = new THREE.Mesh(earGeo, faceMat);
+      earR.scale.set(1.35, 0.52, 0.72);
+      earR.position.set(0.34, 0.04, -0.04);
+      earR.rotation.z = -0.42;
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), pinkMat);
+      nose.position.set(0, -0.08, 0.34);
+      const eyeGeo = new THREE.SphereGeometry(0.088, 10, 8);
+      const pupilGeo = new THREE.SphereGeometry(0.056, 8, 6);
+      const glintGeo = new THREE.SphereGeometry(0.022, 6, 6);
+      for (const side of [-1, 1]) {
+        const ew = new THREE.Mesh(eyeGeo, ewMat);
+        ew.position.set(side * 0.14, 0.06, 0.25);
+        const ep = new THREE.Mesh(pupilGeo, epMat);
+        ep.position.set(side * 0.14, 0.06, 0.31);
+        const eg = new THREE.Mesh(glintGeo, ewMat);
+        eg.position.set(side * 0.115, 0.09, 0.355);
+        head.add(ew, ep, eg);
+      }
+      head.add(hs, tuft, earL, earR, nose);
+      g.add(head);
+      return g;
+    };
     const tick = () => {
       if (disposed) return;
       if (isPageHidden) {
@@ -10050,10 +10142,24 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       const inKartDarkForest =
         kartRaceRef.current.active && kartRaceRef.current.trackTheme === 'dark_forest';
       const inKartRace = kartRaceRef.current.active;
-      if (inKartRace !== prevRaceOnlyMode) {
+      const inParkourOnly =
+        !inKartRace &&
+        !tomatoSoccerRef.current.active &&
+        !jumpRopeRef.current.active &&
+        !tagRef.current.active &&
+        !miniScreamRef.current.active &&
+        player.z >= RAINBOW_PARKOUR_ARENA.startZ - 2 &&
+        world.parkour.isInCourseBounds(player.x, player.z);
+      if (inKartRace !== prevRaceOnlyMode || inParkourOnly !== prevParkourOnlyMode) {
         prevRaceOnlyMode = inKartRace;
-        world.setRaceOnlyMode(inKartRace);
-        const targetFar = inKartRace ? 310 : 360;
+        prevParkourOnlyMode = inParkourOnly;
+        if (inKartRace) world.setRaceOnlyMode(true);
+        else if (inParkourOnly) world.setParkourOnlyMode(true);
+        else {
+          world.setRaceOnlyMode(false);
+          world.setParkourOnlyMode(false);
+        }
+        const targetFar = inKartRace ? 310 : inParkourOnly ? 240 : 360;
         camera.far = targetFar;
         camera.updateProjectionMatrix();
         if (camera2) {
@@ -10122,9 +10228,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 ? 0.0052
                 : inKartRace
                   ? 0.0048
-                  : inSunsetSoccer
-                    ? 0.0032
-                    : weatherFogBase;
+                  : inParkourOnly
+                    ? 0.0042
+                    : inSunsetSoccer
+                      ? 0.0032
+                      : weatherFogBase;
         scene.fog.density = THREE.MathUtils.damp(
           scene.fog.density,
           targetFog,
@@ -11240,8 +11348,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             kState.missileTimer = Math.max(0, kState.missileTimer - delta);
           }
 
+          const air = getKartAir(kState);
+          air.rampCd = Math.max(0, air.rampCd - delta);
           if (kr.phase !== 'racing') {
             kState.speed = 0;
+            air.y = 0;
+            air.vy = 0;
+            air.rampCd = 0;
             return;
           }
 
@@ -11337,6 +11450,55 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   settingsRef.current.sfxEnabled,
                   settingsRef.current.volume
                 );
+              }
+            }
+          }
+
+          // Track Jump Ramps & Airborne Kart Physics
+          let onRampSurfY = -1;
+          for (let r = 0; r < world.kartTrack.jumpRamps.length; r++) {
+            const ramp = world.kartTrack.jumpRamps[r];
+            const dx = kState.x - ramp.x;
+            const dz = kState.z - ramp.z;
+            const rc = Math.cos(ramp.yaw);
+            const rs = Math.sin(ramp.yaw);
+            const lx = dx * rc - dz * rs;
+            const lz = dx * rs + dz * rc;
+            if (Math.abs(lx) <= ramp.width * 0.5 + 0.65 && Math.abs(lz) <= ramp.length * 0.55) {
+              const frac = THREE.MathUtils.clamp((lz + ramp.length * 0.5) / ramp.length, 0, 1);
+              const surfY = frac * ramp.height;
+              if (surfY > onRampSurfY) onRampSurfY = surfY;
+              if (lz >= ramp.length * 0.16 && Math.abs(kState.speed) > 7.5 && air.rampCd <= 0) {
+                air.vy = 11.4 + Math.min(4.8, Math.abs(kState.speed) * 0.14);
+                air.y = Math.max(air.y, surfY);
+                air.rampCd = 0.68;
+                kState.speed = Math.max(kState.speed, 28.5);
+                if (isP1) {
+                  retroAudio.playSillyBoing(
+                    settingsRef.current.sfxEnabled,
+                    settingsRef.current.volume
+                  );
+                  triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
+                  showToast('🛫 ¡Salto de rampa!');
+                }
+                spawnRainbowTrail(kState.x, air.y + 0.4, kState.z, Math.floor(Math.random() * 6), 0, 1.5, 0, 0.55);
+              }
+            }
+          }
+          if (air.y > 0 || air.vy > 0 || onRampSurfY >= 0) {
+            if (onRampSurfY > air.y && air.vy <= 0.1) {
+              air.y = onRampSurfY;
+              air.vy = 0;
+            } else {
+              air.vy -= 26.0 * delta;
+              air.y += air.vy * delta;
+              const floorY = Math.max(0, onRampSurfY);
+              if (air.y <= floorY) {
+                air.y = floorY;
+                if (air.vy < -5 && floorY === 0) {
+                  spawnShards(kState.x, 0.15, kState.z, 'door', 4);
+                }
+                air.vy = 0;
               }
             }
           }
@@ -11805,9 +11967,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           driverRig: NubelleRig | null,
           driverActor: PlayerRuntime | null
         ) => {
-          rig.root.position.set(kState.x, 0, kState.z);
+          const air = getKartAir(kState);
+          rig.root.position.set(kState.x, air.y, kState.z);
           rig.root.rotation.y = kState.yaw;
           rig.bodyGroup.rotation.y = kState.spinTimer > 0 ? kState.spinAccum : 0;
+          rig.bodyGroup.rotation.x =
+            air.y > 0.04 ? THREE.MathUtils.clamp(-air.vy * 0.032, -0.34, 0.3) : 0;
           rig.setShield(kState.shieldTimer > 0);
           rig.setMissileMode(kState.missileTimer > 0, t);
           const wheelSpin = kState.speed * delta * 1.4;
@@ -11828,12 +11993,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           if (driverActor) {
             driverActor.x = kState.x;
             driverActor.z = kState.z;
-            driverActor.y = 0.55;
+            driverActor.y = 0.55 + air.y;
             driverActor.yaw = kState.yaw + (kState.spinTimer > 0 ? kState.spinAccum : 0);
           }
           if (driverRig) {
             driverRig.root.scale.setScalar(0.56);
-            driverRig.root.position.set(kState.x, 0.56, kState.z);
+            driverRig.root.position.set(kState.x, 0.56 + air.y, kState.z);
             driverRig.root.rotation.y =
               kState.yaw + (kState.spinTimer > 0 ? kState.spinAccum : 0);
             driverRig.root.rotation.z = 0;
@@ -12128,6 +12293,27 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         while (yDiff < -Math.PI) yDiff += Math.PI * 2;
         rp.renderYaw += yDiff * Math.min(1, delta * 12);
 
+        const isRemoteSheep = sheepedRemoteIds.has(rp.state.id);
+        rp.rig.root.visible = !isRemoteSheep;
+        let sheepM = sheepRemoteMeshes.get(rp.state.id);
+        if (isRemoteSheep) {
+          if (!sheepM) {
+            sheepM = buildRemoteCuteSheep();
+            scene.add(sheepM);
+            sheepRemoteMeshes.set(rp.state.id, sheepM);
+          }
+          sheepM.visible = true;
+          sheepM.position.set(
+            rp.renderX,
+            rp.renderY + Math.abs(Math.sin(t * 4.8)) * 0.18,
+            rp.renderZ
+          );
+          sheepM.rotation.y = rp.renderYaw;
+          sheepM.rotation.z = Math.sin(t * 4.8) * 0.05;
+          const shHead = sheepM.getObjectByName('SheepHead');
+          if (shHead) shHead.rotation.x = Math.sin(t * 2.4) * 0.16;
+          return;
+        }
         rp.rig.root.position.set(rp.renderX, rp.renderY, rp.renderZ);
         rp.rig.root.rotation.y = rp.renderYaw;
         if (rp.dodgeTimer > 0) {
@@ -12281,8 +12467,80 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
-      // 4. Update NPCs, Seesaws, Coins & Break Shards (skip heavy NPC simulation during Kart Race)
-      if (!inKartRace) {
+      // OXXO Magic Wand: Fluffy Cute Sheep Spell (10-minute cooldown, lasts until exiting session)
+      if (wandSheepCdRef.current > 0) {
+        wandSheepCdRef.current = Math.max(0, wandSheepCdRef.current - delta);
+      }
+      if (wandSheepSpellQueuedRef.current) {
+        wandSheepSpellQueuedRef.current = false;
+        if (!economyRef.current.equipped.starWand) {
+          showToast('🪄 Compra y equipa la Varita Estrella en el OXXO');
+        } else if (wandSheepCdRef.current > 0) {
+          const left = Math.ceil(wandSheepCdRef.current);
+          const mm = Math.floor(left / 60);
+          const ss = String(left % 60).padStart(2, '0');
+          showToast(`🪄 La varita recarga en ${mm}:${ss}`);
+        } else {
+          // Find nearest untransformed remote enemy/player or NPC within 16m
+          let bestRemId: string | null = null;
+          let bestRemName = '';
+          let bestRemX = 0;
+          let bestRemZ = 0;
+          let bestRemDist = 16;
+          remotePlayers.forEach((rp, rid) => {
+            if (sheepedRemoteIds.has(rid)) return;
+            const d = Math.hypot(rp.renderX - player.x, rp.renderZ - player.z);
+            if (d < bestRemDist) {
+              bestRemDist = d;
+              bestRemId = rid;
+              bestRemName = rp.state.name || 'Jugador';
+              bestRemX = rp.renderX;
+              bestRemZ = rp.renderZ;
+            }
+          });
+          const npcHit = world.transformNearestNpcToSheep(player.x, player.z, bestRemDist);
+          if (npcHit.hit) {
+            wandSheepCdRef.current = 600;
+            spawnShards(npcHit.x, 1.0, npcHit.z, 'window', 14);
+            retroAudio.playSillyBoing(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            retroAudio.playPowerup(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 34);
+            showToast(`🐑 ¡Convertiste a ${npcHit.name} en un borrego lindo y peludo!`);
+          } else if (bestRemId) {
+            sheepedRemoteIds.add(bestRemId);
+            wandSheepCdRef.current = 600;
+            spawnShards(bestRemX, 1.0, bestRemZ, 'window', 14);
+            retroAudio.playSillyBoing(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            retroAudio.playPowerup(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 34);
+            showToast(`🐑 ¡Convertiste a ${bestRemName} en un borrego lindo y peludo!`);
+          } else {
+            showToast('🪄 Acércate a un NPC o jugador para convertirlo en borrego');
+          }
+        }
+      }
+      // Clean up orphan sheep meshes if a remote player disconnects
+      sheepRemoteMeshes.forEach((mesh, rid) => {
+        if (!remotePlayers.has(rid)) {
+          scene.remove(mesh);
+          sheepRemoteMeshes.delete(rid);
+        }
+      });
+
+      // 4. Update NPCs, Seesaws, Coins & Break Shards (skip heavy NPC simulation during Kart Race or Parkour)
+      if (!inKartRace && !inParkourOnly) {
         world.updateNPCs(delta, t);
       }
       const activeSeesawId =
@@ -13362,6 +13620,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }
           return { player: pl, pet: pt, cloudFuel: cf, cloudActive: ca, regenActive: ra };
         });
+        const wsLeft = Math.ceil(wandSheepCdRef.current);
+        setWandSheepCdHud((prev) => (prev === wsLeft ? prev : wsLeft));
 
         if (kartRaceRef.current.active) {
           const krNow = kartRaceRef.current;
@@ -16151,6 +16411,29 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               </div>
             ) : (
               <div className="flex items-center gap-2">
+                {economy.equipped.starWand && (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      wandSheepSpellQueuedRef.current = true;
+                    }}
+                    className={`min-h-[52px] px-3 border-2 border-white shadow-[3px_3px_0_rgba(120,60,180,0.45)] font-pixel text-xs flex items-center gap-1 active:scale-95 transition-transform ${
+                      wandSheepCdHud > 0
+                        ? 'bg-[#d8cce8] text-[#534266]'
+                        : 'bg-[#fff2a6] hover:bg-[#ffe86b] text-[#5b3b00]'
+                    }`}
+                    title="Varita Mágica: convierte en borrego lindo y peludo (recarga 10 min)"
+                    aria-label="Convertir en borrego"
+                  >
+                    <span>🐑</span>
+                    <span>
+                      {wandSheepCdHud > 0
+                        ? `${Math.floor(wandSheepCdHud / 60)}:${String(wandSheepCdHud % 60).padStart(2, '0')}`
+                        : 'Borrego'}
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onPointerDown={(e) => {
