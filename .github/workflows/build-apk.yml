@@ -88,13 +88,13 @@ jobs:
               }
               if (!m.includes("android:screenOrientation=")) {
                 m = m.replace(
-                  /<activity([^>]*MainActivity[^>]*)>/,
-                  `<activity$1 android:screenOrientation="portrait">`
+                  "android:name=\".MainActivity\"",
+                  "android:name=\".MainActivity\"\n            android:screenOrientation=\"portrait\""
                 );
               }
               m = m.replace(
                 /android:configChanges="[^"]*"/,
-                `android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"`
+                `android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode|navigation"`
               );
               fs.writeFileSync(mp, m);
             }
@@ -117,43 +117,61 @@ jobs:
             if (mainActPath) {
               let java = fs.readFileSync(mainActPath, "utf8");
               if (!java.includes("AndroidOrientation")) {
+                const extraImports = [
+                  "import android.content.pm.ActivityInfo;",
+                  "import android.webkit.JavascriptInterface;",
+                ];
+                if (!java.includes("import android.os.Bundle;")) {
+                  extraImports.push("import android.os.Bundle;");
+                }
+                extraImports.push("import com.getcapacitor.BridgeActivity;");
                 java = java.replace(
                   "import com.getcapacitor.BridgeActivity;",
-                  [
-                    "import android.content.pm.ActivityInfo;",
-                    "import android.os.Bundle;",
-                    "import android.webkit.JavascriptInterface;",
-                    "import com.getcapacitor.BridgeActivity;"
-                  ].join("\n")
+                  extraImports.join("\n")
                 );
-                java = java.replace(
-                  /public class MainActivity extends BridgeActivity\s*\{/,
-                  [
-                    "public class MainActivity extends BridgeActivity {",
-                    "    @Override",
-                    "    public void onCreate(Bundle savedInstanceState) {",
-                    "        super.onCreate(savedInstanceState);",
-                    "        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);",
-                    "        if (getBridge() != null && getBridge().getWebView() != null) {",
-                    "            getBridge().getWebView().addJavascriptInterface(new Object() {",
-                    "                @JavascriptInterface",
-                    "                public void setOrientation(final String mode) {",
-                    "                    runOnUiThread(new Runnable() {",
-                    "                        @Override",
-                    "                        public void run() {",
-                    "                            if (\"landscape\".equals(mode)) {",
-                    "                                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);",
-                    "                            } else {",
-                    "                                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);",
-                    "                            }",
-                    "                        }",
-                    "                    });",
-                    "                }",
-                    "            }, \"AndroidOrientation\");",
-                    "        }",
-                    "    }"
-                  ].join("\n")
-                );
+                const orientationBody = [
+                  "        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);",
+                  "        if (getBridge() != null && getBridge().getWebView() != null) {",
+                  "            getBridge().getWebView().addJavascriptInterface(new Object() {",
+                  "                @JavascriptInterface",
+                  "                public void setOrientation(final String mode) {",
+                  "                    runOnUiThread(new Runnable() {",
+                  "                        @Override",
+                  "                        public void run() {",
+                  "                            if (\"landscape\".equals(mode)) {",
+                  "                                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);",
+                  "                            } else {",
+                  "                                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);",
+                  "                            }",
+                  "                        }",
+                  "                    });",
+                  "                }",
+                  "            }, \"AndroidOrientation\");",
+                  "        }"
+                ].join("\n");
+                if (java.includes("EdgeToEdge.enable(this);")) {
+                  java = java.replace(
+                    "EdgeToEdge.enable(this);",
+                    "EdgeToEdge.enable(this);\n" + orientationBody
+                  );
+                } else if (java.includes("super.onCreate(savedInstanceState);")) {
+                  java = java.replace(
+                    "super.onCreate(savedInstanceState);",
+                    "super.onCreate(savedInstanceState);\n" + orientationBody
+                  );
+                } else {
+                  java = java.replace(
+                    /public class MainActivity extends BridgeActivity\s*\{/,
+                    [
+                      "public class MainActivity extends BridgeActivity {",
+                      "    @Override",
+                      "    public void onCreate(Bundle savedInstanceState) {",
+                      "        super.onCreate(savedInstanceState);",
+                      orientationBody,
+                      "    }"
+                    ].join("\n")
+                  );
+                }
                 fs.writeFileSync(mainActPath, java);
               }
             }
