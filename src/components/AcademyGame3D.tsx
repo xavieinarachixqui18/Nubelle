@@ -2133,6 +2133,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     progressPct: number;
     falls: number;
     opponentName: string;
+    retro2dSec: number;
   }>({
     active: false,
     phase: 'countdown',
@@ -2141,6 +2142,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     progressPct: 0,
     falls: 0,
     opponentName: '',
+    retro2dSec: 0,
   });
   const [equilibrionWinner, setEquilibrionWinner] = useState<{
     winnerName: string;
@@ -2157,6 +2159,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     p1Zone: 'bank' | 'chain' | 'sway' | 'skull' | 'finish';
     opponentName: string;
     isLocal: boolean;
+    retro2dTimer: number;
   }>({
     active: false,
     phase: 'idle',
@@ -2165,6 +2168,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     p1Zone: 'bank',
     opponentName: '',
     isLocal: false,
+    retro2dTimer: 0,
   });
   const equilibrionStartQueueRef = useRef<{
     opponentName: string;
@@ -2717,6 +2721,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       p1Zone: 'bank',
       opponentName: '',
       isLocal: isLocalSplit,
+      retro2dTimer: 0,
     };
     setEquilibrionHud({
       active: false,
@@ -2726,6 +2731,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       progressPct: 0,
       falls: 0,
       opponentName: '',
+      retro2dSec: 0,
     });
     setEquilibrionWinner(null);
 
@@ -2924,6 +2930,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.02;
     scene.add(sun);
+
+    // Dynamic lighting used during Equilibrion 8-bit 2D power-up mode
+    const retroDynamicLight = new THREE.PointLight(0xff5a1f, 0, 52, 1.35);
+    const retroRimLight = new THREE.PointLight(0x00f5ff, 0, 42, 1.45);
+    scene.add(retroDynamicLight);
+    scene.add(retroRimLight);
 
     const maxAniso = Math.min(isMobile ? 2 : 4, renderer.capabilities.getMaxAnisotropy());
     const world: SchoolWorld = buildSchoolWorld(maxAniso);
@@ -4866,7 +4878,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             if (iWon) {
               setEconomy((prev) => ({
                 ...prev,
-                coins: prev.coins + 25,
+                coins: prev.coins + 100,
                 rewardCookies: (prev.rewardCookies || 0) + 1,
               }));
               retroAudio.playSuccess(
@@ -4874,7 +4886,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 settingsRef.current.volume
               );
               triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 40);
-              showToast('🏆 ¡Ganaste Lanzamiento de Manzanotas! +25 monedas');
+              showToast('🏆 ¡Ganaste Lanzamiento de Manzanotas! +100 monedas');
             } else {
               retroAudio.playFail(
                 settingsRef.current.sfxEnabled,
@@ -5035,14 +5047,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             if (iWon) {
               setEconomy((prev) => ({
                 ...prev,
-                coins: prev.coins + 25,
+                coins: prev.coins + 100,
                 rewardCookies: (prev.rewardCookies || 0) + 1,
               }));
               retroAudio.playSuccess(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
               );
-              showToast('🏆 ¡Sobreviviste a la cuerda! +25 monedas');
+              showToast('🏆 ¡Sobreviviste a la cuerda! +100 monedas');
             } else {
               retroAudio.playRopeSnap(
                 settingsRef.current.sfxEnabled,
@@ -5275,7 +5287,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             if (iWon) {
               setEconomy((prev) => ({
                 ...prev,
-                coins: prev.coins + 50,
+                coins: prev.coins + 100,
                 rainbowHeartCups: (prev.rainbowHeartCups || 0) + 1,
                 rewardCookies: (prev.rewardCookies || 0) + 1,
               }));
@@ -5283,7 +5295,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
               );
-              showToast('🏆💖 ¡Ganaste la Copa Corazón Arcoíris! (+1 copa, +50 monedas)');
+              showToast('🏆💖 ¡Ganaste la Copa Corazón Arcoíris! (+1 copa, +100 monedas)');
             } else {
               retroAudio.playFail(
                 settingsRef.current.sfxEnabled,
@@ -5368,14 +5380,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             if (iWon) {
               setEconomy((prev) => ({
                 ...prev,
-                coins: prev.coins + 25,
+                coins: prev.coins + 100,
                 rewardCookies: (prev.rewardCookies || 0) + 1,
               }));
               retroAudio.playSuccess(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
               );
-              showToast('🏆 ¡Ganaste Encontrar al Conejo! +25 monedas');
+              showToast('🏆 ¡Ganaste Encontrar al Conejo! +100 monedas');
             } else {
               retroAudio.playFail(
                 settingsRef.current.sfxEnabled,
@@ -5511,14 +5523,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             if (iWon) {
               setEconomy((prev) => ({
                 ...prev,
-                coins: prev.coins + 25,
+                coins: prev.coins + 100,
                 rewardCookies: (prev.rewardCookies || 0) + 1,
               }));
               retroAudio.playSuccess(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
               );
-              showToast('🏆 ¡Ganaste El Piso es Lava! +25 monedas');
+              showToast('🏆 ¡Ganaste El Piso es Lava! +100 monedas');
             } else {
               retroAudio.playLavaBurn(
                 settingsRef.current.sfxEnabled,
@@ -5696,14 +5708,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             if (iWon) {
               setEconomy((prev) => ({
                 ...prev,
-                coins: prev.coins + 25,
+                coins: prev.coins + 100,
                 rewardCookies: (prev.rewardCookies || 0) + 1,
               }));
               retroAudio.playSuccess(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
               );
-              showToast('🏆 ¡Sobreviviste al Scream Gigante! +25 monedas');
+              showToast('🏆 ¡Sobreviviste al Scream Gigante! +100 monedas');
             } else {
               retroAudio.playFail(
                 settingsRef.current.sfxEnabled,
@@ -5870,14 +5882,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             if (iWon) {
               setEconomy((prev) => ({
                 ...prev,
-                coins: prev.coins + 25,
+                coins: prev.coins + 100,
                 rewardCookies: (prev.rewardCookies || 0) + 1,
               }));
               retroAudio.playSuccess(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
               );
-              showToast('🏆 ¡Ganaste Las Traes! +25 monedas');
+              showToast('🏆 ¡Ganaste Las Traes! +100 monedas');
             } else {
               retroAudio.playFail(
                 settingsRef.current.sfxEnabled,
@@ -6005,14 +6017,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             if (iWon) {
               setEconomy((prev) => ({
                 ...prev,
-                coins: prev.coins + 35,
+                coins: prev.coins + 100,
                 rewardCookies: (prev.rewardCookies || 0) + 1,
               }));
               retroAudio.playSuccess(
                 settingsRef.current.sfxEnabled,
                 settingsRef.current.volume
               );
-              showToast('🏆 ¡Ganaste Fútbol Tomate 2v2! +35 monedas');
+              showToast('🏆 ¡Ganaste Fútbol Tomate 2v2! +100 monedas');
             } else {
               retroAudio.playFail(
                 settingsRef.current.sfxEnabled,
@@ -7308,10 +7320,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const normX = moveX / Math.max(1, mag);
         const normZ = moveZ / Math.max(1, mag);
 
-        const forwardX = -Math.sin(cs.yaw);
-        const forwardZ = -Math.cos(cs.yaw);
-        const rightX = Math.cos(cs.yaw);
-        const rightZ = -Math.sin(cs.yaw);
+        const eq2dActive = isP1 && equilibrionRef.current.active && equilibrionRef.current.retro2dTimer > 0;
+        const moveYaw = eq2dActive ? -Math.PI / 2 : cs.yaw;
+        const forwardX = -Math.sin(moveYaw);
+        const forwardZ = -Math.cos(moveYaw);
+        const rightX = Math.cos(moveYaw);
+        const rightZ = -Math.sin(moveYaw);
 
         const worldMoveX = rightX * normX - forwardX * normZ;
         const worldMoveZ = rightZ * normX - forwardZ * normZ;
@@ -7549,7 +7563,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           } else if ((actor.grounded || actor.coyoteTimer > 0) && !actor.sittingOn) {
             const hasHighJump = isP1 && powerUpsRef.current.highJump > 0;
             // Parkour jump tuned: +30% peak height (2.34m vs 1.80m) & -15% reach (6.85m vs 8.06m)
-            actor.vy = hasHighJump ? 15.6 : inParkourZone ? 12.22 : 8.2;
+            // Equilibrion jump boosted so all 12 stepped high/low chain transitions are crisp & clearable
+            actor.vy = hasHighJump ? 15.6 : inEquilibrion ? 11.4 : inParkourZone ? 12.22 : 8.2;
             actor.grounded = false;
             actor.coyoteTimer = 0;
             actor.jumpBufferTimer = 0;
@@ -7846,27 +7861,48 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         return;
       }
 
+      // Equilibrion 2D lateral side-view camera when 8-bit retro power-up is active
+      if (isP1 && equilibrionRef.current.active && equilibrionRef.current.retro2dTimer > 0) {
+        const desiredCamX = actor.x - 22.0;
+        const desiredCamY = actor.y + 3.2;
+        const desiredCamZ = actor.z;
+        cam.position.x = THREE.MathUtils.damp(cam.position.x, desiredCamX, 9, delta);
+        cam.position.y = THREE.MathUtils.damp(cam.position.y, desiredCamY, 9, delta);
+        cam.position.z = THREE.MathUtils.damp(cam.position.z, desiredCamZ, 9, delta);
+        if (Math.abs(cam.fov - 38) > 0.2) {
+          cam.fov = THREE.MathUtils.damp(cam.fov, 38, 7, delta);
+          cam.updateProjectionMatrix();
+        }
+        _tmpVec.set(actor.x, actor.y + 1.5, actor.z);
+        cam.lookAt(_tmpVec);
+        return;
+      }
+
       const isMiniDwarf = miniScreamRef.current.active;
+      const isScreamGiantPlayer =
+        isMiniDwarf && miniScreamRef.current.playerIsScream && !miniScreamRef.current.mimicActive;
       const isTiny = isP1 && powerUpsRef.current.tinyMode > 0;
-      const targetDist = isMiniDwarf
-        ? Math.min(cs.distance, 5.4)
-        : isTiny
-          ? Math.min(cs.distance, 1.35)
-          : cs.distance;
+      const targetDist = isScreamGiantPlayer
+        ? 18.5
+        : isMiniDwarf
+          ? Math.min(cs.distance, 5.4)
+          : isTiny
+            ? Math.min(cs.distance, 1.35)
+            : cs.distance;
       cs.effectiveDist = THREE.MathUtils.damp(
         cs.effectiveDist,
         targetDist,
         9,
         delta
       );
-      const targetNear = isMiniDwarf ? 0.08 : isTiny ? 0.04 : 0.15;
+      const targetNear = isScreamGiantPlayer ? 0.25 : isMiniDwarf ? 0.08 : isTiny ? 0.04 : 0.15;
       if (Math.abs(cam.near - targetNear) > 0.005) {
         cam.near = targetNear;
         cam.updateProjectionMatrix();
       }
 
       const lookX = actor.x;
-      const lookY = actor.y + (isMiniDwarf ? 0.55 : isTiny ? 0.16 : 1.32);
+      const lookY = actor.y + (isScreamGiantPlayer ? 3.1 : isMiniDwarf ? 0.55 : isTiny ? 0.16 : 1.32);
       const lookZ = actor.z;
       const desiredCamX =
         lookX + Math.sin(cs.yaw) * Math.cos(cs.pitch) * cs.effectiveDist;
@@ -7993,6 +8029,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     let prevParkourOnlyMode = false;
     let prevEquilibrionOnlyMode = false;
     let prevScreamOnlyMode = false;
+    let prevRetro8Bit = false;
     const kartAirMap = new WeakMap<object, { y: number; vy: number; rampCd: number }>();
     const getKartAir = (ks: object) => {
       let st = kartAirMap.get(ks);
@@ -8461,7 +8498,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           world.parkour.setCloudCollectedCooldown(3);
           setEconomy((prev) => ({
             ...prev,
-            coins: prev.coins + 25,
+            coins: prev.coins + 100,
             rewardCookies: (prev.rewardCookies || 0) + 1,
           }));
           for (let ci = 0; ci < 12; ci++) {
@@ -8482,7 +8519,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             settingsRef.current.volume
           );
           triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 28);
-          showToast('☁️ ¡Nube Voladora activada por 1 min 30 s! (+25 monedas)');
+          showToast('☁️ ¡Nube Voladora activada por 1 min 30 s! (+100 monedas)');
         }
         if (
           pu.cloudFloat <= 0 &&
@@ -9220,6 +9257,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           player2.grounded = true;
           player2.yaw = 0;
         }
+        world.equilibrion.resetPowerUps();
         equilibrionRef.current = {
           active: true,
           phase: 'countdown',
@@ -9228,6 +9266,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           p1Zone: 'bank',
           opponentName: info.opponentName,
           isLocal: info.isLocal,
+          retro2dTimer: 0,
         };
         setEquilibrionWinner(null);
         setEquilibrionHud({
@@ -9238,6 +9277,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           progressPct: 0,
           falls: 0,
           opponentName: info.opponentName,
+          retro2dSec: 0,
         });
         retroAudio.playCountdownBeep(
           false,
@@ -9562,7 +9602,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             if (p1Won) {
               setEconomy((prev) => ({
                 ...prev,
-                coins: prev.coins + 25,
+                coins: prev.coins + 100,
                 rewardCookies: (prev.rewardCookies || 0) + 1,
               }));
               retroAudio.playSuccess(
@@ -10449,14 +10489,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   if (iWon) {
                     setEconomy((prev) => ({
                       ...prev,
-                      coins: prev.coins + 35,
+                      coins: prev.coins + 100,
                       rewardCookies: (prev.rewardCookies || 0) + 1,
                     }));
                     retroAudio.playSuccess(
                       settingsRef.current.sfxEnabled,
                       settingsRef.current.volume
                     );
-                    showToast('🏆 ¡Ganaste Fútbol Tomate 2v2! +35 monedas');
+                    showToast('🏆 ¡Ganaste Fútbol Tomate 2v2! +100 monedas');
                   } else {
                     retroAudio.playFail(
                       settingsRef.current.sfxEnabled,
@@ -10586,7 +10626,6 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         dc.cycleTimer = 0;
         const nextCIdx = (DAY_CYCLE_ORDER.indexOf(dc.cycle) + 1) % DAY_CYCLE_ORDER.length;
         dc.cycle = DAY_CYCLE_ORDER[nextCIdx];
-        showToast(DAY_CYCLE_META[dc.cycle].directive);
       }
       dc.weatherTimer += delta;
       if (dc.weatherTimer >= 85.0) {
@@ -11191,7 +11230,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               if (p1Won) {
                 setEconomy((prev) => ({
                   ...prev,
-                  coins: prev.coins + 25,
+                  coins: prev.coins + 100,
                   rewardCookies: (prev.rewardCookies || 0) + 1,
                 }));
                 retroAudio.playSuccess(
@@ -11261,7 +11300,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             if (p1Won) {
               setEconomy((prev) => ({
                 ...prev,
-                coins: prev.coins + 25,
+                coins: prev.coins + 100,
                 rewardCookies: (prev.rewardCookies || 0) + 1,
               }));
             }
@@ -11421,7 +11460,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               if (p1Won) {
                 setEconomy((prev) => ({
                   ...prev,
-                  coins: prev.coins + 25,
+                  coins: prev.coins + 100,
                   rewardCookies: (prev.rewardCookies || 0) + 1,
                 }));
                 retroAudio.playSuccess(
@@ -11709,7 +11748,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               });
               setEconomy((prev) => ({
                 ...prev,
-                coins: prev.coins + 25,
+                coins: prev.coins + 100,
                 rewardCookies: (prev.rewardCookies || 0) + 1,
               }));
               retroAudio.playSuccess(
@@ -11753,19 +11792,29 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               }
             }
 
-            // Trigger PISOTÓN (+200% reach: 3.4 * 3.0 = 10.2 units forward!)
+            // Trigger PISOTÓN (auto-aim onto survivor + 1.0s trembling overhead!)
             if (screamPisotonQueueRef.current) {
               screamPisotonQueueRef.current = false;
               if (!ms.mimicActive && ms.pisotonPhase === 'none' && ms.pisotonCd <= 0 && ms.stunTimer <= 0) {
                 ms.pisotonPhase = 'windup';
-                ms.pisotonTimer = 1.15;
+                ms.pisotonTimer = 1.0;
+                const rawDx = player2.x - ms.giantX;
+                const rawDz = player2.z - ms.giantZ;
+                const rawDist = Math.hypot(rawDx, rawDz);
+                const maxAimReach = 12.5;
+                if (rawDist > 0.01) {
+                  ms.giantYaw = Math.atan2(rawDx, rawDz);
+                }
+                const clampedAim = Math.min(rawDist, maxAimReach);
+                const aimDirX = rawDist > 0.01 ? rawDx / rawDist : Math.sin(ms.giantYaw);
+                const aimDirZ = rawDist > 0.01 ? rawDz / rawDist : Math.cos(ms.giantYaw);
                 ms.pisotonTargetX = THREE.MathUtils.clamp(
-                  ms.giantX + Math.sin(ms.giantYaw) * 10.2,
+                  ms.giantX + aimDirX * clampedAim,
                   minPitchX + 1.5,
                   maxPitchX - 1.5
                 );
                 ms.pisotonTargetZ = THREE.MathUtils.clamp(
-                  ms.giantZ + Math.cos(ms.giantYaw) * 10.2,
+                  ms.giantZ + aimDirZ * clampedAim,
                   minPitchZ + 1.5,
                   maxPitchZ - 1.5
                 );
@@ -11776,7 +11825,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   settingsRef.current.volume
                 );
                 triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 36);
-                showToast('🦶 ¡PISOOOOOOOTÓN (+200% ALCANCE)! ¡Escapa de la sombra!');
+                showToast('🦶 ¡PISOOOOOOOTÓN AUTO-AIM! ¡Tiembla 1s, esquívalo!');
               }
             }
 
@@ -11824,19 +11873,31 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             );
             if (ms.pisotonPhase === 'windup') {
               ms.pisotonTimer -= delta;
-              const pulse = 0.92 + Math.sin(t * 22) * 0.1;
+              const tremble = 0.24;
+              const pulse = 0.94 + Math.sin(t * 36) * 0.12;
               pisotonShadowGroup.scale.setScalar(pulse);
+              pisotonShadowGroup.position.set(
+                ms.pisotonTargetX + Math.sin(t * 72) * 0.09,
+                0.09,
+                ms.pisotonTargetZ + Math.cos(t * 68) * 0.09
+              );
               const targetReachDist = Math.hypot(
                 ms.pisotonTargetX - ms.giantX,
                 ms.pisotonTargetZ - ms.giantZ
               );
               const curScale = Math.max(0.3, screamGiant.root.scale.x);
               screamGiant.rightFootGroup.scale.setScalar(2.65);
-              screamGiant.rightFootGroup.position.y = 1.65;
-              screamGiant.rightFootGroup.position.z = Math.min(6.4, targetReachDist / curScale);
+              // Intense 1s overhead trembling directly above target before slamming down
+              screamGiant.rightFootGroup.position.set(
+                0.3 + Math.sin(t * 78) * tremble,
+                1.85 + Math.cos(t * 64) * 0.16,
+                Math.min(7.5, targetReachDist / curScale) + Math.sin(t * 82) * tremble
+              );
+              screamGiant.rightFootGroup.rotation.z = Math.sin(t * 66) * 0.14;
               if (ms.pisotonTimer <= 0) {
                 pisotonShadowGroup.visible = false;
                 screamGiant.rightFootGroup.position.y = 0;
+                screamGiant.rightFootGroup.rotation.z = 0;
                 const dSurv = Math.hypot(
                   player2.x - ms.pisotonTargetX,
                   player2.z - ms.pisotonTargetZ
@@ -11952,7 +12013,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               if (screamWon) {
                 setEconomy((prev) => ({
                   ...prev,
-                  coins: prev.coins + 30,
+                  coins: prev.coins + 100,
                   rewardCookies: (prev.rewardCookies || 0) + 1,
                 }));
                 retroAudio.playSuccess(
@@ -12136,6 +12197,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             showToast('⛓️ ¡Equilibrion iniciado! Cruza hasta la corona del volcán');
           }
         } else if (eq.phase === 'playing') {
+          // Check glowing 8-bit 2D lateral mode power-up on the chain (20s duration)
+          if (world.equilibrion.checkRetroPowerUpHit(player.x, player.y, player.z, 0.58)) {
+            eq.retro2dTimer = 20.0;
+            retroAudio.playSparkleDig(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 32);
+            showToast('🕹️ ¡Modo 8-Bit 2D activado por 20 segundos!');
+          }
+          if (eq.retro2dTimer > 0) {
+            eq.retro2dTimer = Math.max(0, eq.retro2dTimer - delta);
+            if (eq.retro2dTimer <= 0) {
+              showToast('🎮 Volviste a la vista 3D normal');
+            }
+          }
           const haz = world.equilibrion.checkHazardHit(player.x, player.y, player.z, 0.36);
           if (haz || player.y <= 0.9) {
             eq.falls += 1;
@@ -12160,7 +12237,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           } else if (player.z >= finPos.z - 4.2 && player.y >= finPos.y - 1.4) {
             eq.active = false;
             eq.phase = 'idle';
-            setEquilibrionHud((prev) => ({ ...prev, active: false, progressPct: 100 }));
+            eq.retro2dTimer = 0;
+            setEquilibrionHud((prev) => ({ ...prev, active: false, progressPct: 100, retro2dSec: 0 }));
             setEquilibrionWinner({
               winnerName: sessionConfig.p1Name,
               iWon: true,
@@ -12170,14 +12248,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             });
             setEconomy((prev) => ({
               ...prev,
-              coins: prev.coins + 30,
+              coins: prev.coins + 100,
               rewardCookies: (prev.rewardCookies || 0) + 1,
             }));
             retroAudio.playSuccess(
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
-            showToast('🏆 ¡Ganaste Equilibrion! +30 monedas y +1 galleta');
+            showToast('🏆 ¡Ganaste Equilibrion! +100 monedas y +1 galleta');
           } else if (
             eq.isLocal &&
             (isLocalSplit || soloAiActiveRef.current) &&
@@ -12186,7 +12264,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           ) {
             eq.active = false;
             eq.phase = 'idle';
-            setEquilibrionHud((prev) => ({ ...prev, active: false }));
+            eq.retro2dTimer = 0;
+            setEquilibrionHud((prev) => ({ ...prev, active: false, retro2dSec: 0 }));
             setEquilibrionWinner({
               winnerName: eq.opponentName,
               iWon: false,
@@ -12220,7 +12299,31 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           progressPct: pct,
           falls: eq.falls,
           opponentName: eq.opponentName,
+          retro2dSec: Math.ceil(eq.retro2dTimer),
         });
+      }
+
+      // Sync 8-bit pixelated rendering & dynamic volcanic lights during Equilibrion power-up
+      const retro8BitOn = eq.active && eq.retro2dTimer > 0;
+      if (retro8BitOn !== prevRetro8Bit) {
+        prevRetro8Bit = retro8BitOn;
+        const cw = mountEl.clientWidth || window.innerWidth;
+        const ch = mountEl.clientHeight || window.innerHeight;
+        renderer.setPixelRatio(retro8BitOn ? 0.24 : calcPixelRatioTarget(cw, ch));
+        renderer.domElement.style.imageRendering = retro8BitOn ? 'pixelated' : '';
+      }
+      if (retro8BitOn) {
+        const lavaPulse = 0.5 + 0.5 * Math.sin(t * 7.5);
+        const skullFlash = Math.pow(Math.max(0, Math.sin(t * 3.1)), 6);
+        retroDynamicLight.position.set(player.x + 3.2, player.y + 4.4, player.z + Math.sin(t * 2.2) * 3.0);
+        retroDynamicLight.color.setHSL(0.05 + lavaPulse * 0.055, 1.0, 0.56);
+        retroDynamicLight.intensity = 7.5 + lavaPulse * 6.5 + skullFlash * 5.0;
+        retroRimLight.position.set(player.x - 5.5, player.y + 3.0, player.z - 2.5);
+        retroRimLight.color.setHSL((t * 0.16) % 1, 0.95, 0.58);
+        retroRimLight.intensity = 4.5 + Math.cos(t * 5.2) * 2.8;
+      } else {
+        if (retroDynamicLight.intensity > 0) retroDynamicLight.intensity = 0;
+        if (retroRimLight.intensity > 0) retroRimLight.intensity = 0;
       }
 
       // 1. Movement Input (P1 + P2) or Kart Race Physics
@@ -12941,7 +13044,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   if (p1WonCup) {
                     setEconomy((prev) => ({
                       ...prev,
-                      coins: prev.coins + 50,
+                      coins: prev.coins + 100,
                       rainbowHeartCups: (prev.rainbowHeartCups || 0) + 1,
                       rewardCookies: (prev.rewardCookies || 0) + 1,
                     }));
@@ -14057,7 +14160,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   if (p1Won) {
                     setEconomy((prev) => ({
                       ...prev,
-                      coins: prev.coins + 25,
+                      coins: prev.coins + 100,
                       rewardCookies: (prev.rewardCookies || 0) + 1,
                     }));
                   }
@@ -16437,45 +16540,6 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         )}
       </div>
 
-      {/* Day Cycle Directive Banner (hidden during active minigames) */}
-      {!duelHud.active &&
-        !manzanotasHud.active &&
-        !jumpRopeHud.active &&
-        !kartRaceHud.active &&
-        !findRabbitHud.active &&
-        !floorLavaHud.active &&
-        !miniScreamHud.active &&
-        !tagHud.active &&
-        !tomatoSoccerHud.active && (
-          <div
-            className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-15 px-3 py-1 border-2 shadow-[2px_2px_0_rgba(0,0,0,0.28)] max-w-[92%] ${
-              isLocalSplit ? 'top-31' : isOnline ? 'top-30' : 'top-23'
-            } ${
-              dayCycleHud.cycle === 'night'
-                ? 'bg-[#171a33]/95 border-[#ff5f7e] text-[#ffe0e8]'
-                : dayCycleHud.cycle === 'afternoon'
-                  ? 'bg-[#fff2e0]/95 border-[#e8873c] text-[#7a3106]'
-                  : 'bg-[#fffce8]/95 border-[#eab308] text-[#664602]'
-            }`}
-          >
-            <p className="font-pixel text-[10px] text-center whitespace-nowrap truncate">
-              {dayCycleHud.cycle === 'morning'
-                ? dayCycleHud.inSchool
-                  ? '✅ ¡Llegaste a la escuela!'
-                  : '☀️ ¡Es de mañana! Ve a la escuela'
-                : dayCycleHud.cycle === 'afternoon'
-                  ? dayCycleHud.inHouse
-                    ? '✅ ¡Ya estás en casa!'
-                    : '🌇 ¡Es de tarde! Ve a casa'
-                  : dayCycleHud.isSleeping
-                    ? '💤 Durmiendo seguro... ¡ya casi amanece!'
-                    : dayCycleHud.inHouse
-                      ? '✅ En casa · Acuéstate en la cama y toca Dormir'
-                      : '🌙 ¡Es de noche! Ve a casa a dormir para descansar'}
-            </p>
-          </div>
-        )}
-
       {/* Active Power-Up Countdown Badges + Bonus Route + Detention / Locked Class Status */}
       {(powerUpHud.highJump > 0 ||
         powerUpHud.superSpeed > 0 ||
@@ -16778,11 +16842,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             {equilibrionHud.phase === 'countdown'
               ? `🌋⛓️ ¡Equilibrion! Inicia en ${equilibrionHud.countdown}...`
               : `⛓️ ${equilibrionHud.progressPct}% · ${
-                  equilibrionHud.zone === 'sway'
-                    ? '⚠️ ¡CADENA TIEMBLA!'
-                    : equilibrionHud.zone === 'skull'
-                      ? '💀 ¡CALAVERAS!'
-                      : '🔥 Volcán'
+                  equilibrionHud.retro2dSec > 0
+                    ? `🕹️ 8-BIT 2D: ${equilibrionHud.retro2dSec}s`
+                    : equilibrionHud.zone === 'sway'
+                      ? '⚠️ ¡CADENA TIEMBLA!'
+                      : equilibrionHud.zone === 'skull'
+                        ? '💀 ¡CALAVERAS!'
+                        : '🔥 Volcán'
                 } · Caídas: ${equilibrionHud.falls}`}
           </p>
           <button
@@ -16791,7 +16857,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               retroAudio.playBack(sfxEnabled, volume);
               equilibrionRef.current.active = false;
               equilibrionRef.current.phase = 'idle';
-              setEquilibrionHud((prev) => ({ ...prev, active: false }));
+              equilibrionRef.current.retro2dTimer = 0;
+              setEquilibrionHud((prev) => ({ ...prev, active: false, retro2dSec: 0 }));
               showToast('Saliste de Equilibrion');
             }}
             aria-label="Salir de Equilibrion"
@@ -19544,7 +19611,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             </p>
             {manzanotasWinner.iWon && (
               <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
-                +25 monedas corazón de premio
+                +100 monedas corazón de premio
               </p>
             )}
             <div className="flex gap-2">
@@ -19599,7 +19666,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             </p>
             {jumpRopeWinner.iWon && (
               <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
-                +25 monedas corazón de premio
+                +100 monedas corazón de premio
               </p>
             )}
             <div className="flex gap-2">
@@ -19819,7 +19886,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               )}
               {kartRaceWinner.iWon && (
                 <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1.5 px-2">
-                  +1 Copa Corazón Arcoíris · +50 monedas corazón
+                  +1 Copa Corazón Arcoíris · +100 monedas corazón
                 </p>
               )}
               <div className="flex gap-2">
@@ -19879,7 +19946,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             </p>
             {findRabbitWinner.iWon && (
               <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
-                +25 monedas corazón de premio
+                +100 monedas corazón de premio
               </p>
             )}
             <div className="flex gap-2">
@@ -19931,7 +19998,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             </p>
             {floorLavaWinner.iWon && (
               <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
-                +25 monedas corazón de premio
+                +100 monedas corazón de premio
               </p>
             )}
             <div className="flex gap-2">
@@ -19984,7 +20051,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             </p>
             {miniScreamWinner.iWon && (
               <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
-                +25 monedas corazón y +1 galleta de premio
+                +100 monedas corazón y +1 galleta de premio
               </p>
             )}
             <div className="flex gap-2">
@@ -20037,7 +20104,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             </p>
             {equilibrionWinner.iWon && (
               <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
-                +30 monedas corazón y +1 galleta de premio
+                +100 monedas corazón y +1 galleta de premio
               </p>
             )}
             <div className="flex gap-2">
@@ -20084,7 +20151,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             </p>
             {tagWinner.iWon && (
               <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
-                +25 monedas corazón de premio
+                +100 monedas corazón de premio
               </p>
             )}
             <div className="flex gap-2">
@@ -20137,7 +20204,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             </p>
             {tomatoSoccerWinner.iWon && (
               <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
-                +35 monedas corazón de premio
+                +100 monedas corazón de premio
               </p>
             )}
             <div className="flex gap-2">
@@ -20219,7 +20286,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                         dayCycleRef.current.cycle = cId;
                         dayCycleRef.current.cycleTimer = 0;
                         setDayCycleHud((prev) => ({ ...prev, cycle: cId }));
-                        showToast(DAY_CYCLE_META[cId].directive);
+                        showToast(`${DAY_CYCLE_META[cId].emoji} ${DAY_CYCLE_META[cId].label}`);
                       }}
                       className={`min-h-[38px] px-2 border-2 font-pixel text-[10px] transition-colors ${
                         active

@@ -16,6 +16,8 @@ export interface EquilibrionArenaSystem {
   isInArenaBounds: (x: number, z: number) => boolean;
   sampleSurfaceAt: (x: number, z: number, footRadius: number) => EquilibrionChainHit;
   checkHazardHit: (x: number, y: number, z: number, radius: number) => 'skull' | 'rock' | null;
+  checkRetroPowerUpHit: (x: number, y: number, z: number, radius: number) => boolean;
+  resetPowerUps: () => void;
   getSkullThreatAhead: (z: number) => boolean;
   dispose: () => void;
 }
@@ -445,30 +447,30 @@ export function buildEquilibrionArena(
   trophyGroup.add(crown, gem);
   group.add(trophyGroup);
 
-  // 4. Giant Interlocking Chain stretching shore-to-shore (60m) with Sway & Skull Zones
+  // 4. Stepped High & Low Giant Interlocking Chains (12 segments -> 11+ jumps across the volcano!)
   const swayZones: SwayZone[] = [
     {
-      zMin: cz - 19,
-      zMax: cz - 7,
+      zMin: cz - 19.6,
+      zMax: cz - 10.2,
       freq: 2.35,
       phase: 0,
-      amp: 2.15,
+      amp: 2.1,
       currentX: 0,
       prevX: 0,
     },
     {
-      zMin: cz + 7,
-      zMax: cz + 19,
-      freq: 2.75,
+      zMin: cz + 6.5,
+      zMax: cz + 16.0,
+      freq: 2.7,
       phase: 1.8,
-      amp: 2.4,
+      amp: 2.3,
       currentX: 0,
       prevX: 0,
     },
   ];
   const skullZoneRanges: Array<[number, number]> = [
-    [cz - 6.5, cz + 1.5],
-    [cz + 19.5, cz + 27.5],
+    [cz - 4.2, cz + 0.5],
+    [cz + 16.9, cz + 26.0],
   ];
 
   const isInSkullZone = (z: number) =>
@@ -481,6 +483,48 @@ export function buildEquilibrionArena(
     return null;
   };
 
+  interface ChainSegmentSpec {
+    z0: number;
+    z1: number;
+    y: number;
+    swayZone: SwayZone | null;
+    isSkull: boolean;
+  }
+  const STEP_DEFS: Array<[number, number, number]> = [
+    [-30.0, -26.0, 0.0],
+    [-24.8, -20.8, 1.35],
+    [-19.6, -15.6, -0.15],
+    [-14.4, -10.4, 1.5],
+    [-9.2, -5.2, 0.05],
+    [-4.0, 0.2, 1.7],
+    [1.4, 5.4, -0.1],
+    [6.6, 10.6, 1.55],
+    [11.8, 15.8, -0.15],
+    [17.0, 21.0, 1.4],
+    [22.2, 25.8, 0.05],
+    [27.0, 30.0, 1.05],
+  ];
+  const chainSegments: ChainSegmentSpec[] = STEP_DEFS.map(([dz0, dz1, dy]) => {
+    const z0 = cz + dz0;
+    const z1 = cz + dz1;
+    const mid = (z0 + z1) * 0.5;
+    return {
+      z0,
+      z1,
+      y: chainTopY + dy,
+      swayZone: getSwayZoneAt(mid),
+      isSkull: isInSkullZone(mid),
+    };
+  });
+
+  const getChainSegAt = (z: number, pad = 0.25): ChainSegmentSpec | null => {
+    for (let i = 0; i < chainSegments.length; i++) {
+      const s = chainSegments[i];
+      if (z >= s.z0 - pad && z <= s.z1 + pad) return s;
+    }
+    return null;
+  };
+
   interface ChainLinkRef {
     mesh: THREE.Mesh;
     z: number;
@@ -488,50 +532,82 @@ export function buildEquilibrionArena(
     isSkull: boolean;
   }
   const chainLinks: ChainLinkRef[] = [];
-  const linkCount = 34;
-  const linkGeo = tGeo(new THREE.TorusGeometry(1.18, 0.38, 10, 18));
-  const stepPlateGeo = tGeo(new THREE.BoxGeometry(2.55, 0.32, 1.9));
-
-  for (let i = 0; i < linkCount; i++) {
-    const frac = (i + 0.5) / linkCount;
-    const lz = cz - chainHalfLen + frac * EQUILIBRION_ARENA.chainLength;
-    const sz = getSwayZoneAt(lz);
-    const sk = isInSkullZone(lz);
-    const mat = sz ? swayChainMat : sk ? dangerChainMat : ironChainMat;
-
-    const linkGroup = new THREE.Mesh(linkGeo, mat);
-    linkGroup.position.set(cx, chainTopY - 0.16, lz);
-    linkGroup.scale.set(0.95, 1.25, 1.0);
-    if (i % 2 === 0) {
-      linkGroup.rotation.x = Math.PI / 2;
-    } else {
-      linkGroup.rotation.y = Math.PI / 2;
-    }
-    group.add(linkGroup);
-
-    // Subtle flat top walking cleat so feet clearly read where you can step
-    const plate = new THREE.Mesh(stepPlateGeo, mat);
-    plate.position.set(0, 0, 0);
-    plate.visible = false;
-    linkGroup.add(plate);
-
-    chainLinks.push({ mesh: linkGroup, z: lz, swayZone: sz, isSkull: sk });
-  }
-
-  // Dedicated flat iron tread strip on top of each zone for super clear visual readability
   const treadMeshes: Array<{ mesh: THREE.Mesh; swayZone: SwayZone | null }> = [];
-  const treadGeo = tGeo(new THREE.BoxGeometry(2.65, 0.24, 1.75));
-  for (let i = 0; i < linkCount; i++) {
-    const frac = (i + 0.5) / linkCount;
-    const lz = cz - chainHalfLen + frac * EQUILIBRION_ARENA.chainLength;
-    const sz = getSwayZoneAt(lz);
-    const sk = isInSkullZone(lz);
-    const mat = sz ? swayChainMat : sk ? dangerChainMat : ironChainMat;
-    const tread = new THREE.Mesh(treadGeo, mat);
-    tread.position.set(cx, chainTopY - 0.12, lz);
+  const hangerChains: Array<{ mesh: THREE.Mesh; swayZone: SwayZone | null }> = [];
+  const linkGeo = tGeo(new THREE.TorusGeometry(0.95, 0.3, 8, 14));
+  const hangerGeo = tGeo(new THREE.CylinderGeometry(0.14, 0.14, 24, 6));
+
+  chainSegments.forEach((seg, si) => {
+    const segLen = seg.z1 - seg.z0;
+    const midZ = (seg.z0 + seg.z1) * 0.5;
+    const mat = seg.swayZone ? swayChainMat : seg.isSkull ? dangerChainMat : ironChainMat;
+
+    // Flat top walking tread matching exact segment length and elevation
+    const tread = new THREE.Mesh(
+      tGeo(new THREE.BoxGeometry(2.75, 0.32, segLen)),
+      mat
+    );
+    tread.position.set(cx, seg.y - 0.16, midZ);
     group.add(tread);
-    treadMeshes.push({ mesh: tread, swayZone: sz });
-  }
+    treadMeshes.push({ mesh: tread, swayZone: seg.swayZone });
+
+    // Interlocking chain links beneath each elevated/low segment
+    const subLinks = Math.max(2, Math.round(segLen / 1.4));
+    for (let li = 0; li < subLinks; li++) {
+      const lz = seg.z0 + ((li + 0.5) / subLinks) * segLen;
+      const linkMesh = new THREE.Mesh(linkGeo, mat);
+      linkMesh.position.set(cx, seg.y - 0.48, lz);
+      if ((li + si) % 2 === 0) linkMesh.rotation.x = Math.PI / 2;
+      else linkMesh.rotation.y = Math.PI / 2;
+      group.add(linkMesh);
+      chainLinks.push({ mesh: linkMesh, z: lz, swayZone: seg.swayZone, isSkull: seg.isSkull });
+    }
+
+    // Subtle vertical suspension chain drops beneath high segments so elevation pops in 2D & 3D!
+    const hanger = new THREE.Mesh(hangerGeo, darkRockMat);
+    hanger.position.set(cx, seg.y - 12.2, midZ);
+    group.add(hanger);
+    hangerChains.push({ mesh: hanger, swayZone: seg.swayZone });
+  });
+
+  // 4b. Retro 8-Bit 2D Side-View Power-Ups resting on segments #2 and #7 (20s effect!)
+  const retroPickups: Array<{
+    group: THREE.Group;
+    core: THREE.Mesh;
+    x: number;
+    y: number;
+    z: number;
+    swayZone: SwayZone | null;
+    collected: boolean;
+  }> = [];
+  const retroCoreGeo = tGeo(new THREE.BoxGeometry(1.15, 1.15, 0.42));
+  const retroFrameGeo = tGeo(new THREE.TorusGeometry(0.95, 0.14, 6, 8));
+  const retroMat = tMat(
+    new THREE.MeshBasicMaterial({ color: 0x00ffea })
+  );
+  const retroPinkMat = tMat(
+    new THREE.MeshBasicMaterial({ color: 0xff2ad4 })
+  );
+  [2, 7].forEach((segIdx) => {
+    const seg = chainSegments[segIdx];
+    const rz = (seg.z0 + seg.z1) * 0.5;
+    const ry = seg.y + 1.45;
+    const rg = new THREE.Group();
+    const core = new THREE.Mesh(retroCoreGeo, retroMat);
+    const frame = new THREE.Mesh(retroFrameGeo, retroPinkMat);
+    rg.add(core, frame);
+    rg.position.set(cx, ry, rz);
+    group.add(rg);
+    retroPickups.push({
+      group: rg,
+      core,
+      x: cx,
+      y: ry,
+      z: rz,
+      swayZone: seg.swayZone,
+      collected: false,
+    });
+  });
 
   // 5. Jumping Skulls erupting out of the lava across the skull zones!
   const skulls: SkullHazard[] = [];
@@ -748,6 +824,17 @@ export function buildEquilibrionArena(
         const tm = treadMeshes[i];
         tm.mesh.position.x = cx + (tm.swayZone ? tm.swayZone.currentX : 0);
       }
+      for (let i = 0; i < hangerChains.length; i++) {
+        const hc = hangerChains[i];
+        hc.mesh.position.x = cx + (hc.swayZone ? hc.swayZone.currentX : 0);
+      }
+      for (let i = 0; i < retroPickups.length; i++) {
+        const rp = retroPickups[i];
+        if (rp.collected) continue;
+        rp.x = cx + (rp.swayZone ? rp.swayZone.currentX : 0);
+        rp.group.position.set(rp.x, rp.y + Math.sin(elapsed * 4.5 + i) * 0.28, rp.z);
+        rp.group.rotation.y = elapsed * 2.8 + i;
+      }
 
       // Update jumping skulls (erupt rhythmically above chain then sink into lava)
       for (let i = 0; i < skulls.length; i++) {
@@ -849,17 +936,17 @@ export function buildEquilibrionArena(
       if (Math.abs(x - cx) <= 8.8 && z >= finishBankZ - 5.9 && z <= finishBankZ + 5.9) {
         return { hit: true, y: bankTopY, zone: 'finish', swayDx: 0 };
       }
-      // Chain strip between banks
-      if (z >= cz - chainHalfLen - 0.6 && z <= cz + chainHalfLen + 0.6) {
-        const sz = getSwayZoneAt(z);
-        const centerX = cx + (sz ? sz.currentX : 0);
-        const halfW = 1.48 + footRadius * 0.35;
+      // Stepped high/low chain segments between banks
+      const seg = getChainSegAt(z, Math.min(0.45, footRadius * 0.65));
+      if (seg) {
+        const centerX = cx + (seg.swayZone ? seg.swayZone.currentX : 0);
+        const halfW = 1.56 + footRadius * 0.38;
         if (Math.abs(x - centerX) <= halfW) {
-          const swayDx = sz ? sz.currentX - sz.prevX : 0;
+          const swayDx = seg.swayZone ? seg.swayZone.currentX - seg.swayZone.prevX : 0;
           return {
             hit: true,
-            y: chainTopY,
-            zone: sz ? 'sway' : isInSkullZone(z) ? 'skull' : 'chain',
+            y: seg.y,
+            zone: seg.swayZone ? 'sway' : seg.isSkull ? 'skull' : 'chain',
             swayDx,
           };
         }
@@ -893,6 +980,27 @@ export function buildEquilibrionArena(
         }
       }
       return null;
+    },
+    checkRetroPowerUpHit: (x: number, y: number, z: number, radius: number): boolean => {
+      for (let i = 0; i < retroPickups.length; i++) {
+        const rp = retroPickups[i];
+        if (rp.collected) continue;
+        if (
+          Math.hypot(x - rp.x, z - rp.z) <= 1.45 + radius &&
+          Math.abs(y + 0.85 - rp.y) <= 1.85
+        ) {
+          rp.collected = true;
+          rp.group.visible = false;
+          return true;
+        }
+      }
+      return false;
+    },
+    resetPowerUps: () => {
+      for (let i = 0; i < retroPickups.length; i++) {
+        retroPickups[i].collected = false;
+        retroPickups[i].group.visible = true;
+      }
     },
     getSkullThreatAhead: (z: number): boolean => {
       for (let i = 0; i < skulls.length; i++) {
