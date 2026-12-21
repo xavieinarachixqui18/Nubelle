@@ -1318,81 +1318,82 @@ export function buildKartTrack({
   };
   syncHorizonPalette('crimson');
 
-  // Curated wide-arc racing circuits (zero dead-back hairpins!)
+  // 7 distinct Grand Prix circuit shapes within the exact same ~300×180m arena footprint (zero pinched hairpins!)
   const TRACK_SHAPES: Record<KartTrackTheme, Array<[number, number]>> = {
+    // 1. Pista Roja: Classic sweeping Grand Prix oval with eastern chicane
     crimson: [
-      [-40, 78], [24, 78], [94, 78], [138, 60], [148, 22], [132, -12],
-      [92, -10], [58, 12], [24, 8], [18, -26], [56, -46], [110, -48],
-      [142, -70], [112, -92], [54, -88], [-10, -70], [-72, -88], [-130, -80],
-      [-146, -40], [-124, -6], [-80, -8], [-62, 22], [-106, 42], [-136, 64], [-96, 78],
+      [-60, 78], [15, 78], [90, 76], [140, 48], [142, 0], [110, -24],
+      [74, -6], [42, -32], [82, -74], [122, -84], [48, -90], [-36, -86],
+      [-114, -76], [-146, -34], [-134, 24], [-116, 68],
     ],
+    // 2. Nevado: Wide kidney / twin-bowl winter circuit
     snow: [
-      [-42, 80], [26, 80], [98, 78], [144, 54], [146, 10], [120, -22],
-      [74, -20], [34, -28], [40, -64], [90, -86], [138, -74], [122, -92],
-      [60, -90], [-12, -84], [-80, -90], [-136, -72], [-146, -28], [-118, 4],
-      [-74, 8], [-60, 36], [-102, 58], [-136, 72], [-96, 80],
+      [-55, 80], [20, 82], [95, 74], [142, 32], [136, -34], [96, -82],
+      [34, -88], [0, -52], [-34, -88], [-100, -80], [-144, -30],
+      [-140, 34], [-108, 72],
     ],
+    // 3. Bosque Oscuro: Sweeping woodland snake with wide S-curves
     dark_forest: [
-      [-44, 78], [22, 78], [90, 74], [136, 48], [146, 8], [120, -26],
-      [76, -16], [42, 10], [8, 0], [16, -38], [64, -54], [118, -60],
-      [142, -82], [102, -92], [38, -84], [-28, -90], [-92, -82], [-140, -68],
-      [-146, -26], [-116, 4], [-72, -8], [-58, 24], [-100, 50], [-134, 70], [-96, 78],
+      [-58, 78], [18, 76], [88, 82], [142, 52], [138, 2], [84, -8],
+      [36, 18], [-12, 4], [-16, -42], [44, -62], [112, -52], [136, -84],
+      [56, -92], [-36, -86], [-112, -78], [-146, -24], [-132, 38], [-110, 72],
     ],
+    // 4. Rocas: Giant horseshoe canyon sweep
     rocks: [
-      [-42, 80], [28, 80], [104, 78], [144, 52], [142, 10], [100, -6],
-      [54, 10], [18, -14], [40, -48], [98, -50], [140, -70], [114, -92],
-      [48, -88], [-22, -76], [-88, -90], [-138, -70], [-146, -26], [-110, -2],
-      [-66, -4], [-66, 30], [-112, 48], [-136, 72], [-94, 80],
+      [-52, 80], [24, 80], [104, 78], [146, 38], [144, -36], [112, -84],
+      [48, -92], [-22, -88], [-22, -26], [30, -8], [30, 34], [-34, 34],
+      [-56, -12], [-72, -76], [-124, -74], [-148, -20], [-136, 42], [-104, 76],
     ],
+    // 5. Submarina: Rounded 3-lobe ocean clover triangle
     underwater: [
-      [-44, 76], [18, 78], [84, 76], [134, 58], [146, 18], [126, -22],
-      [80, -34], [38, -20], [18, -46], [56, -74], [110, -82], [138, -60],
-      [130, -86], [78, -92], [16, -86], [-48, -90], [-112, -80], [-146, -44],
-      [-128, 2], [-80, 14], [-52, 38], [-98, 60], [-134, 72], [-96, 78],
+      [-48, 82], [28, 82], [102, 74], [146, 26], [122, -22], [72, -28],
+      [38, -76], [-4, -92], [-48, -76], [-78, -26], [-126, -18],
+      [-146, 28], [-104, 74],
     ],
+    // 6. Skate: High-speed D-bowl stadium with wide straightaway
     skate: [
-      [-44, 82], [24, 82], [98, 82], [144, 60], [148, 12], [142, -44],
-      [112, -84], [54, -90], [-6, -82], [-66, -90], [-126, -80], [-146, -38],
-      [-126, 4], [-78, 14], [-58, 38], [-104, 58], [-136, 74], [-98, 82],
+      [-80, 82], [0, 82], [80, 82], [136, 62], [148, 8], [136, -48],
+      [90, -86], [24, -92], [-36, -88], [-102, -80], [-144, -40],
+      [-146, 18], [-130, 68],
     ],
+    // 7. Dulce Navidad: Festive rounded 4-point star circuit
     candy_xmas: [
-      [-42, 80], [22, 78], [88, 80], [138, 56], [146, 16], [118, -14],
-      [70, -2], [32, -18], [50, -54], [110, -58], [142, -80], [100, -92],
-      [34, -82], [-30, -90], [-92, -82], [-140, -58], [-146, -16], [-110, 8],
-      [-66, 2], [-58, 34], [-104, 56], [-136, 72], [-98, 80],
+      [-44, 82], [24, 80], [72, 42], [134, 46], [148, 0], [124, -46],
+      [68, -42], [26, -88], [-26, -88], [-68, -42], [-128, -46],
+      [-148, 0], [-128, 46], [-76, 44],
     ],
   };
 
-  // Resample & gently relax control points so every bend flows uniformly without pinching
+  // Resample & smoothly relax control points so every bend flows uniformly with zero self-overlap
   const makeCurveForTheme = (theme: KartTrackTheme) => {
     const rawCurve = new THREE.CatmullRomCurve3(
-      TRACK_SHAPES[theme].map(([ox, oz]) => new THREE.Vector3(cx + ox, 0.05, cz + oz)),
+      TRACK_SHAPES[theme].map(([ox, oz]) => new THREE.Vector3(cx + ox, 0.06, cz + oz)),
       true,
       'centripetal',
       0.5
     );
-    const SAMPLE_N = 96;
+    const SAMPLE_N = 128;
     let pts: Array<[number, number]> = [];
     for (let i = 0; i < SAMPLE_N; i++) {
       const p = rawCurve.getPointAt(i / SAMPLE_N);
       pts.push([p.x, p.z]);
     }
-    // Iterative gentle smoothing to round tight corners cleanly while keeping track identity
-    for (let pass = 0; pass < 10; pass++) {
+    // Generous Laplacian smoothing passes so inner corners stay wide & crease-free
+    for (let pass = 0; pass < 18; pass++) {
       const next: Array<[number, number]> = new Array(SAMPLE_N);
       for (let i = 0; i < SAMPLE_N; i++) {
         const prev = pts[(i - 1 + SAMPLE_N) % SAMPLE_N];
         const cur = pts[i];
         const nxt = pts[(i + 1) % SAMPLE_N];
         next[i] = [
-          cur[0] * 0.56 + (prev[0] + nxt[0]) * 0.22,
-          cur[1] * 0.56 + (prev[1] + nxt[1]) * 0.22,
+          cur[0] * 0.52 + (prev[0] + nxt[0]) * 0.24,
+          cur[1] * 0.52 + (prev[1] + nxt[1]) * 0.24,
         ];
       }
       pts = next;
     }
     return new THREE.CatmullRomCurve3(
-      pts.map(([x, z]) => new THREE.Vector3(x, 0.05, z)),
+      pts.map(([x, z]) => new THREE.Vector3(x, 0.06, z)),
       true,
       'centripetal',
       0.5
@@ -1404,9 +1405,9 @@ export function buildKartTrack({
   const SEGMENTS = 560;
   const halfW = trackWidth / 2;
 
-  // Build smoothed, curvature-clamped road edge offsets so inner turns NEVER fold or z-fight
+  // Build strictly non-folding road edge ribbons using local curvature clamp + monotonic forward progression
   const sampleSafeRibbonFrames = (c: THREE.CatmullRomCurve3, maxSideOffset: number) => {
-    const centers: Array<{ x: number; z: number; tx: number; tz: number; nx: number; nz: number }> = [];
+    const centers: Array<{ x: number; z: number; tx: number; tz: number; nx: number; nz: number; k: number }> = [];
     for (let i = 0; i <= SEGMENTS; i++) {
       const t = (i / SEGMENTS) % 1;
       const pt = c.getPointAt(t);
@@ -1418,61 +1419,54 @@ export function buildKartTrack({
         tz: tan.z,
         nx: -tan.z,
         nz: tan.x,
+        k: 0,
       });
     }
-    // Left edge = center - n * offL, Right edge = center + n * offR
-    // Compute raw offset points, then clamp/prevent backward folding on tight inner apexes
-    const leftPts: Array<[number, number]> = centers.map((f) => [f.x - f.nx * maxSideOffset, f.z - f.nz * maxSideOffset]);
-    const rightPts: Array<[number, number]> = centers.map((f) => [f.x + f.nx * maxSideOffset, f.z + f.nz * maxSideOffset]);
+    // Estimate signed curvature at each sample to clamp inner edge offset BEFORE any fold can happen
+    for (let i = 0; i < SEGMENTS; i++) {
+      const prev = centers[(i - 1 + SEGMENTS) % SEGMENTS];
+      const nxt = centers[(i + 1) % SEGMENTS];
+      const ds = Math.max(0.05, Math.hypot(nxt.x - prev.x, nxt.z - prev.z));
+      const dtx = nxt.tx - prev.tx;
+      const dtz = nxt.tz - prev.tz;
+      centers[i].k = (dtx * centers[i].nx + dtz * centers[i].nz) / ds;
+    }
+    centers[SEGMENTS].k = centers[0].k;
 
-    const enforceNonFolding = (edge: Array<[number, number]>, sideSign: 1 | -1) => {
-      // Detect any segment that reverses along centerline tangent and smoothly pull toward safe radius
-      for (let pass = 0; pass < 6; pass++) {
-        for (let i = 0; i < SEGMENTS; i++) {
-          const prev = edge[(i - 1 + SEGMENTS) % SEGMENTS];
-          const cur = edge[i];
-          const nxt = edge[(i + 1) % SEGMENTS];
-          const f = centers[i];
-          const stepDot = (cur[0] - prev[0]) * f.tx + (cur[1] - prev[1]) * f.tz;
-          const nextDot = (nxt[0] - cur[0]) * f.tx + (nxt[1] - cur[1]) * f.tz;
-          if (stepDot < 0.05 || nextDot < 0.05) {
-            // Pull slightly closer to average of neighbors and keep outside centerline minimum gap
-            const avgX = (prev[0] + nxt[0]) * 0.5;
-            const avgZ = (prev[1] + nxt[1]) * 0.5;
-            const blendedX = cur[0] * 0.35 + avgX * 0.65;
-            const blendedZ = cur[1] * 0.35 + avgZ * 0.65;
-            const lat = (blendedX - f.x) * (f.nx * sideSign) + (blendedZ - f.z) * (f.nz * sideSign);
-            const safeLat = Math.max(halfW * 0.42, Math.min(maxSideOffset, lat));
-            edge[i] = [f.x + f.nx * sideSign * safeLat, f.z + f.nz * sideSign * safeLat];
-          }
-        }
-      }
-      // Subtle smoothing pass on the clamped inner edge so the curve stays uniform & crisp
-      for (let pass = 0; pass < 2; pass++) {
+    const leftPts: Array<[number, number]> = [];
+    const rightPts: Array<[number, number]> = [];
+    for (let i = 0; i <= SEGMENTS; i++) {
+      const f = centers[i];
+      // Clamp inner side to 70% of local radius of curvature (1/|k|) so triangles NEVER cross/overlap!
+      const rad = Math.abs(f.k) > 0.002 ? 0.72 / Math.abs(f.k) : 999;
+      const safeLeft = f.k < 0 ? Math.min(maxSideOffset, Math.max(halfW * 0.45, rad)) : maxSideOffset;
+      const safeRight = f.k > 0 ? Math.min(maxSideOffset, Math.max(halfW * 0.45, rad)) : maxSideOffset;
+      leftPts.push([f.x - f.nx * safeLeft, f.z - f.nz * safeLeft]);
+      rightPts.push([f.x + f.nx * safeRight, f.z + f.nz * safeRight]);
+    }
+    // Final gentle smoothing pass so edge transitions flow silkily around every apex
+    const smoothEdge = (edge: Array<[number, number]>) => {
+      for (let pass = 0; pass < 4; pass++) {
         const copy = edge.map((p) => [p[0], p[1]] as [number, number]);
         for (let i = 0; i < SEGMENTS; i++) {
           const prev = copy[(i - 1 + SEGMENTS) % SEGMENTS];
           const cur = copy[i];
           const nxt = copy[(i + 1) % SEGMENTS];
-          const f = centers[i];
-          const smX = cur[0] * 0.6 + (prev[0] + nxt[0]) * 0.2;
-          const smZ = cur[1] * 0.6 + (prev[1] + nxt[1]) * 0.2;
-          const lat = (smX - f.x) * (f.nx * sideSign) + (smZ - f.z) * (f.nz * sideSign);
-          if (lat >= halfW * 0.4) {
-            edge[i] = [smX, smZ];
-          }
+          edge[i] = [
+            cur[0] * 0.56 + (prev[0] + nxt[0]) * 0.22,
+            cur[1] * 0.56 + (prev[1] + nxt[1]) * 0.22,
+          ];
         }
+        edge[SEGMENTS] = [edge[0][0], edge[0][1]];
       }
-      edge[SEGMENTS] = [edge[0][0], edge[0][1]];
     };
-
-    enforceNonFolding(leftPts, -1);
-    enforceNonFolding(rightPts, 1);
+    smoothEdge(leftPts);
+    smoothEdge(rightPts);
     return { centers, leftPts, rightPts };
   };
 
-  const buildRoadGeoFromCurve = (c: THREE.CatmullRomCurve3) => {
-    const { leftPts, rightPts } = sampleSafeRibbonFrames(c, halfW);
+  const buildRoadGeoFromCurve = (c: THREE.CatmullRomCurve3, extraWidth = 0, yHeight = 0.085) => {
+    const { leftPts, rightPts } = sampleSafeRibbonFrames(c, halfW + extraWidth);
     const positions: number[] = [];
     const normals: number[] = [];
     const uvs: number[] = [];
@@ -1481,9 +1475,8 @@ export function buildKartTrack({
       const t = i / SEGMENTS;
       const lp = leftPts[i];
       const rp = rightPts[i];
-      positions.push(lp[0], 0.055, lp[1]);
-      positions.push(rp[0], 0.055, rp[1]);
-      // Explicitly point ALL road normals straight UP for 100% uniform corner shading!
+      positions.push(lp[0], yHeight, lp[1]);
+      positions.push(rp[0], yHeight, rp[1]);
       normals.push(0, 1, 0, 0, 1, 0);
       uvs.push(0, t);
       uvs.push(1, t);
@@ -1492,7 +1485,6 @@ export function buildKartTrack({
         const b = i * 2 + 1;
         const cc = (i + 1) * 2;
         const d = (i + 1) * 2 + 1;
-        // Verify triangle Y-normal points upward (+Y) to avoid inverted faces in any curve
         const ax = positions[a * 3], az = positions[a * 3 + 2];
         const bx = positions[b * 3], bz = positions[b * 3 + 2];
         const cxv = positions[cc * 3], czv = positions[cc * 3 + 2];
@@ -1512,10 +1504,10 @@ export function buildKartTrack({
     return g;
   };
 
-  // Continuous 3D Kerb / Rumble Strip Geometries built from the exact same non-folding edges!
+  // Continuous 3D Kerb / Rumble Strip Geometries raised cleanly above road edge (zero Z-fighting!)
   const buildKerbGeo = (c: THREE.CatmullRomCurve3, side: 1 | -1) => {
-    const innerR = sampleSafeRibbonFrames(c, halfW - 0.12);
-    const outerR = sampleSafeRibbonFrames(c, halfW + 1.25);
+    const innerR = sampleSafeRibbonFrames(c, halfW - 0.08);
+    const outerR = sampleSafeRibbonFrames(c, halfW + 1.45);
     const inEdge = side === 1 ? innerR.rightPts : innerR.leftPts;
     const outEdge = side === 1 ? outerR.rightPts : outerR.leftPts;
     const kp: number[] = [];
@@ -1523,8 +1515,8 @@ export function buildKartTrack({
     const ki: number[] = [];
     const kc: number[] = [];
     for (let i = 0; i <= SEGMENTS; i++) {
-      kp.push(inEdge[i][0], 0.105, inEdge[i][1]);
-      kp.push(outEdge[i][0], 0.21, outEdge[i][1]);
+      kp.push(inEdge[i][0], 0.14, inEdge[i][1]);
+      kp.push(outEdge[i][0], 0.27, outEdge[i][1]);
       kn.push(0, 1, 0, 0, 1, 0);
       const alt = Math.floor(i / 4) % 2 === 0 ? 1 : 0;
       kc.push(alt, alt, alt, alt, alt, alt);
@@ -1533,7 +1525,11 @@ export function buildKartTrack({
         const b = i * 2 + 1;
         const cc = (i + 1) * 2;
         const d = (i + 1) * 2 + 1;
-        if (side === 1) ki.push(a, b, cc, b, d, cc);
+        const ax = kp[a * 3], az = kp[a * 3 + 2];
+        const bx = kp[b * 3], bz = kp[b * 3 + 2];
+        const cxv = kp[cc * 3], czv = kp[cc * 3 + 2];
+        const ny = (bz - az) * (cxv - ax) - (bx - ax) * (czv - az);
+        if (ny >= 0) ki.push(a, b, cc, b, d, cc);
         else ki.push(a, cc, b, b, cc, d);
       }
     }
@@ -2250,8 +2246,21 @@ export function buildKartTrack({
     rebuildCurveLut();
     jumpRamps.length = 0;
 
-    // 1. High-Detail Procedural Asphalt Surface (unique shape per theme, uniform flat upward normals!)
-    const roadGeo = dtg(buildRoadGeoFromCurve(curve));
+    // 1. Clean Dark Gravel/Shoulder Apron underneath track (prevents any ground bleed in tight curves!)
+    const apronGeo = dtg(buildRoadGeoFromCurve(curve, 2.35, 0.032));
+    const apronMat = dtm(
+      new THREE.MeshStandardMaterial({
+        color: new THREE.Color(pal.shoulder).multiplyScalar(0.75),
+        roughness: 0.94,
+        side: THREE.FrontSide,
+      })
+    );
+    const apronMesh = new THREE.Mesh(apronGeo, apronMat);
+    apronMesh.receiveShadow = true;
+    themeGroup.add(apronMesh);
+
+    // 1b. High-Detail Procedural Asphalt Surface (unique shape per theme, FrontSide CCW upward = zero overlap flicker!)
+    const roadGeo = dtg(buildRoadGeoFromCurve(curve, 0, 0.088));
     const roadTex = dtt(createDetailedRoadTexture(theme, maxAnisotropy));
     const roadMat = dtm(
       new THREE.MeshStandardMaterial({
@@ -2259,7 +2268,7 @@ export function buildKartTrack({
         roughnessMap: sharedRoughTex,
         roughness: theme === 'snow' ? 0.45 : theme === 'skate' ? 0.72 : 0.88,
         metalness: theme === 'snow' ? 0.08 : 0.04,
-        side: THREE.DoubleSide,
+        side: THREE.FrontSide,
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
@@ -2269,7 +2278,7 @@ export function buildKartTrack({
     roadMesh.receiveShadow = true;
     themeGroup.add(roadMesh);
 
-    // 2. 3D Vertex-Colored Rumble Kerbs on BOTH inner & outer edges (shared non-folding ribbon!)
+    // 2. 3D Vertex-Colored Rumble Kerbs raised cleanly on BOTH edges (zero Z-fighting!)
     const kerbLeftGeo = dtg(buildKerbGeo(curve, -1));
     const kerbRightGeo = dtg(buildKerbGeo(curve, 1));
     recolorKerbGeo(kerbLeftGeo, pal.kerbA, pal.kerbB);
@@ -2278,7 +2287,7 @@ export function buildKartTrack({
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         roughness: 0.62,
-        side: THREE.DoubleSide,
+        side: THREE.FrontSide,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,

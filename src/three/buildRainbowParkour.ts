@@ -126,6 +126,7 @@ interface ParkourObstacle {
 }
 
 const PLATFORM_COUNT = 50;
+const PLAT_SCALE = 1.5; // +50% larger platforms while keeping exact jump edgeGap proportions!
 
 const RAINBOW_HEX = [
   0xff3666, // Bright Red/Pink
@@ -364,8 +365,8 @@ export function buildRainbowParkour(
   const cylinderGeo = trackGeo(new THREE.CylinderGeometry(1, 1, 1, 20));
   const hexGeo = trackGeo(new THREE.CylinderGeometry(1, 1, 1, 6));
   const triGeo = trackGeo(new THREE.CylinderGeometry(1, 1, 1, 3));
-  const starGeo = trackGeo(createStarGeometry(3.0, 1.55, 0.78));
-  const starTrimGeo = trackGeo(createStarGeometry(3.14, 1.66, 0.2));
+  const starGeo = trackGeo(createStarGeometry(3.0 * PLAT_SCALE, 1.55 * PLAT_SCALE, 0.78));
+  const starTrimGeo = trackGeo(createStarGeometry(3.14 * PLAT_SCALE, 1.66 * PLAT_SCALE, 0.2));
   const diamondGeo = trackGeo(new THREE.CylinderGeometry(1, 1, 1, 4));
   const decoTorusGeo = trackGeo(new THREE.TorusGeometry(3.8, 0.28, 10, 28));
   const decoOctaGeo = trackGeo(new THREE.OctahedronGeometry(1.25, 0));
@@ -482,10 +483,12 @@ export function buildRainbowParkour(
   ];
   for (const rail of perimeterRails) arenaGroup.add(rail);
 
-  // 1. Start Pad (static solid pad registered in elevatedSurfaces)
+  // 1. Start Pad (static solid pad scaled +50% to match larger course platforms)
   const startTopY = 0.85;
+  const startPadW = 10.4 * PLAT_SCALE;
+  const startPadD = 8.2 * PLAT_SCALE;
   const startPad = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(10.4, startTopY, 8.2)),
+    trackGeo(new THREE.BoxGeometry(startPadW, startTopY, startPadD)),
     rainbowMats[3]
   );
   startPad.position.set(RAINBOW_PARKOUR_ARENA.startX, startTopY / 2, RAINBOW_PARKOUR_ARENA.startZ);
@@ -495,10 +498,10 @@ export function buildRainbowParkour(
   arenaGroup.add(startPad);
 
   elevatedSurfaces.push({
-    minX: RAINBOW_PARKOUR_ARENA.startX - 5.2,
-    maxX: RAINBOW_PARKOUR_ARENA.startX + 5.2,
-    minZ: RAINBOW_PARKOUR_ARENA.startZ - 4.1,
-    maxZ: RAINBOW_PARKOUR_ARENA.startZ + 4.1,
+    minX: RAINBOW_PARKOUR_ARENA.startX - startPadW * 0.5,
+    maxX: RAINBOW_PARKOUR_ARENA.startX + startPadW * 0.5,
+    minZ: RAINBOW_PARKOUR_ARENA.startZ - startPadD * 0.5,
+    maxZ: RAINBOW_PARKOUR_ARENA.startZ + startPadD * 0.5,
     getHeight: () => startTopY,
   });
 
@@ -567,18 +570,18 @@ export function buildRainbowParkour(
     'triangle',
   ];
 
-  // Effective directional extent used for gap calculations
+  // Effective directional extent used for gap calculations (+50% larger platforms!)
   const shapeExtent = (shape: ParkourPlatformShape, isCp: boolean): number => {
-    if (isCp) return 3.1;
+    if (isCp) return 3.1 * PLAT_SCALE;
     switch (shape) {
-      case 'box': return 2.15;
-      case 'cylinder': return 2.55;
-      case 'hexagon': return 2.34;
-      case 'diamond': return 2.25;
-      case 'cross': return 2.65;
-      case 'bar': return 2.1; // rotating narrow bar: fair extent
-      case 'star': return 2.28;
-      case 'triangle': return 2.05;
+      case 'box': return 2.15 * PLAT_SCALE;
+      case 'cylinder': return 2.55 * PLAT_SCALE;
+      case 'hexagon': return 2.34 * PLAT_SCALE;
+      case 'diamond': return 2.25 * PLAT_SCALE;
+      case 'cross': return 2.65 * PLAT_SCALE;
+      case 'bar': return 2.1 * PLAT_SCALE; // rotating narrow bar: fair extent
+      case 'star': return 2.28 * PLAT_SCALE;
+      case 'triangle': return 2.05 * PLAT_SCALE;
     }
   };
 
@@ -610,7 +613,7 @@ export function buildRainbowParkour(
   let prevX = RAINBOW_PARKOUR_ARENA.startX;
   let prevZ = RAINBOW_PARKOUR_ARENA.startZ;
   let prevY = startTopY;
-  let prevExt = 4.1; // start pad south halfD
+  let prevExt = startPadD * 0.5; // start pad south halfD
   let minCourseX = prevX - 8;
   let maxCourseX = prevX + 8;
   let minCourseZ = prevZ - 8;
@@ -673,7 +676,7 @@ export function buildRainbowParkour(
   }
 
   // Dynamic Finish Pad directly past platform #50 along Lane 4 West
-  const finishPadHalf = 5.3;
+  const finishPadHalf = 5.3 * PLAT_SCALE;
   const finishX = prevX - (prevExt + finishPadHalf + 4.4);
   const finishZ = prevZ;
   const endY = Math.max(4.0, prevY + 0.25);
@@ -816,8 +819,8 @@ export function buildRainbowParkour(
     const trimMat = isCp || isHigh ? goldMat : rotSpeed !== 0 ? goldMat : whiteGlossMat;
 
     if (shape === 'box') {
-      halfW = isCp ? 3.1 : 2.15;
-      halfD = isCp ? 3.1 : 2.15;
+      halfW = (isCp ? 3.1 : 2.15) * PLAT_SCALE;
+      halfD = (isCp ? 3.1 : 2.15) * PLAT_SCALE;
       const block = new THREE.Mesh(unitBoxGeo, mat);
       block.scale.set(halfW * 2, thickness, halfD * 2);
       block.receiveShadow = true;
@@ -826,7 +829,7 @@ export function buildRainbowParkour(
       trim.position.y = -thickness / 2 + 0.08;
       pGroup.add(block, trim);
     } else if (shape === 'cylinder') {
-      radius = 2.55;
+      radius = 2.55 * PLAT_SCALE;
       const disc = new THREE.Mesh(cylinderGeo, mat);
       disc.scale.set(radius, thickness, radius);
       disc.receiveShadow = true;
@@ -835,7 +838,7 @@ export function buildRainbowParkour(
       trim.position.y = -thickness / 2 + 0.08;
       pGroup.add(disc, trim);
     } else if (shape === 'hexagon') {
-      radius = 2.7;
+      radius = 2.7 * PLAT_SCALE;
       const hex = new THREE.Mesh(hexGeo, mat);
       hex.scale.set(radius, thickness, radius);
       hex.receiveShadow = true;
@@ -844,8 +847,8 @@ export function buildRainbowParkour(
       trim.position.y = -thickness / 2 + 0.08;
       pGroup.add(hex, trim);
     } else if (shape === 'diamond') {
-      halfW = 3.1;
-      halfD = 3.1;
+      halfW = 3.1 * PLAT_SCALE;
+      halfD = 3.1 * PLAT_SCALE;
       const dm = new THREE.Mesh(diamondGeo, mat);
       dm.scale.set(halfW, thickness, halfD);
       dm.receiveShadow = true;
@@ -854,8 +857,8 @@ export function buildRainbowParkour(
       trim.position.y = -thickness / 2 + 0.08;
       pGroup.add(dm, trim);
     } else if (shape === 'cross') {
-      halfW = 3.55;
-      armHalfW = 1.05;
+      halfW = 3.55 * PLAT_SCALE;
+      armHalfW = 1.05 * PLAT_SCALE;
       const armX = new THREE.Mesh(unitBoxGeo, mat);
       armX.scale.set(halfW * 2, thickness, armHalfW * 2);
       armX.receiveShadow = true;
@@ -863,16 +866,16 @@ export function buildRainbowParkour(
       armZ.scale.set(armHalfW * 2, thickness, halfW * 2);
       armZ.receiveShadow = true;
       const hub = new THREE.Mesh(cylinderGeo, trimMat);
-      hub.scale.set(1.32, thickness + 0.06, 1.32);
+      hub.scale.set(1.32 * PLAT_SCALE, thickness + 0.06, 1.32 * PLAT_SCALE);
       pGroup.add(armX, armZ, hub);
     } else if (shape === 'bar') {
-      halfW = 3.45;
-      halfD = 1.08;
+      halfW = 3.45 * PLAT_SCALE;
+      halfD = 1.08 * PLAT_SCALE;
       const plank = new THREE.Mesh(unitBoxGeo, mat);
       plank.scale.set(halfW * 2, thickness, halfD * 2);
       plank.receiveShadow = true;
       const hub = new THREE.Mesh(cylinderGeo, trimMat);
-      hub.scale.set(0.92, thickness + 0.08, 0.92);
+      hub.scale.set(0.92 * PLAT_SCALE, thickness + 0.08, 0.92 * PLAT_SCALE);
       const endA = new THREE.Mesh(unitBoxGeo, trimMat);
       endA.scale.set(0.32, thickness + 0.05, halfD * 2 + 0.1);
       endA.position.x = -halfW + 0.16;
@@ -881,15 +884,15 @@ export function buildRainbowParkour(
       endB.position.x = halfW - 0.16;
       pGroup.add(plank, hub, endA, endB);
     } else if (shape === 'star') {
-      radius = 3.0;
-      innerRadius = 1.55;
+      radius = 3.0 * PLAT_SCALE;
+      innerRadius = 1.55 * PLAT_SCALE;
       const st = new THREE.Mesh(starGeo, mat);
       st.receiveShadow = true;
       const trim = new THREE.Mesh(starTrimGeo, trimMat);
       trim.position.y = -thickness / 2 + 0.08;
       pGroup.add(st, trim);
     } else if (shape === 'triangle') {
-      radius = 3.05;
+      radius = 3.05 * PLAT_SCALE;
       const tr = new THREE.Mesh(triGeo, mat);
       tr.scale.set(radius, thickness, radius);
       tr.receiveShadow = true;
@@ -1180,14 +1183,14 @@ export function buildRainbowParkour(
   finishGroup.position.set(finishX, endY / 2, finishZ);
 
   const finishBase = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(10.6, endY, 10.6)),
+    trackGeo(new THREE.BoxGeometry(finishPadHalf * 2, endY, finishPadHalf * 2)),
     rainbowMats[5]
   );
   finishBase.receiveShadow = true;
   addDarkEdges(finishBase);
 
   const finishTopRim = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(10.9, 0.48, 10.9)),
+    trackGeo(new THREE.BoxGeometry(finishPadHalf * 2 + 0.3, 0.48, finishPadHalf * 2 + 0.3)),
     goldMat
   );
   finishTopRim.position.y = endY / 2 - 0.2;
@@ -1507,7 +1510,7 @@ export function buildRainbowParkour(
         const mp = ob.platform;
         const dx = x - mp.cx;
         const dz = z - mp.cz;
-        if (dx * dx + dz * dz > 22) continue; // fast reject
+        if (dx * dx + dz * dz > 64) continue; // fast reject sized for +50% platforms
         const dy = y - mp.currentY;
         if (dy < -0.6 || dy > 3.2) continue;
 

@@ -69,6 +69,21 @@ interface LavaRock {
   z: number;
 }
 
+interface LavaGeyser {
+  group: THREE.Group;
+  column: THREE.Mesh;
+  cap: THREE.Mesh;
+  warnRing: THREE.Mesh;
+  x: number;
+  z: number;
+  phase: number;
+  cycleLen: number;
+  height: number;
+  maxHeight: number;
+  radius: number;
+  erupting: boolean;
+}
+
 interface LavaBubble {
   mesh: THREE.Mesh;
   popRing: THREE.Mesh;
@@ -335,7 +350,7 @@ export function buildEquilibrionArena(
   BASE_PLATFORM_SPECS.push({ rawLen: 5.4, scaledLen: 5.4, yOff: 0.1, kind: 'balance_rope' });
 
   const LENGTH_MULT = 1.3;
-  const JUMP_GAP = 10.83; // Exact 95% of 11.40m max horizontal jump distance
+  const JUMP_GAP = 10.83 * 0.9; // 10% closer (~9.75m) for better pacing alongside new lava geysers
   const scaledLengths = BASE_PLATFORM_SPECS.map((d) =>
     d.scaledLen !== undefined ? d.scaledLen : d.rawLen * LENGTH_MULT
   );
@@ -885,9 +900,9 @@ export function buildEquilibrionArena(
     });
   });
 
-  // 5. Jumping Skulls erupting out of the lava inside the 95% jump gaps! (Always crisp 3D!)
+  // 5. Jumping Skulls erupting out of the lava inside jump gaps! (Expanded for longer course!)
   const skulls: SkullHazard[] = [];
-  const skullGapIndices = [5, 7, 12, 14, 19, 21, 25, 27];
+  const skullGapIndices = [3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27];
   const skullCoords: Array<[number, number, number]> = skullGapIndices.map((gi, k) => [
     cx,
     chainSegments[gi].z1 + JUMP_GAP * 0.5,
@@ -931,20 +946,93 @@ export function buildEquilibrionArena(
     });
   }
 
-  // 6. Bouncing Lava Rocks leaping across the caldera (Always crisp 3D!)
+  // 5b. Towering Erupting Lava Geysers / Explosions that shoot high and block passage temporarily!
+  const geysers: LavaGeyser[] = [];
+  const geyserColGeo = tGeo(new THREE.CylinderGeometry(1.15, 1.65, 1, 12, 1, true));
+  geyserColGeo.translate(0, 0.5, 0);
+  const geyserCapGeo = tGeo(new THREE.SphereGeometry(1.75, 12, 10));
+  const geyserWarnGeo = tGeo(new THREE.RingGeometry(1.3, 2.35, 22));
+  const geyserColMat = tMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xff5a12,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+    })
+  );
+  const geyserCapMat = tMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xffe45c,
+      transparent: true,
+      opacity: 0.94,
+    })
+  );
+  const geyserGapIndices = [4, 8, 12, 16, 20, 24, 26, 29];
+  geyserGapIndices.forEach((gi, k) => {
+    const seg = chainSegments[gi];
+    if (!seg) return;
+    const gx = cx;
+    const gz = seg.z1 + JUMP_GAP * 0.5;
+    const gGroup = new THREE.Group();
+    gGroup.position.set(gx, 0, gz);
+
+    const warnMat = tMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xff9f1c,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.45,
+      })
+    );
+    const warnRing = new THREE.Mesh(geyserWarnGeo, warnMat);
+    warnRing.rotation.x = -Math.PI / 2;
+    warnRing.position.y = 0.16;
+
+    const column = new THREE.Mesh(geyserColGeo, geyserColMat);
+    column.scale.set(1, 0.01, 1);
+    column.visible = false;
+
+    const cap = new THREE.Mesh(geyserCapGeo, geyserCapMat);
+    cap.visible = false;
+
+    gGroup.add(warnRing, column, cap);
+    group.add(gGroup);
+
+    geysers.push({
+      group: gGroup,
+      column,
+      cap,
+      warnRing,
+      x: gx,
+      z: gz,
+      phase: k * 0.95,
+      cycleLen: 5.4,
+      height: 0,
+      maxHeight: chainTopY + 13.5,
+      radius: 1.85,
+      erupting: false,
+    });
+  });
+
+  // 6. Bouncing Lava Rocks leaping across the caldera (spread along full 5x course!)
   const rocks: LavaRock[] = [];
   const rockGeo = tGeo(new THREE.DodecahedronGeometry(1.0, 1));
   const rockSpecs: Array<[number, number, number, number, number, number, number, boolean]> = [
     // [sx, sz, ex, ez, peakY, speed, phase, nearChain]
-    [cx - 12, cz - 28, cx + 12, cz - 28, 9.4, 0.55, 0.0, true],
+    [cx - 12, cz - 140, cx + 12, cz - 140, 10.2, 0.58, 0.3, true],
+    [cx + 12, cz - 95, cx - 12, cz - 95, 9.8, 0.52, 1.2, true],
+    [cx - 13, cz - 50, cx + 13, cz - 50, 10.6, 0.56, 2.0, true],
     [cx + 14, cz + 6, cx - 14, cz + 6, 9.8, 0.5, 1.6, true],
+    [cx - 12, cz + 56, cx + 12, cz + 56, 10.4, 0.54, 0.7, true],
+    [cx + 13, cz + 108, cx - 13, cz + 108, 10.8, 0.58, 2.5, true],
+    [cx - 12, cz + 158, cx + 12, cz + 158, 9.6, 0.52, 1.9, true],
     [cx - 34, cz - 18, cx - 18, cz + 10, 12.2, 0.44, 0.9, false],
     [cx + 32, cz + 22, cx + 18, cz - 14, 13.6, 0.4, 2.4, false],
     [cx - 30, cz + 24, cx - 15, cz + 32, 10.6, 0.48, 3.1, false],
     [cx + 28, cz - 28, cx + 16, cz - 10, 11.4, 0.42, 4.0, false],
   ];
   for (const [sx, sz, ex, ez, peakY, speed, phase, nearChain] of rockSpecs) {
-    const rSize = nearChain ? 1.08 : 1.75;
+    const rSize = nearChain ? 1.12 : 1.75;
     const mesh = new THREE.Mesh(rockGeo, emberRockMat);
     mesh.scale.setScalar(rSize);
     group.add(mesh);
@@ -1159,6 +1247,62 @@ export function buildEquilibrionArena(
         }
       }
 
+      // Update towering erupting lava geysers (idle -> rumble -> tall blocking eruption -> brief drop!)
+      for (let i = 0; i < geysers.length; i++) {
+        const g = geysers[i];
+        const ct = (elapsed + g.phase) % g.cycleLen;
+        const wm = g.warnRing.material as THREE.MeshBasicMaterial;
+        if (ct < 1.9) {
+          // Safe low window to pass
+          g.height = 0;
+          g.erupting = false;
+          g.column.visible = false;
+          g.cap.visible = false;
+          wm.color.setHex(0x8a300c);
+          wm.opacity = 0.25;
+          g.warnRing.scale.setScalar(0.85);
+        } else if (ct < 2.8) {
+          // Rumble telegraph warning before eruption
+          const rp = (ct - 1.9) / 0.9;
+          g.height = rp * 0.8;
+          g.erupting = false;
+          g.column.visible = true;
+          g.column.scale.set(0.5 + rp * 0.3, Math.max(0.1, g.height), 0.5 + rp * 0.3);
+          g.cap.visible = false;
+          wm.color.setHex(rp > 0.55 ? 0xff1e2d : 0xffbe0b);
+          wm.opacity = 0.55 + Math.sin(elapsed * 26) * 0.35;
+          g.warnRing.scale.setScalar(0.95 + rp * 0.35);
+        } else if (ct < 4.5) {
+          // HIGH ERUPTION blocking passage!
+          const upT = Math.min(1, (ct - 2.8) / 0.22);
+          g.height = upT * g.maxHeight + Math.sin(elapsed * 22 + g.phase) * 0.65;
+          g.erupting = true;
+          g.column.visible = true;
+          g.column.scale.set(
+            1.0 + Math.sin(elapsed * 18 + g.phase) * 0.12,
+            g.height,
+            1.0 + Math.cos(elapsed * 18 + g.phase) * 0.12
+          );
+          g.cap.visible = true;
+          g.cap.position.y = g.height;
+          g.cap.scale.setScalar(1.0 + Math.sin(elapsed * 16 + i) * 0.22);
+          wm.color.setHex(0xffef5a);
+          wm.opacity = 0.92;
+          g.warnRing.scale.setScalar(1.3);
+        } else {
+          // Rapid drop back into lava
+          const dropT = (ct - 4.5) / 0.9;
+          g.height = Math.max(0, (1 - dropT) * g.maxHeight);
+          g.erupting = g.height > chainTopY - 0.5;
+          g.column.visible = g.height > 0.2;
+          g.column.scale.set(0.9 - dropT * 0.4, Math.max(0.1, g.height), 0.9 - dropT * 0.4);
+          g.cap.visible = g.height > 1.2;
+          g.cap.position.y = g.height;
+          wm.color.setHex(0xff7722);
+          wm.opacity = Math.max(0.2, 0.85 * (1 - dropT));
+        }
+      }
+
       // Update bouncing lava rocks
       for (let i = 0; i < rocks.length; i++) {
         const r = rocks[i];
@@ -1282,6 +1426,16 @@ export function buildEquilibrionArena(
         if (
           Math.hypot(x - r.x, z - r.z) <= r.radius + radius &&
           Math.abs(y + 0.6 - r.y) <= r.radius + 0.7
+        ) {
+          return 'rock';
+        }
+      }
+      for (let i = 0; i < geysers.length; i++) {
+        const g = geysers[i];
+        if (!g.erupting) continue;
+        if (
+          Math.hypot(x - g.x, z - g.z) <= g.radius + radius * 0.6 &&
+          y <= g.height + 0.5
         ) {
           return 'rock';
         }

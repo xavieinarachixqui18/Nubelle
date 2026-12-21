@@ -45,6 +45,10 @@ import {
 } from '../three/buildTurnoManModel';
 import { PowerUpQuestKind, SHOP_POSITION } from '../three/buildCollectiblesAndShop';
 import {
+  createSpartanAntiAppleShieldTexture,
+  MANZANOTAS_ARENA,
+} from '../three/buildManzanotasArena';
+import {
   OXXO_PARK_BOT_SPOTS,
   OXXO_PARK_CENTER,
   OXXO_PARK_SEATS,
@@ -1501,6 +1505,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     p2ThrowCd: number;
     p2SlashCd: number;
     p2DodgeCd: number;
+    shieldActive?: boolean;
+    sprintLeft?: number;
+    aimFps?: boolean;
+    p1Hp?: number;
+    p2Hp?: number;
   }>({
     active: false,
     p1Score: 0,
@@ -1513,6 +1522,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     p2ThrowCd: 0,
     p2SlashCd: 0,
     p2DodgeCd: 0,
+    shieldActive: false,
+    sprintLeft: 0,
+    aimFps: false,
+    p1Hp: 100,
+    p2Hp: 100,
   });
   const [incomingManzanotasInvite, setIncomingManzanotasInvite] = useState<{
     fromId: string;
@@ -1544,6 +1558,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     p1DodgeDir: number;
     p2DodgeDir: number;
     autoInvitedOnline: boolean;
+    p1ShieldActive?: boolean;
+    p2ShieldActive?: boolean;
+    p1SprintTimer?: number;
+    p1AimFps?: boolean;
+    p1Hp?: number;
+    p2Hp?: number;
+    clouds?: Array<{ x: number; y: number; z: number; life: number; ownerIsP1: boolean; mesh: THREE.Group }>;
   }>({
     active: false,
     p1Score: 0,
@@ -1561,11 +1582,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     p1DodgeDir: 1,
     p2DodgeDir: 1,
     autoInvitedOnline: false,
+    p1ShieldActive: false,
+    p2ShieldActive: false,
+    p1SprintTimer: 0,
+    p1AimFps: false,
+    p1Hp: 100,
+    p2Hp: 100,
+    clouds: [],
   });
   const manzanotasStartQueueRef = useRef<{ opponentName: string } | null>(null);
   const manzanotasThrowQueueRef = useRef<Array<{ isP1: boolean }>>([]);
   const slashQueueRef = useRef<Array<{ isP1: boolean }>>([]);
   const dodgeQueueRef = useRef<Array<{ isP1: boolean }>>([]);
+  const manzanotasShieldToggleRef = useRef(false);
+  const manzanotasSprintQueueRef = useRef(false);
+  const manzanotasAimToggleRef = useRef(false);
 
   // 1. Salta la Cuerda (Bosque Oscuro · Mejor de 3)
   const [jumpRopeHud, setJumpRopeHud] = useState<{
@@ -2496,6 +2527,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     ballKickLockTimer: number;
     ballLocalDribbleHold: number;
     ballTouchSyncAccum: number;
+    ballSpin?: number;
+    shotSpinFlip?: number;
     aiDecisionTimer: number;
     opponentId: string;
     opponentName: string;
@@ -2542,6 +2575,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     ballKickLockTimer: 0,
     ballLocalDribbleHold: 0,
     ballTouchSyncAccum: 0,
+    ballSpin: 0,
+    shotSpinFlip: 1,
     aiDecisionTimer: 0,
     opponentId: '',
     opponentName: '',
@@ -3546,6 +3581,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
     const volcanoSkyColor = new THREE.Color(0x2d0f12);
     const retroVolcanoSkyColor = new THREE.Color(0x160a2e);
+    const lavaDarkSkyColor = new THREE.Color(0x160914);
+    const manzanotasSkyColor = new THREE.Color(0xe8dfd0);
 
     const tomatoPuddleGeo = new THREE.CircleGeometry(0.65, 16);
     const tomatoPuddleMat = new THREE.MeshStandardMaterial({
@@ -4152,6 +4189,87 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     p1SlapHandGroup.position.set(0, -0.58, 0.18);
     p1SlapHandGroup.visible = false;
     nubelle.rightArmGroup.add(p1SlapHandGroup);
+
+    // Body-sized round Spartan Shield with crossed-out apple drawings for Lanzamiento de Manzanotas!
+    const spartanShieldTex = createSpartanAntiAppleShieldTexture();
+    const spartanShieldMat = new THREE.MeshStandardMaterial({
+      map: spartanShieldTex,
+      roughness: 0.34,
+      metalness: 0.55,
+      side: THREE.DoubleSide,
+    });
+    const spartanShieldRimMat = new THREE.MeshStandardMaterial({
+      color: 0xd4a442,
+      roughness: 0.25,
+      metalness: 0.78,
+    });
+    const p1SpartanShield = new THREE.Group();
+    const shieldFace = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.95, 0.95, 0.14, 24),
+      [spartanShieldRimMat, spartanShieldMat, spartanShieldMat]
+    );
+    shieldFace.rotation.x = Math.PI / 2;
+    p1SpartanShield.add(shieldFace);
+    p1SpartanShield.position.set(0, 1.05, 0.85);
+    p1SpartanShield.visible = false;
+    nubelle.root.add(p1SpartanShield);
+
+    // Tomato cloud pool for manzanota bursts (drains enemy HP inside the cloud!)
+    const tomatoCloudMat = new THREE.MeshBasicMaterial({
+      color: 0xe6293d,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+    });
+    const tomatoCloudPuffGeo = new THREE.SphereGeometry(1.15, 9, 8);
+    const waterSplashMat = new THREE.MeshBasicMaterial({
+      color: 0x62e6ff,
+      transparent: true,
+      opacity: 0.92,
+    });
+    const waterSplashGeo = new THREE.SphereGeometry(0.18, 6, 5);
+    const spawnWaterSplash = (wx: number, wy: number, wz: number) => {
+      for (let wi = 0; wi < 12; wi++) {
+        const drop = new THREE.Mesh(waterSplashGeo, waterSplashMat);
+        drop.position.set(wx, wy, wz);
+        scene.add(drop);
+        const ang = (wi / 12) * Math.PI * 2 + Math.random() * 0.4;
+        const spd = 4.2 + Math.random() * 4.5;
+        const vx = Math.cos(ang) * spd;
+        const vz = Math.sin(ang) * spd;
+        let vy = 3.2 + Math.random() * 3.8;
+        let life = 0.55;
+        const stepDrop = () => {
+          life -= 0.032;
+          if (life <= 0) {
+            scene.remove(drop);
+            return;
+          }
+          vy -= 14 * 0.032;
+          drop.position.x += vx * 0.032;
+          drop.position.y += vy * 0.032;
+          drop.position.z += vz * 0.032;
+          drop.scale.setScalar(Math.max(0.2, life * 1.8));
+          window.setTimeout(stepDrop, 32);
+        };
+        window.setTimeout(stepDrop, 16);
+      }
+    };
+    const spawnTomatoCloud = (cx: number, cy: number, cz: number, ownerIsP1: boolean) => {
+      const cg = new THREE.Group();
+      for (let ci = 0; ci < 5; ci++) {
+        const puff = new THREE.Mesh(tomatoCloudPuffGeo, tomatoCloudMat);
+        const ang = (ci / 5) * Math.PI * 2;
+        puff.position.set(ci === 0 ? 0 : Math.cos(ang) * 1.25, 0.8 + (ci % 2) * 0.55, ci === 0 ? 0 : Math.sin(ang) * 1.25);
+        puff.scale.setScalar(ci === 0 ? 1.35 : 0.95);
+        cg.add(puff);
+      }
+      cg.position.set(cx, Math.max(0.2, cy - 0.5), cz);
+      scene.add(cg);
+      if (!manzanotasRef.current.clouds) manzanotasRef.current.clouds = [];
+      manzanotasRef.current.clouds.push({ x: cx, y: cy, z: cz, life: 4.5, ownerIsP1, mesh: cg });
+    };
+
     nubelle.setColorMode?.(p1TurnoColorRef.current);
     nubelleRigRef.current = nubelle;
     scene.add(nubelle.root);
@@ -4285,6 +4403,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       sprint: boolean;
       passCooldown: number;
       kickTimer: number;
+      diveTimer?: number;
+      diveDirZ?: number;
+      diveOutcome?: 'none' | 'catch' | 'rebound' | 'fall';
+      fallTimer?: number;
     }
     const soccerBotSpecs: Array<{
       id: string;
@@ -4320,6 +4442,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         sprint: false,
         passCooldown: 0,
         kickTimer: 0,
+        diveTimer: 0,
+        diveDirZ: 1,
+        diveOutcome: 'none',
+        fallTimer: 0,
       };
     });
 
@@ -4990,6 +5116,19 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             const p2Score = payload.scores[opponentId] ?? 0;
             const targetScore = payload.targetScore || 10;
 
+            if (manzanotasRef.current.clouds) {
+              for (const cl of manzanotasRef.current.clouds) scene.remove(cl.mesh);
+            }
+            const mzSpawn = world.manzanotas.getSpawnPos(isChallenger ? 0 : 1);
+            player.sittingOn = null;
+            player.preSitPos = null;
+            player.slideAnim = null;
+            nubelle.bodyGroup.rotation.set(0, 0, 0);
+            player.x = mzSpawn.x;
+            player.y = mzSpawn.y;
+            player.z = mzSpawn.z;
+            player.vy = 0;
+            player.yaw = mzSpawn.yaw;
             manzanotasRef.current = {
               active: true,
               p1Score,
@@ -5007,6 +5146,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               p1DodgeDir: 1,
               p2DodgeDir: 1,
               autoInvitedOnline: true,
+              p1ShieldActive: false,
+              p2ShieldActive: false,
+              p1SprintTimer: 0,
+              p1AimFps: false,
+              p1Hp: 100,
+              p2Hp: 100,
+              clouds: [],
             };
             setManzanotasWinner(null);
             setTalkModalTarget(null);
@@ -5023,6 +5169,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               p2ThrowCd: 0,
               p2SlashCd: 0,
               p2DodgeCd: 0,
+              shieldActive: false,
+              sprintLeft: 0,
+              aimFps: false,
+              p1Hp: 100,
+              p2Hp: 100,
             });
             retroAudio.playDuelStart(
               settingsRef.current.sfxEnabled,
@@ -6477,6 +6628,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     // Collision check helper (circle vs AABB) + Walkable bridge elevation lookup
     const collidesAt = (nx: number, nz: number, r = 0.42): boolean => {
       if (equilibrionRef.current.active) return false;
+      if (manzanotasRef.current.active) {
+        if (!world.manzanotas.isInBounds(nx, nz)) return true;
+        return world.manzanotas.collidesAt(nx, player.y, nz, r);
+      }
       if (miniScreamRef.current.active && miniScreamRef.current.craters.length > 0) {
         const cr = miniScreamRef.current.craters;
         for (let ci = 0; ci < cr.length; ci++) {
@@ -6520,6 +6675,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     };
 
     const groundHeightAt = (gx: number, gz: number): number => {
+      if (manzanotasRef.current.active) {
+        const mh = world.manzanotas.sampleFloorAt(gx, player.y, gz);
+        if (mh !== null) return mh;
+      }
       let maxH = 0;
       for (let i = 0; i < world.elevatedSurfaces.length; i++) {
         const s = world.elevatedSurfaces[i];
@@ -7793,7 +7952,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
 
         let baseSpeed = 10.5;
-        if (isP1 && powerUpsRef.current.superSpeed > 0) {
+        if (isP1 && manzanotasRef.current.active && (manzanotasRef.current.p1SprintTimer || 0) > 0) {
+          baseSpeed = 19.5; // 10-second Correr sprint boost in Manzanotas!
+        } else if (isP1 && powerUpsRef.current.superSpeed > 0) {
           baseSpeed = 31.5; // 3x speed boost
         } else if (isP1 && economyRef.current.equipped.speedBoost) {
           baseSpeed = 14.5;
@@ -8344,6 +8505,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         return;
       }
 
+      // First-Person Aim ("Mira") camera in Lanzamiento de Manzanotas!
+      if (isP1 && manzanotasRef.current.active && manzanotasRef.current.p1AimFps) {
+        const fwdX = -Math.sin(cs.yaw);
+        const fwdZ = -Math.cos(cs.yaw);
+        actor.yaw = Math.atan2(fwdX, fwdZ);
+        cam.position.set(actor.x + fwdX * 0.25, actor.y + 1.55, actor.z + fwdZ * 0.25);
+        _tmpVec.set(actor.x + fwdX * 18, actor.y + 1.45 - cs.pitch * 8.0, actor.z + fwdZ * 18);
+        cam.lookAt(_tmpVec);
+        return;
+      }
+
       // Equilibrion 2D lateral side-view camera when 8-bit retro power-up is active
       if (isP1 && equilibrionRef.current.active && equilibrionRef.current.retro2dTimer > 0) {
         const desiredCamX = actor.x - 22.0;
@@ -8550,6 +8722,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     let prevParkourOnlyMode = false;
     let prevEquilibrionOnlyMode = false;
     let prevScreamOnlyMode = false;
+    let prevLavaOnlyMode = false;
+    let prevManzanotasOnlyMode = false;
     let prevRetro8Bit = false;
     const kartAirMap = new WeakMap<object, { y: number; vy: number; rampCd: number }>();
     const getKartAir = (ks: object) => {
@@ -8762,6 +8936,31 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       if (manzanotasStartQueueRef.current) {
         const info = manzanotasStartQueueRef.current;
         manzanotasStartQueueRef.current = null;
+        if (manzanotasRef.current.clouds) {
+          for (const cl of manzanotasRef.current.clouds) scene.remove(cl.mesh);
+        }
+        const sp0 = world.manzanotas.getSpawnPos(0);
+        const sp1 = world.manzanotas.getSpawnPos(1);
+        player.sittingOn = null;
+        player.preSitPos = null;
+        player.slideAnim = null;
+        nubelle.bodyGroup.rotation.set(0, 0, 0);
+        player.x = sp0.x;
+        player.y = sp0.y;
+        player.z = sp0.z;
+        player.vy = 0;
+        player.yaw = sp0.yaw;
+        if ((isLocalSplit || soloAiActiveRef.current) && p2Rig) {
+          player2.sittingOn = null;
+          player2.preSitPos = null;
+          player2.slideAnim = null;
+          p2Rig.bodyGroup.rotation.set(0, 0, 0);
+          player2.x = sp1.x;
+          player2.y = sp1.y;
+          player2.z = sp1.z;
+          player2.vy = 0;
+          player2.yaw = sp1.yaw;
+        }
         manzanotasRef.current = {
           active: true,
           p1Score: 0,
@@ -8779,6 +8978,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           p1DodgeDir: 1,
           p2DodgeDir: 1,
           autoInvitedOnline: false,
+          p1ShieldActive: false,
+          p2ShieldActive: false,
+          p1SprintTimer: 0,
+          p1AimFps: false,
+          p1Hp: 100,
+          p2Hp: 100,
+          clouds: [],
         };
         setManzanotasWinner(null);
         setTalkModalTarget(null);
@@ -8794,6 +9000,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           p2ThrowCd: 0,
           p2SlashCd: 0,
           p2DodgeCd: 0,
+          shieldActive: false,
+          sprintLeft: 0,
+          aimFps: false,
+          p1Hp: 100,
+          p2Hp: 100,
         });
         retroAudio.playDuelStart(
           settingsRef.current.sfxEnabled,
@@ -8801,11 +9012,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         );
         triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 30);
         showToast(
-          `🍎 ¡Lanzamiento de Manzanotas vs ${info.opponentName}! Meta: 10 impactos`
+          `🍎 ¡Manzanotas en el Salón Gigante vs ${info.opponentName}!`
         );
       }
 
-      // Tick Lanzamiento de Manzanotas Cooldowns & Queued Exclusive Actions
+      // Tick Lanzamiento de Manzanotas Cooldowns, Shield, Sprint, Aim FPS & Tomato Clouds
       if (manzanotasRef.current.active) {
         const mr = manzanotasRef.current;
         mr.p1ThrowCd = Math.max(0, mr.p1ThrowCd - delta);
@@ -8814,6 +9025,95 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         mr.p2ThrowCd = Math.max(0, mr.p2ThrowCd - delta);
         mr.p2SlashCd = Math.max(0, mr.p2SlashCd - delta);
         mr.p2DodgeCd = Math.max(0, mr.p2DodgeCd - delta);
+        if ((mr.p1SprintTimer || 0) > 0) {
+          mr.p1SprintTimer = Math.max(0, (mr.p1SprintTimer || 0) - delta);
+        }
+        if (manzanotasShieldToggleRef.current) {
+          manzanotasShieldToggleRef.current = false;
+          mr.p1ShieldActive = !mr.p1ShieldActive;
+          retroAudio.playClick(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+          showToast(mr.p1ShieldActive ? '🛡️ Escudo Espartano ACTIVADO' : '🛡️ Escudo guardado');
+        }
+        if (manzanotasSprintQueueRef.current) {
+          manzanotasSprintQueueRef.current = false;
+          mr.p1SprintTimer = 10.0;
+          retroAudio.playPowerup(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+          showToast('🏃 ¡Sprint activado por 10 segundos!');
+        }
+        if (manzanotasAimToggleRef.current) {
+          manzanotasAimToggleRef.current = false;
+          mr.p1AimFps = !mr.p1AimFps;
+          retroAudio.playClick(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+          showToast(mr.p1AimFps ? '🎯 Mira en primera persona ACTIVADA' : '🎥 Vista normal');
+        }
+        p1SpartanShield.visible = Boolean(mr.p1ShieldActive);
+        if (player.y < -2 || !world.manzanotas.isInBounds(player.x, player.z)) {
+          const safeX = THREE.MathUtils.clamp(player.x, MANZANOTAS_ARENA.cx - MANZANOTAS_ARENA.width * 0.44, MANZANOTAS_ARENA.cx + MANZANOTAS_ARENA.width * 0.44);
+          const safeZ = THREE.MathUtils.clamp(player.z, MANZANOTAS_ARENA.cz - MANZANOTAS_ARENA.depth * 0.44, MANZANOTAS_ARENA.cz + MANZANOTAS_ARENA.depth * 0.44);
+          player.x = safeX;
+          player.z = safeZ;
+          if (player.y < -2) { player.y = 0; player.vy = 0; }
+        }
+        if (mr.clouds && mr.clouds.length > 0) {
+          for (let ci = mr.clouds.length - 1; ci >= 0; ci--) {
+            const cl = mr.clouds[ci];
+            cl.life -= delta;
+            if (cl.life <= 0) {
+              scene.remove(cl.mesh);
+              mr.clouds.splice(ci, 1);
+              continue;
+            }
+            const sc = 0.92 + Math.sin(t * 5.0 + ci) * 0.08 + Math.min(0.4, (4.5 - cl.life) * 0.14);
+            cl.mesh.scale.setScalar(sc * Math.min(1, cl.life / 0.8));
+            cl.mesh.rotation.y += delta * 0.6;
+            if (!cl.ownerIsP1 && !mr.p1ShieldActive) {
+              if (Math.hypot(player.x - cl.x, player.z - cl.z) < 2.65 && Math.abs(player.y - cl.y) < 2.8) {
+                mr.p1Hp = Math.max(0, (mr.p1Hp ?? 100) - 16 * delta);
+                if (mr.p1Hp <= 0) {
+                  mr.p1Hp = 100;
+                  mr.p2Score += 1;
+                  const sp = world.manzanotas.getSpawnPos(0);
+                  player.x = sp.x; player.y = sp.y; player.z = sp.z;
+                  showToast(`☁️ ¡La nube de tomate te bajó la salud! (${mr.p1Score}-${mr.p2Score})`);
+                }
+              }
+            }
+            if (cl.ownerIsP1 && (isLocalSplit || soloAiActiveRef.current) && !mr.p2ShieldActive) {
+              if (Math.hypot(player2.x - cl.x, player2.z - cl.z) < 2.65 && Math.abs(player2.y - cl.y) < 2.8) {
+                mr.p2Hp = Math.max(0, (mr.p2Hp ?? 100) - 16 * delta);
+                if (mr.p2Hp <= 0) {
+                  mr.p2Hp = 100;
+                  mr.p1Score += 1;
+                  const sp = world.manzanotas.getSpawnPos(1);
+                  player2.x = sp.x; player2.y = sp.y; player2.z = sp.z;
+                  showToast(`☁️ ¡Tu nube de tomate derrotó al rival! (${mr.p1Score}-${mr.p2Score})`);
+                  if (mr.p1Score >= mr.targetScore) {
+                    mr.active = false;
+                    setManzanotasHud((prev) => ({ ...prev, active: false, p1Score: mr.p1Score, p2Score: mr.p2Score }));
+                    setManzanotasWinner({
+                      winnerName: sessionConfig.p1Name,
+                      iWon: true,
+                      p1Score: mr.p1Score,
+                      p2Score: mr.p2Score,
+                      opponentId: mr.opponentId,
+                      opponentName: mr.opponentName,
+                      isLocal: mr.isLocal,
+                    });
+                    setEconomy((prev) => ({ ...prev, coins: prev.coins + 100, rewardCookies: (prev.rewardCookies || 0) + 1 }));
+                    retroAudio.playSuccess(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+                    showToast('🏆 ¡Ganaste Lanzamiento de Manzanotas! +100 monedas');
+                  }
+                }
+              }
+            }
+          }
+        }
+      } else {
+        if (p1SpartanShield.visible) p1SpartanShield.visible = false;
+        if (manzanotasRef.current.clouds && manzanotasRef.current.clouds.length > 0) {
+          for (const cl of manzanotasRef.current.clouds) scene.remove(cl.mesh);
+          manzanotasRef.current.clouds.length = 0;
+        }
       }
       while (manzanotasThrowQueueRef.current.length > 0) {
         const req = manzanotasThrowQueueRef.current.shift()!;
@@ -9685,6 +9985,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           player2.vy = 0;
           player2.yaw = -Math.PI / 2;
         }
+        const lavaRealHumans = isOnline ? remotePlayers.size + 1 : 1;
+        if (lavaRealHumans <= 1) {
+          parkBotCountRef.current = 2;
+        } else if (lavaRealHumans < 4) {
+          parkBotCountRef.current = Math.min(2, Math.max(1, 4 - lavaRealHumans));
+        }
+        soloAiActiveRef.current = parkBotCountRef.current > 0;
         world.setSoccerArenaMode('white');
         floorLavaRef.current = {
           active: true,
@@ -10684,11 +10991,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           vy: number,
           vz: number,
           ownerId: string,
-          ultimateShot: boolean
+          ultimateShot: boolean,
+          spin = 0
         ) => {
           sr.ballVx = vx;
           sr.ballVy = vy;
           sr.ballVz = vz;
+          sr.ballSpin = spin;
           sr.ballOwnerId = ownerId;
           sr.ballUltimateShot = ultimateShot;
           sr.ballKickLockTimer = 0.28;
@@ -10796,12 +11105,25 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             const shotSpeed = hasUlt ? 42.0 : 23.0;
             sr.ballLastHumanName = actorName;
             sr.ballLastTouchedByBot = false;
+            // Always curve ("con chanfle") so shots bend past the diving goalkeeper
+            sr.shotSpinFlip = -(sr.shotSpinFlip || 1);
+            const curveDir =
+              Math.abs(Math.sin(actor.yaw)) > 0.12
+                ? Math.sign(Math.sin(actor.yaw))
+                : sr.shotSpinFlip;
+            const curveSpin = curveDir * (hasUlt ? 1.35 : 1.15);
+            const nx = dx / dist;
+            const nz = dz / dist;
+            const initCurveOffset = curveDir * 0.22;
+            const launchVx = (nx - nz * initCurveOffset) * shotSpeed;
+            const launchVz = (nz + nx * initCurveOffset) * shotSpeed;
             kickBallImmediate(
-              (dx / dist) * shotSpeed,
+              launchVx,
               hasUlt ? 2.8 : 4.2,
-              (dz / dist) * shotSpeed,
+              launchVz,
               ev.isP1 ? onlineClient?.selfId || 'local-p1' : 'local-p2',
-              hasUlt
+              hasUlt,
+              curveSpin
             );
             if (hasUlt) {
               for (let ri = 0; ri < 10; ri++) {
@@ -10925,87 +11247,158 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             const dBall = Math.hypot(sr.ballX - bot.x, sr.ballZ - bot.z);
 
             if (bot.role === 'gk') {
-              const goalLineX =
-                bot.team === 'A'
-                  ? SOCCER_FIELD.cx - (socHalfW - 2.6)
-                  : SOCCER_FIELD.cx + (socHalfW - 2.6);
-              const ballInOwnHalf =
-                bot.team === 'A'
-                  ? sr.ballX < SOCCER_FIELD.cx - 8.0
-                  : sr.ballX > SOCCER_FIELD.cx + 8.0;
-              const gkTargetX = ballInOwnHalf
-                ? goalLineX + attackDir * 1.8
-                : goalLineX;
-              const gkTargetZ = THREE.MathUtils.clamp(
-                sr.ballZ,
-                SOCCER_FIELD.cz - (goalHalf - 0.55),
-                SOCCER_FIELD.cz + (goalHalf - 0.55)
-              );
-
-              const mdx = gkTargetX - bot.x;
-              const mdz = gkTargetZ - bot.z;
-              const mdist = Math.hypot(mdx, mdz);
-              if (mdist > 0.16 && sr.goalResetTimer <= 0) {
-                const gkSpeed = 7.2;
-                bot.x = THREE.MathUtils.clamp(
-                  bot.x + (mdx / mdist) * gkSpeed * delta,
-                  SOCCER_FIELD.cx - (socHalfW - 1.2),
-                  SOCCER_FIELD.cx + (socHalfW - 1.2)
-                );
+              if ((bot.diveTimer || 0) > 0) {
+                bot.diveTimer = Math.max(0, (bot.diveTimer || 0) - delta);
                 bot.z = THREE.MathUtils.clamp(
-                  bot.z + (mdz / mdist) * gkSpeed * delta,
-                  SOCCER_FIELD.cz - (goalHalf - 0.3),
-                  SOCCER_FIELD.cz + (goalHalf - 0.3)
+                  bot.z + (bot.diveDirZ || 1) * 7.8 * delta,
+                  SOCCER_FIELD.cz - (goalHalf - 0.25),
+                  SOCCER_FIELD.cz + (goalHalf - 0.25)
                 );
-                bot.yaw = Math.atan2(sr.ballX - bot.x, sr.ballZ - bot.z);
-                bot.moving = true;
-              } else {
+                if (bot.diveTimer <= 0 && bot.diveOutcome === 'fall') {
+                  bot.fallTimer = 1.05;
+                }
+              } else if ((bot.fallTimer || 0) > 0) {
+                bot.fallTimer = Math.max(0, (bot.fallTimer || 0) - delta);
                 bot.moving = false;
-                bot.yaw = Math.atan2(attackDir, 0);
+              } else {
+                const goalLineX =
+                  bot.team === 'A'
+                    ? SOCCER_FIELD.cx - (socHalfW - 2.6)
+                    : SOCCER_FIELD.cx + (socHalfW - 2.6);
+                const ballInOwnHalf =
+                  bot.team === 'A'
+                    ? sr.ballX < SOCCER_FIELD.cx - 8.0
+                    : sr.ballX > SOCCER_FIELD.cx + 8.0;
+                const gkTargetX = ballInOwnHalf
+                  ? goalLineX + attackDir * 1.8
+                  : goalLineX;
+                const gkTargetZ = THREE.MathUtils.clamp(
+                  sr.ballZ,
+                  SOCCER_FIELD.cz - (goalHalf - 0.55),
+                  SOCCER_FIELD.cz + (goalHalf - 0.55)
+                );
+
+                const mdx = gkTargetX - bot.x;
+                const mdz = gkTargetZ - bot.z;
+                const mdist = Math.hypot(mdx, mdz);
+                if (mdist > 0.16 && sr.goalResetTimer <= 0) {
+                  const gkSpeed = 6.2;
+                  bot.x = THREE.MathUtils.clamp(
+                    bot.x + (mdx / mdist) * gkSpeed * delta,
+                    SOCCER_FIELD.cx - (socHalfW - 1.2),
+                    SOCCER_FIELD.cx + (socHalfW - 1.2)
+                  );
+                  bot.z = THREE.MathUtils.clamp(
+                    bot.z + (mdz / mdist) * gkSpeed * delta,
+                    SOCCER_FIELD.cz - (goalHalf - 0.3),
+                    SOCCER_FIELD.cz + (goalHalf - 0.3)
+                  );
+                  bot.yaw = Math.atan2(sr.ballX - bot.x, sr.ballZ - bot.z);
+                  bot.moving = true;
+                } else {
+                  bot.moving = false;
+                  bot.yaw = Math.atan2(attackDir, 0);
+                }
+
+                // Trigger acrobatic dive on fast incoming shots
+                const shotComingTowardKeeper =
+                  bot.team === 'A' ? sr.ballVx < -8.5 : sr.ballVx > 8.5;
+                if (
+                  sr.goalResetTimer <= 0 &&
+                  shotComingTowardKeeper &&
+                  dBall <= 7.8 &&
+                  bot.passCooldown <= 0
+                ) {
+                  const roll = Math.random();
+                  bot.diveOutcome =
+                    roll < 0.25 ? 'catch' : roll < 0.6 ? 'rebound' : 'fall';
+                  bot.diveTimer = 0.52;
+                  bot.diveDirZ = sr.ballZ >= bot.z ? 1 : -1;
+                }
               }
 
-              // Goalkeeper blocks & passes safely to sideline/teammate (NEVER toward enemy goal)
-              if (sr.goalResetTimer <= 0 && dBall <= 1.9 && bot.passCooldown <= 0) {
-                bot.passCooldown = 1.05;
-                bot.kickTimer = 0.28;
-                sr.ballKickLockTimer = 0.25;
-                let clearX = SOCCER_FIELD.cx;
-                let clearZ =
-                  sr.ballZ >= SOCCER_FIELD.cz
-                    ? SOCCER_FIELD.cz + 11.5
-                    : SOCCER_FIELD.cz - 11.5;
+              // Goalkeeper contact resolution: ~25% catch, ~35% rebound, ~40% fall flat
+              if (
+                sr.goalResetTimer <= 0 &&
+                dBall <= 2.15 &&
+                bot.passCooldown <= 0 &&
+                (bot.fallTimer || 0) <= 0
+              ) {
+                const outcome =
+                  bot.diveOutcome && bot.diveOutcome !== 'none'
+                    ? bot.diveOutcome
+                    : Math.random() < 0.25
+                      ? 'catch'
+                      : Math.random() < 0.58
+                        ? 'rebound'
+                        : 'fall';
+                bot.diveOutcome = 'none';
+                if (outcome === 'fall') {
+                  bot.diveTimer = 0;
+                  bot.fallTimer = 1.15;
+                  bot.passCooldown = 1.25;
+                  showToast('🤸 ¡El portero se cayó intentando atajar!');
+                } else if (outcome === 'rebound') {
+                  bot.diveTimer = 0;
+                  bot.fallTimer = 0.6;
+                  bot.passCooldown = 1.05;
+                  bot.kickTimer = 0.28;
+                  sr.ballKickLockTimer = 0.22;
+                  sr.ballVx = attackDir * (10.5 + Math.random() * 5.0);
+                  sr.ballVy = 4.6;
+                  sr.ballVz = (sr.ballZ >= SOCCER_FIELD.cz ? 1 : -1) * (8.5 + Math.random() * 5.5);
+                  sr.ballSpin = 0;
+                  sr.ballOwnerId = bot.id;
+                  sr.ballLastTouchedByBot = true;
+                  sr.ballUltimateShot = false;
+                  retroAudio.playRainbowThrow(
+                    settingsRef.current.sfxEnabled,
+                    settingsRef.current.volume
+                  );
+                  showToast('🧤 ¡Rebote del portero!');
+                } else {
+                  bot.passCooldown = 1.15;
+                  bot.kickTimer = 0.28;
+                  sr.ballKickLockTimer = 0.25;
+                  sr.ballSpin = 0;
+                  let clearX = SOCCER_FIELD.cx;
+                  let clearZ =
+                    sr.ballZ >= SOCCER_FIELD.cz
+                      ? SOCCER_FIELD.cz + 11.5
+                      : SOCCER_FIELD.cz - 11.5;
 
-                if (bot.team === sr.p1Team) {
-                  clearX = THREE.MathUtils.clamp(player.x + attackDir * 2.0, SOCCER_FIELD.cx - 18.0, SOCCER_FIELD.cx + 18.0);
-                  clearZ = THREE.MathUtils.clamp(player.z, SOCCER_FIELD.cz - 16.0, SOCCER_FIELD.cz + 16.0);
-                } else if (sr.isLocal) {
-                  clearX = THREE.MathUtils.clamp(player2.x + attackDir * 2.0, SOCCER_FIELD.cx - 18.0, SOCCER_FIELD.cx + 18.0);
-                  clearZ = THREE.MathUtils.clamp(player2.z, SOCCER_FIELD.cz - 16.0, SOCCER_FIELD.cz + 16.0);
-                } else if (isOnline) {
-                  const mateIds = bot.team === 'A' ? sr.teamAIds : sr.teamBIds;
-                  for (const mid of mateIds) {
-                    const mrp = remotePlayers.get(mid);
-                    if (mrp) {
-                      clearX = THREE.MathUtils.clamp(mrp.renderX + attackDir * 2.0, SOCCER_FIELD.cx - 18.0, SOCCER_FIELD.cx + 18.0);
-                      clearZ = THREE.MathUtils.clamp(mrp.renderZ, SOCCER_FIELD.cz - 16.0, SOCCER_FIELD.cz + 16.0);
-                      break;
+                  if (bot.team === sr.p1Team) {
+                    clearX = THREE.MathUtils.clamp(player.x + attackDir * 2.0, SOCCER_FIELD.cx - 18.0, SOCCER_FIELD.cx + 18.0);
+                    clearZ = THREE.MathUtils.clamp(player.z, SOCCER_FIELD.cz - 16.0, SOCCER_FIELD.cz + 16.0);
+                  } else if (sr.isLocal) {
+                    clearX = THREE.MathUtils.clamp(player2.x + attackDir * 2.0, SOCCER_FIELD.cx - 18.0, SOCCER_FIELD.cx + 18.0);
+                    clearZ = THREE.MathUtils.clamp(player2.z, SOCCER_FIELD.cz - 16.0, SOCCER_FIELD.cz + 16.0);
+                  } else if (isOnline) {
+                    const mateIds = bot.team === 'A' ? sr.teamAIds : sr.teamBIds;
+                    for (const mid of mateIds) {
+                      const mrp = remotePlayers.get(mid);
+                      if (mrp) {
+                        clearX = THREE.MathUtils.clamp(mrp.renderX + attackDir * 2.0, SOCCER_FIELD.cx - 18.0, SOCCER_FIELD.cx + 18.0);
+                        clearZ = THREE.MathUtils.clamp(mrp.renderZ, SOCCER_FIELD.cz - 16.0, SOCCER_FIELD.cz + 16.0);
+                        break;
+                      }
                     }
                   }
+                  const pdx = clearX - sr.ballX;
+                  const pdz = clearZ - sr.ballZ;
+                  const pdist = Math.max(0.5, Math.hypot(pdx, pdz));
+                  const clearSpd = Math.min(18.5, Math.max(12.5, pdist * 0.82));
+                  sr.ballVx = (pdx / pdist) * clearSpd;
+                  sr.ballVy = 3.6;
+                  sr.ballVz = (pdz / pdist) * clearSpd;
+                  sr.ballOwnerId = bot.id;
+                  sr.ballLastTouchedByBot = true;
+                  sr.ballUltimateShot = false;
+                  retroAudio.playRainbowThrow(
+                    settingsRef.current.sfxEnabled,
+                    settingsRef.current.volume
+                  );
                 }
-                const pdx = clearX - sr.ballX;
-                const pdz = clearZ - sr.ballZ;
-                const pdist = Math.max(0.5, Math.hypot(pdx, pdz));
-                const clearSpd = Math.min(18.5, Math.max(12.5, pdist * 0.82));
-                sr.ballVx = (pdx / pdist) * clearSpd;
-                sr.ballVy = 3.6;
-                sr.ballVz = (pdz / pdist) * clearSpd;
-                sr.ballOwnerId = bot.id;
-                sr.ballLastTouchedByBot = true;
-                sr.ballUltimateShot = false;
-                retroAudio.playRainbowThrow(
-                  settingsRef.current.sfxEnabled,
-                  settingsRef.current.volume
-                );
               }
             } else {
               // Support AI (only active in 1P Solo mode): passes/advances, never scores directly
@@ -11045,8 +11438,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             }
           }
 
-          // Tomato ball physics
+          // Tomato ball physics with Magnus curve ("chanfle")
           if (sr.goalResetTimer <= 0) {
+            if (sr.ballSpin && Math.abs(sr.ballSpin) > 0.02) {
+              const curBSpd = Math.hypot(sr.ballVx, sr.ballVz);
+              if (curBSpd > 2.5) {
+                const perpX = -sr.ballVz / curBSpd;
+                const perpZ = sr.ballVx / curBSpd;
+                const curveAccel = sr.ballSpin * curBSpd * 0.48;
+                sr.ballVx += perpX * curveAccel * delta;
+                sr.ballVz += perpZ * curveAccel * delta;
+                sr.ballSpin *= Math.exp(-0.55 * delta);
+              } else {
+                sr.ballSpin = 0;
+              }
+            }
             sr.ballVy -= 18.5 * delta;
             sr.ballX += sr.ballVx * delta;
             sr.ballY += sr.ballVy * delta;
@@ -11110,6 +11516,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 sr.ballVx = 0;
                 sr.ballVy = 0;
                 sr.ballVz = 0;
+                sr.ballSpin = 0;
                 sr.ballUltimateShot = false;
                 if (sr.scoreA >= sr.targetGoals || sr.scoreB >= sr.targetGoals) {
                   const winTeam: 'A' | 'B' =
@@ -11230,8 +11637,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const bot = soccerBots[i];
           bot.rig.root.visible = bot.active;
           if (!bot.active) continue;
-          bot.rig.root.position.set(bot.x, 0, bot.z);
+          const isDiving = (bot.diveTimer || 0) > 0;
+          const isFallen = (bot.fallTimer || 0) > 0;
+          bot.rig.root.position.set(bot.x, isDiving ? 0.35 : isFallen ? 0.12 : 0, bot.z);
           bot.rig.root.rotation.y = bot.yaw;
+          if (isDiving) {
+            bot.rig.bodyGroup.rotation.set((bot.diveDirZ || 1) * 1.15, 0, 0);
+          } else if (isFallen) {
+            bot.rig.bodyGroup.rotation.set(Math.PI * 0.48, 0, 0);
+          } else {
+            bot.rig.bodyGroup.rotation.set(0, 0, 0);
+          }
           const botUlt =
             bot.team === 'A' ? sr.scoreA >= 6 : sr.scoreB >= 6;
           bot.rig.setRainbowHue?.(botUlt ? 1 : 0, t * 1.55);
@@ -11514,10 +11930,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       const inKartRace = kartRaceRef.current.active;
       const inEquilibrionOnly = equilibrionRef.current.active;
       const inScreamOnly = miniScreamRef.current.active;
+      const inLavaOnly = floorLavaRef.current.active;
+      const inManzanotasOnly = manzanotasRef.current.active;
       const inParkourOnly =
         !inKartRace &&
         !inEquilibrionOnly &&
         !inScreamOnly &&
+        !inLavaOnly &&
+        !inManzanotasOnly &&
         !tomatoSoccerRef.current.active &&
         !jumpRopeRef.current.active &&
         !tagRef.current.active &&
@@ -11527,23 +11947,43 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         inKartRace !== prevRaceOnlyMode ||
         inParkourOnly !== prevParkourOnlyMode ||
         inEquilibrionOnly !== prevEquilibrionOnlyMode ||
-        inScreamOnly !== prevScreamOnlyMode
+        inScreamOnly !== prevScreamOnlyMode ||
+        inLavaOnly !== prevLavaOnlyMode ||
+        inManzanotasOnly !== prevManzanotasOnlyMode
       ) {
         prevRaceOnlyMode = inKartRace;
         prevParkourOnlyMode = inParkourOnly;
         prevEquilibrionOnlyMode = inEquilibrionOnly;
         prevScreamOnlyMode = inScreamOnly;
+        prevLavaOnlyMode = inLavaOnly;
+        prevManzanotasOnlyMode = inManzanotasOnly;
         if (inKartRace) world.setRaceOnlyMode(true);
         else if (inEquilibrionOnly) world.setEquilibrionOnlyMode(true);
         else if (inScreamOnly) world.setScreamOnlyMode(true);
+        else if (inLavaOnly) world.setLavaOnlyMode(true);
+        else if (inManzanotasOnly) world.setManzanotasOnlyMode(true);
         else if (inParkourOnly) world.setParkourOnlyMode(true);
         else {
           world.setRaceOnlyMode(false);
           world.setParkourOnlyMode(false);
           world.setEquilibrionOnlyMode(false);
           world.setScreamOnlyMode(false);
+          world.setLavaOnlyMode(false);
+          world.setManzanotasOnlyMode(false);
         }
-        const targetFar = inKartRace ? 310 : inScreamOnly ? 195 : inEquilibrionOnly ? 220 : inParkourOnly ? 240 : 360;
+        const targetFar = inManzanotasOnly
+          ? 180
+          : inLavaOnly
+            ? 190
+            : inKartRace
+              ? 310
+              : inScreamOnly
+                ? 195
+                : inEquilibrionOnly
+                  ? 220
+                  : inParkourOnly
+                    ? 240
+                    : 360;
         camera.far = targetFar;
         camera.updateProjectionMatrix();
         if (camera2) {
@@ -11570,29 +12010,33 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         _workSkyColor.lerp(dustSkyTint, dc.cycle === 'night' ? 0.35 : 0.72);
       }
 
-      const targetSkyCol = inEquilibrionOnly
-        ? equilibrionRef.current.retro2dTimer > 0
-          ? retroVolcanoSkyColor
-          : volcanoSkyColor
-        : inDarkForest
-        ? _workSkyColor.copy(forestSkyColor).lerp(pitchAbyssSkyColor, ropeDarkness)
-        : inKartRace
-          ? raceTheme === 'dark_forest'
-            ? raceForestSkyColor
-            : raceTheme === 'snow'
-              ? raceSnowSkyColor
-              : raceTheme === 'rocks'
-                ? raceRocksSkyColor
-                : raceTheme === 'underwater'
-                  ? raceUnderSkyColor
-                  : raceTheme === 'skate'
-                    ? raceSkateSkyColor
-                    : raceTheme === 'candy_xmas'
-                      ? raceCandySkyColor
-                      : _workSkyColor
-          : inSunsetSoccer
-            ? sunsetSkyColor
-            : _workSkyColor;
+      const targetSkyCol = inLavaOnly
+        ? lavaDarkSkyColor
+        : inManzanotasOnly
+          ? manzanotasSkyColor
+          : inEquilibrionOnly
+            ? equilibrionRef.current.retro2dTimer > 0
+              ? retroVolcanoSkyColor
+              : volcanoSkyColor
+            : inDarkForest
+              ? _workSkyColor.copy(forestSkyColor).lerp(pitchAbyssSkyColor, ropeDarkness)
+              : inKartRace
+                ? raceTheme === 'dark_forest'
+                  ? raceForestSkyColor
+                  : raceTheme === 'snow'
+                    ? raceSnowSkyColor
+                    : raceTheme === 'rocks'
+                      ? raceRocksSkyColor
+                      : raceTheme === 'underwater'
+                        ? raceUnderSkyColor
+                        : raceTheme === 'skate'
+                          ? raceSkateSkyColor
+                          : raceTheme === 'candy_xmas'
+                            ? raceCandySkyColor
+                            : _workSkyColor
+                : inSunsetSoccer
+                  ? sunsetSkyColor
+                  : _workSkyColor;
       currentSkyColor.lerp(targetSkyCol, Math.min(1, delta * (jumpRopeRef.current.active ? 2.4 : 3.5)));
 
       if (scene.fog instanceof THREE.FogExp2) {
@@ -11608,23 +12052,27 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   ? 0.0058
                   : 0.0022;
         const targetFog =
-          inEquilibrionOnly
-            ? 0.0082
-            : inScreamOnly
-              ? 0.0088
-              : inDarkForest || inKartDarkForest
-            ? 0.011 + ropeDarkness * 0.0045
-            : inKartRace && raceTheme === 'underwater'
-              ? 0.0085
-              : inKartRace && raceTheme === 'snow'
-                ? 0.0052
-                : inKartRace
-                  ? 0.0048
-                  : inParkourOnly
-                    ? 0.0042
-                    : inSunsetSoccer
-                      ? 0.0032
-                      : weatherFogBase;
+          inLavaOnly
+            ? 0.014
+            : inManzanotasOnly
+              ? 0.0028
+              : inEquilibrionOnly
+                ? 0.0082
+                : inScreamOnly
+                  ? 0.0088
+                  : inDarkForest || inKartDarkForest
+                    ? 0.011 + ropeDarkness * 0.0045
+                    : inKartRace && raceTheme === 'underwater'
+                      ? 0.0085
+                      : inKartRace && raceTheme === 'snow'
+                        ? 0.0052
+                        : inKartRace
+                          ? 0.0048
+                          : inParkourOnly
+                            ? 0.0042
+                            : inSunsetSoccer
+                              ? 0.0032
+                              : weatherFogBase;
         scene.fog.density = THREE.MathUtils.damp(
           scene.fog.density,
           targetFog,
@@ -11672,25 +12120,33 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       world.updateDayCycleLamps(dc.cycle, t);
       hemi.intensity = THREE.MathUtils.damp(
         hemi.intensity,
-        inKartDarkForest
-          ? 0.22
-          : inDarkForest
-            ? THREE.MathUtils.lerp(0.28, 0.032, ropeDarkness)
-            : inSunsetSoccer
-              ? 0.78
-              : baseHemiInt * weatherDim,
+        inLavaOnly
+          ? 0.16
+          : inManzanotasOnly
+            ? 0.88
+            : inKartDarkForest
+              ? 0.22
+              : inDarkForest
+                ? THREE.MathUtils.lerp(0.28, 0.032, ropeDarkness)
+                : inSunsetSoccer
+                  ? 0.78
+                  : baseHemiInt * weatherDim,
         3.5,
         delta
       );
       sun.intensity = THREE.MathUtils.damp(
         sun.intensity,
-        inKartDarkForest
-          ? 0.18
-          : inDarkForest
-            ? THREE.MathUtils.lerp(0.22, 0.015, ropeDarkness)
-            : inSunsetSoccer
-              ? 1.55
-              : baseSunInt * weatherDim,
+        inLavaOnly
+          ? 0.08
+          : inManzanotasOnly
+            ? 0.35
+            : inKartDarkForest
+              ? 0.18
+              : inDarkForest
+                ? THREE.MathUtils.lerp(0.22, 0.015, ropeDarkness)
+                : inSunsetSoccer
+                  ? 1.55
+                  : baseSunInt * weatherDim,
         3.5,
         delta
       );
@@ -14298,10 +14754,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             const fwdX = Math.sin(player.yaw);
             const fwdZ = Math.cos(player.yaw);
             let slappedAny = false;
-            // Local split / AI opponent knockback (2x character width = 1.76m)
+            // Local split / AI opponent knockback (2x character width = 1.76m, +100% reach = 6.2m!)
             if ((isLocalSplit || soloAiActiveRef.current) && p2Rig) {
               const dP2 = Math.hypot(player2.x - player.x, player2.z - player.z);
-              if (dP2 <= 3.1 && Math.abs(player2.y - player.y) <= 1.9) {
+              if (dP2 <= 6.2 && Math.abs(player2.y - player.y) <= 2.4) {
                 const kx = dP2 > 0.05 ? (player2.x - player.x) / dP2 : fwdX;
                 const kz = dP2 > 0.05 ? (player2.z - player.z) / dP2 : fwdZ;
                 const kDur = 0.24;
@@ -14314,10 +14770,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 showToast(`👋 ¡Bofetada a ${sessionConfig.p2Name}!`);
               }
             }
-            // Online multiplayer opponents knockback
+            // Online multiplayer opponents knockback (+100% reach = 6.2m!)
             remotePlayers.forEach((rp, uid) => {
               const dR = Math.hypot(rp.renderX - player.x, rp.renderZ - player.z);
-              if (dR <= 3.1 && Math.abs(rp.renderY - player.y) <= 1.9) {
+              if (dR <= 6.2 && Math.abs(rp.renderY - player.y) <= 2.4) {
                 const kx = dR > 0.05 ? (rp.renderX - player.x) / dR : fwdX;
                 const kz = dR > 0.05 ? (rp.renderZ - player.z) / dR : fwdZ;
                 onlineClient?.sendPlayerSlap(uid, kx, kz);
@@ -14366,7 +14822,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const prog = 1 - slState.p1Timer / 0.38; // 0 -> 1
           const sizePop = Math.sin(prog * Math.PI) * 1.15;
           p1SlapHandGroup.visible = true;
-          p1SlapHandGroup.scale.setScalar(Math.max(0.2, sizePop));
+          p1SlapHandGroup.scale.setScalar(Math.max(0.6, sizePop * 3.0)); // +200% giant slap hand (3x scale)!
           nubelle.rightArmGroup.rotation.x = -1.58;
           nubelle.rightArmGroup.rotation.z = -1.3 + prog * 2.55;
         } else {
@@ -14849,7 +15305,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         fx.mesh.scale.setScalar(fx.isFire ? 0.4 + pct * 1.15 : 0.75 + (1 - pct) * 1.55);
       }
 
-      if (!inKartRace && !inParkourOnly && !inEquilibrionOnly && !inScreamOnly) {
+      if (inLavaOnly) {
+        parkBots.forEach((b, idx) => {
+          const show = parkBotCountRef.current > idx;
+          b.rig.root.visible = show;
+          if (!show) return;
+          const bx = SOCCER_FIELD.cx + (idx === 0 ? -5.5 : 5.5);
+          const bz = SOCCER_FIELD.cz + (idx === 0 ? 4.5 : -4.5);
+          const hop = Math.abs(Math.sin(t * 3.4 + b.phase)) * 0.25;
+          b.rig.root.scale.setScalar(0.84);
+          b.rig.root.position.set(bx, hop, bz);
+          b.rig.root.rotation.set(0, Math.atan2(player.x - bx, player.z - bz), 0);
+          b.rig.headGroup.rotation.y = Math.sin(t * 2.2 + b.phase) * 0.35;
+        });
+      }
+      if (!inKartRace && !inParkourOnly && !inEquilibrionOnly && !inScreamOnly && !inLavaOnly && !inManzanotasOnly) {
         world.updateNPCs(delta, t);
         // Animate the 2 metallic gray park bots (Robotina & Alfa-5) & play robot beeps ONLY for bots!
         const distToPark = Math.hypot(
@@ -14923,11 +15393,23 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }
 
       // Step Bouncing & Shattering Giant Apple Projectiles
-      const shatterApple = (ap: GiantAppleRuntime) => {
+      const shatterApple = (ap: GiantAppleRuntime, skipCloud = false) => {
         ap.active = false;
         ap.group.visible = false;
+        if (skipCloud) {
+          spawnWaterSplash(ap.x, Math.max(0.55, ap.y), ap.z);
+          retroAudio.playCoin(
+            settingsRef.current.sfxEnabled,
+            settingsRef.current.volume * 0.7
+          );
+          triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 18);
+          return;
+        }
         spawnShards(ap.x, Math.max(0.45, ap.y), ap.z, 'appleRed', 10);
         spawnShards(ap.x, Math.max(0.45, ap.y), ap.z, 'appleCream', 8);
+        if (ap.isMatchThrow && manzanotasRef.current.active) {
+          spawnTomatoCloud(ap.x, Math.max(0.4, ap.y), ap.z, ap.ownerIsP1);
+        }
         retroAudio.playAppleSplat(
           settingsRef.current.sfxEnabled,
           settingsRef.current.volume
@@ -15085,6 +15567,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               Math.hypot(target.x - nextX, target.z - nextZ) < 1.25 &&
               Math.abs(target.y + 0.9 - nextY) < 1.45
             ) {
+              const targetShielded =
+                ap.isMatchThrow &&
+                manzanotasRef.current.active &&
+                (ap.ownerIsP1
+                  ? Boolean(manzanotasRef.current.p2ShieldActive)
+                  : Boolean(manzanotasRef.current.p1ShieldActive));
+              if (targetShielded) {
+                ap.x = nextX;
+                ap.y = nextY;
+                ap.z = nextZ;
+                shatterApple(ap, true);
+                showToast('🛡️ ¡Escudo Espartano bloqueó la manzanota!');
+                continue;
+              }
               hitPlayer = true;
               if (target.sittingOn) {
                 exitSeatCleanly(target, targetRig, !ap.ownerIsP1);
@@ -15187,6 +15683,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               Math.hypot(player.x - nextX, player.z - nextZ) < 1.25 &&
               Math.abs(player.y + 0.9 - nextY) < 1.45
             ) {
+              if (
+                ap.isMatchThrow &&
+                manzanotasRef.current.active &&
+                manzanotasRef.current.p1ShieldActive
+              ) {
+                ap.x = nextX;
+                ap.y = nextY;
+                ap.z = nextZ;
+                shatterApple(ap, true);
+                showToast('🛡️ ¡Escudo Espartano bloqueó la manzanota!');
+                continue;
+              }
               hitPlayer = true;
               if (player.sittingOn) {
                 exitSeatCleanly(player, nubelle, true);
@@ -15912,6 +16420,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             p2ThrowCd: Number(mr.p2ThrowCd.toFixed(1)),
             p2SlashCd: Number(mr.p2SlashCd.toFixed(1)),
             p2DodgeCd: Number(mr.p2DodgeCd.toFixed(1)),
+            shieldActive: Boolean(mr.p1ShieldActive),
+            sprintLeft: Math.ceil(mr.p1SprintTimer || 0),
+            aimFps: Boolean(mr.p1AimFps),
+            p1Hp: Math.round(mr.p1Hp ?? 100),
+            p2Hp: Math.round(mr.p2Hp ?? 100),
           }));
         }
 
@@ -16804,7 +17317,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const handleStopManzanotas = () => {
     retroAudio.playBack(sfxEnabled, volume);
     manzanotasRef.current.active = false;
-    setManzanotasHud((prev) => ({ ...prev, active: false }));
+    manzanotasRef.current.p1ShieldActive = false;
+    manzanotasRef.current.p1AimFps = false;
+    manzanotasRef.current.p1SprintTimer = 0;
+    setManzanotasHud((prev) => ({ ...prev, active: false, shieldActive: false, aimFps: false, sprintLeft: 0 }));
     if (sessionConfig.mode === 'online') {
       onlineClientRef.current?.sendManzanotasStop();
     }
@@ -17595,21 +18111,34 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
-      {/* Active Lanzamiento de Manzanotas Scoreboard */}
+      {/* Active Lanzamiento de Manzanotas Scoreboard & FPS Aim Crosshair */}
       {manzanotasHud.active && (
-        <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#fff2f8]/95 border-2 border-[#d94884] shadow-[3px_3px_0_rgba(217,108,152,0.45)] flex items-center gap-2 max-w-[94%]">
-          <p className="font-pixel text-[11px] text-[#8f2957] whitespace-nowrap">
-            🍎 {sessionConfig.p1Name}: {manzanotasHud.p1Score} vs {manzanotasHud.p2Score} :{manzanotasHud.opponentName} · Meta: {manzanotasHud.targetScore}
-          </p>
-          <button
-            type="button"
-            onClick={handleStopManzanotas}
-            aria-label="Terminar Manzanotas"
-            className="w-5 h-5 bg-[#ffe0ed] hover:bg-[#ffc7de] border border-[#d94884] text-[#8f2957] flex items-center justify-center"
-          >
-            <X className="w-3 h-3" />
-          </button>
-        </div>
+        <>
+          <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#fff2f8]/95 border-2 border-[#d94884] shadow-[3px_3px_0_rgba(217,108,152,0.45)] flex items-center gap-2 max-w-[94%]">
+            <p className="font-pixel text-[11px] text-[#8f2957] whitespace-nowrap">
+              🍎 {sessionConfig.p1Name} ({manzanotasHud.p1Hp ?? 100}%): {manzanotasHud.p1Score} vs {manzanotasHud.p2Score}: {manzanotasHud.opponentName} ({manzanotasHud.p2Hp ?? 100}%) · Meta: {manzanotasHud.targetScore}
+            </p>
+            <button
+              type="button"
+              onClick={handleStopManzanotas}
+              aria-label="Terminar Manzanotas"
+              className="w-5 h-5 bg-[#ffe0ed] hover:bg-[#ffc7de] border border-[#d94884] text-[#8f2957] flex items-center justify-center"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+          {manzanotasHud.aimFps && (
+            <div className="pointer-events-none fixed inset-0 z-10 flex items-center justify-center">
+              <div className="relative w-11 h-11 rounded-full border-2 border-[#ff2b4a] shadow-[0_0_10px_rgba(255,43,74,0.8)]">
+                <div className="absolute left-1/2 top-0 -translate-x-1/2 w-[2px] h-2.5 bg-[#ff2b4a]" />
+                <div className="absolute left-1/2 bottom-0 -translate-x-1/2 w-[2px] h-2.5 bg-[#ff2b4a]" />
+                <div className="absolute top-1/2 left-0 -translate-y-1/2 h-[2px] w-2.5 bg-[#ff2b4a]" />
+                <div className="absolute top-1/2 right-0 -translate-y-1/2 h-[2px] w-2.5 bg-[#ff2b4a]" />
+                <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-white border border-[#ff2b4a]" />
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       {/* Active Salta la Cuerda (Bosque Oscuro · Mejor de 3) Scoreboard */}
@@ -18615,36 +19144,49 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     type="button"
                     onPointerDown={(e) => {
                       e.stopPropagation();
-                      dodgeQueueRef.current.push({ isP1: true });
+                      manzanotasAimToggleRef.current = true;
                     }}
-                    disabled={manzanotasHud.dodgeCd > 0}
-                    className={`min-h-[46px] px-3 border-2 border-white shadow-[3px_3px_0_rgba(40,100,160,0.4)] font-pixel text-[11px] active:scale-95 transition-transform ${
-                      manzanotasHud.dodgeCd > 0
-                        ? 'bg-[#d8e7f5] text-[#6d86a1]'
-                        : 'bg-[#7bd5ff] hover:bg-[#5ec8fa] text-[#093e5c]'
+                    className={`min-h-[46px] px-3 border-2 border-white shadow-[3px_3px_0_rgba(160,30,50,0.45)] font-pixel text-[11px] active:scale-95 transition-transform ${
+                      manzanotasHud.aimFps
+                        ? 'bg-[#ff2b4a] text-white'
+                        : 'bg-[#ffe4e8] hover:bg-[#ffcfd6] text-[#7a0e1d]'
                     }`}
-                    title="Salto Lateral (Tecla Q)"
+                    title="Mira en primera persona"
                   >
-                    💨 {manzanotasHud.dodgeCd > 0 ? `${manzanotasHud.dodgeCd}s` : 'Salto Lat.'}
+                    🎯 {manzanotasHud.aimFps ? 'Mira ON' : 'Mira'}
                   </button>
                   <button
                     type="button"
                     onPointerDown={(e) => {
                       e.stopPropagation();
-                      slashQueueRef.current.push({ isP1: true });
+                      manzanotasSprintQueueRef.current = true;
                     }}
-                    disabled={manzanotasHud.slashCd > 0}
-                    className={`min-h-[46px] px-3 border-2 border-white shadow-[3px_3px_0_rgba(140,40,120,0.4)] font-pixel text-[11px] active:scale-95 transition-transform ${
-                      manzanotasHud.slashCd > 0
-                        ? 'bg-[#f0dce9] text-[#9b7a90]'
-                        : 'bg-[#d69cff] hover:bg-[#c87eff] text-[#3f0e63]'
+                    className={`min-h-[46px] px-3 border-2 border-white shadow-[3px_3px_0_rgba(30,120,180,0.45)] font-pixel text-[11px] active:scale-95 transition-transform ${
+                      (manzanotasHud.sprintLeft || 0) > 0
+                        ? 'bg-[#ffe666] text-[#593d00]'
+                        : 'bg-[#7bd5ff] hover:bg-[#5ec8fa] text-[#093e5c]'
                     }`}
-                    title="Slash para desviar manzanotas (Tecla F)"
+                    title="Correr rápido por 10 segundos"
                   >
-                    ⚡ {manzanotasHud.slashCd > 0 ? `${manzanotasHud.slashCd}s` : 'Slash'}
+                    🏃 {(manzanotasHud.sprintLeft || 0) > 0 ? `${manzanotasHud.sprintLeft}s` : 'Correr'}
                   </button>
                 </div>
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      manzanotasShieldToggleRef.current = true;
+                    }}
+                    className={`min-h-[52px] px-3.5 border-2 border-white shadow-[3px_3px_0_rgba(130,80,15,0.45)] font-pixel text-xs active:scale-95 transition-transform ${
+                      manzanotasHud.shieldActive
+                        ? 'bg-[#e6b43c] text-[#3b2100]'
+                        : 'bg-[#d9a441] hover:bg-[#c8912e] text-white'
+                    }`}
+                    title="Escudo Espartano anti-manzanas"
+                  >
+                    🛡️ {manzanotasHud.shieldActive ? 'Escudo ON' : 'Escudo'}
+                  </button>
                   <button
                     type="button"
                     onPointerDown={(e) => {
@@ -18655,21 +19197,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     className={`min-h-[52px] px-3.5 border-2 border-white shadow-[3px_3px_0_rgba(196,42,72,0.45)] font-pixel text-xs active:scale-95 transition-transform ${
                       manzanotasHud.throwCd > 0
                         ? 'bg-[#f7d4dc] text-[#9c6371]'
-                        : 'bg-[#ff7f9e] hover:bg-[#ff6289] text-white'
+                        : 'bg-[#ff4d6d] hover:bg-[#e63354] text-white'
                     }`}
-                    title="Lanzar Manzanota Arcoíris (Tecla R)"
+                    title="Lanzar Manzanota explosiva"
                   >
                     🍎 {manzanotasHud.throwCd > 0 ? `${manzanotasHud.throwCd}s` : 'Manzanota'}
-                  </button>
-                  <button
-                    type="button"
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      jumpQueuedRef.current = true;
-                    }}
-                    className="min-h-[52px] min-w-[78px] px-4 bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-white shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm text-white active:scale-95 transition-transform"
-                  >
-                    {ridingSeesaw ? 'Impulso' : 'Saltar'}
                   </button>
                 </div>
               </div>
@@ -19210,23 +19742,25 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                       type="button"
                       onPointerDown={(e) => {
                         e.stopPropagation();
-                        dodgeQueueRef.current.push({ isP1: true });
+                        manzanotasAimToggleRef.current = true;
                       }}
-                      disabled={manzanotasHud.dodgeCd > 0}
-                      className="min-h-[34px] px-2 bg-[#7bd5ff] border-2 border-white font-pixel text-[10px] text-[#093e5c]"
+                      className={`min-h-[34px] px-2 border-2 border-white font-pixel text-[10px] ${
+                        manzanotasHud.aimFps ? 'bg-[#ff2b4a] text-white' : 'bg-[#ffe4e8] text-[#7a0e1d]'
+                      }`}
                     >
-                      💨 {manzanotasHud.dodgeCd > 0 ? `${manzanotasHud.dodgeCd}s` : 'Lat'}
+                      🎯 Mira
                     </button>
                     <button
                       type="button"
                       onPointerDown={(e) => {
                         e.stopPropagation();
-                        slashQueueRef.current.push({ isP1: true });
+                        manzanotasSprintQueueRef.current = true;
                       }}
-                      disabled={manzanotasHud.slashCd > 0}
-                      className="min-h-[34px] px-2 bg-[#d69cff] border-2 border-white font-pixel text-[10px] text-[#3f0e63]"
+                      className={`min-h-[34px] px-2 border-2 border-white font-pixel text-[10px] ${
+                        (manzanotasHud.sprintLeft || 0) > 0 ? 'bg-[#ffe666] text-[#593d00]' : 'bg-[#7bd5ff] text-[#093e5c]'
+                      }`}
                     >
-                      ⚡ {manzanotasHud.slashCd > 0 ? `${manzanotasHud.slashCd}s` : 'Slash'}
+                      🏃 {(manzanotasHud.sprintLeft || 0) > 0 ? `${manzanotasHud.sprintLeft}s` : 'Correr'}
                     </button>
                   </div>
                   <div className="flex gap-1">
@@ -19234,22 +19768,24 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                       type="button"
                       onPointerDown={(e) => {
                         e.stopPropagation();
-                        manzanotasThrowQueueRef.current.push({ isP1: true });
+                        manzanotasShieldToggleRef.current = true;
                       }}
-                      disabled={manzanotasHud.throwCd > 0}
-                      className="min-h-[38px] px-2 bg-[#ff7f9e] border-2 border-white font-pixel text-[10px] text-white"
+                      className={`min-h-[38px] px-2 border-2 border-white font-pixel text-[10px] ${
+                        manzanotasHud.shieldActive ? 'bg-[#e6b43c] text-[#3b2100]' : 'bg-[#d9a441] text-white'
+                      }`}
                     >
-                      🍎
+                      🛡️
                     </button>
                     <button
                       type="button"
                       onPointerDown={(e) => {
                         e.stopPropagation();
-                        jumpQueuedRef.current = true;
+                        manzanotasThrowQueueRef.current.push({ isP1: true });
                       }}
-                      className="min-h-[38px] px-2.5 bg-[#f6b3ce] border-2 border-white font-pixel text-[10px] text-white"
+                      disabled={manzanotasHud.throwCd > 0}
+                      className="min-h-[38px] px-2.5 bg-[#ff4d6d] border-2 border-white font-pixel text-[10px] text-white"
                     >
-                      {ridingSeesaw ? 'Impulso' : 'Saltar'}
+                      🍎
                     </button>
                   </div>
                 </div>
@@ -19618,23 +20154,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                       type="button"
                       onPointerDown={(e) => {
                         e.stopPropagation();
-                        dodgeQueueRef.current.push({ isP1: false });
+                        manzanotasAimToggleRef.current = true;
                       }}
-                      disabled={manzanotasHud.p2DodgeCd > 0}
-                      className="min-h-[34px] px-2 bg-[#7bd5ff] border-2 border-white font-pixel text-[10px] text-[#093e5c]"
+                      className="min-h-[34px] px-2 bg-[#ffe4e8] border-2 border-white font-pixel text-[10px] text-[#7a0e1d]"
                     >
-                      💨 {manzanotasHud.p2DodgeCd > 0 ? `${manzanotasHud.p2DodgeCd}s` : 'Lat'}
+                      🎯 Mira
                     </button>
                     <button
                       type="button"
                       onPointerDown={(e) => {
                         e.stopPropagation();
-                        slashQueueRef.current.push({ isP1: false });
+                        manzanotasSprintQueueRef.current = true;
                       }}
-                      disabled={manzanotasHud.p2SlashCd > 0}
-                      className="min-h-[34px] px-2 bg-[#d69cff] border-2 border-white font-pixel text-[10px] text-[#3f0e63]"
+                      className="min-h-[34px] px-2 bg-[#7bd5ff] border-2 border-white font-pixel text-[10px] text-[#093e5c]"
                     >
-                      ⚡ {manzanotasHud.p2SlashCd > 0 ? `${manzanotasHud.p2SlashCd}s` : 'Slash'}
+                      🏃 Correr
                     </button>
                   </div>
                   <div className="flex gap-1">
@@ -19642,22 +20176,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                       type="button"
                       onPointerDown={(e) => {
                         e.stopPropagation();
-                        manzanotasThrowQueueRef.current.push({ isP1: false });
+                        manzanotasShieldToggleRef.current = true;
                       }}
-                      disabled={manzanotasHud.p2ThrowCd > 0}
-                      className="min-h-[38px] px-2 bg-[#ff7f9e] border-2 border-white font-pixel text-[10px] text-white"
+                      className="min-h-[38px] px-2 bg-[#d9a441] border-2 border-white font-pixel text-[10px] text-white"
                     >
-                      🍎
+                      🛡️
                     </button>
                     <button
                       type="button"
                       onPointerDown={(e) => {
                         e.stopPropagation();
-                        jump2QueuedRef.current = true;
+                        manzanotasThrowQueueRef.current.push({ isP1: false });
                       }}
-                      className="min-h-[38px] px-2.5 bg-[#66c78d] border-2 border-white font-pixel text-[10px] text-white"
+                      disabled={manzanotasHud.p2ThrowCd > 0}
+                      className="min-h-[38px] px-2.5 bg-[#ff4d6d] border-2 border-white font-pixel text-[10px] text-white"
                     >
-                      {ridingSeesawP2 ? 'Impulso' : 'Saltar'}
+                      🍎
                     </button>
                   </div>
                 </div>

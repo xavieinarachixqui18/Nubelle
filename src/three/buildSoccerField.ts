@@ -18,6 +18,7 @@ export interface SoccerFieldSystem {
   group: THREE.Group;
   setMode: (mode: SoccerArenaMode, boardColors?: number[], targetColor?: number) => void;
   setScreamHorizonVisible: (visible: boolean) => void;
+  setLavaHorizonVisible: (visible: boolean) => void;
   update: (elapsed: number) => void;
   isLavaAt: (x: number, z: number) => boolean;
 }
@@ -522,6 +523,14 @@ export function buildSoccerField({
       const pulse = 0.45 + Math.sin(elapsed * 6.5) * 0.18;
       safeHighlightMats[activeTarget].emissiveIntensity = pulse;
     }
+    if (lavaHorizonGroup.visible) {
+      lavaTex.offset.x = (elapsed * 0.04) % 1;
+      lavaTex.offset.y = (elapsed * 0.03) % 1;
+      const glowPulse = currentMode === 'lava' ? 1.55 : 0.95;
+      for (let li = 0; li < lavaDynamicLights.length; li++) {
+        lavaDynamicLights[li].intensity = glowPulse + Math.sin(elapsed * 4.2 + li * 1.7) * 0.32;
+      }
+    }
   };
 
   const isLavaAt = (x: number, z: number): boolean => {
@@ -585,14 +594,67 @@ export function buildSoccerField({
   screamHorizonGroup.add(lowGround, lowRing);
   pitchGroup.add(screamHorizonGroup);
 
+  // Somber volcanic enclosure + glowing molten lava under-sea & dynamic upward lights for isolated El Piso es Lava!
+  lavaTex.wrapS = THREE.RepeatWrapping;
+  lavaTex.wrapT = THREE.RepeatWrapping;
+  lavaTex.repeat.set(8, 6);
+  const lavaHorizonGroup = new THREE.Group();
+  lavaHorizonGroup.name = 'LavaSomberIsolatedArena';
+  lavaHorizonGroup.visible = false;
+
+  const darkDome = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(86, 98, 48, 20, 1, true)),
+    trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x160914,
+        side: THREE.BackSide,
+        fog: true,
+      })
+    )
+  );
+  darkDome.position.y = 20;
+  const lavaUnderFloor = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(180, 160)),
+    trackMat(
+      new THREE.MeshBasicMaterial({
+        map: lavaTex,
+        color: 0xff7722,
+      })
+    )
+  );
+  lavaUnderFloor.rotation.x = -Math.PI / 2;
+  lavaUnderFloor.position.y = -0.34;
+  lavaHorizonGroup.add(darkDome, lavaUnderFloor);
+
+  // Lean pool of 3 dynamic orange-red PointLights shining up from the lava underneath the colored tiles
+  const lavaDynamicLights: THREE.PointLight[] = [];
+  [-11, 0, 11].forEach((lx) => {
+    const lLight = new THREE.PointLight(0xff5a18, 0, 36, 1.3);
+    lLight.position.set(lx, 1.85, 0);
+    lLight.castShadow = false;
+    lavaHorizonGroup.add(lLight);
+    lavaDynamicLights.push(lLight);
+  });
+  pitchGroup.add(lavaHorizonGroup);
+
   const setScreamHorizonVisible = (visible: boolean) => {
     screamHorizonGroup.visible = visible;
+  };
+  const setLavaHorizonVisible = (visible: boolean) => {
+    lavaHorizonGroup.visible = visible;
+    turfMesh.visible = !visible;
+    padMesh.visible = !visible;
+    walkway.visible = !visible;
+    for (let li = 0; li < lavaDynamicLights.length; li++) {
+      lavaDynamicLights[li].intensity = visible ? 1.25 : 0;
+    }
   };
 
   return {
     group: pitchGroup,
     setMode,
     setScreamHorizonVisible,
+    setLavaHorizonVisible,
     update,
     isLavaAt,
   };

@@ -27,6 +27,10 @@ import {
   EquilibrionArenaSystem,
 } from './buildEquilibrionArena';
 import {
+  buildManzanotasArena,
+  ManzanotasArenaSystem,
+} from './buildManzanotasArena';
+import {
   buildCampusLuminarias,
   CampusDayCycle,
   createCobblestoneCourtyardTexture,
@@ -189,6 +193,7 @@ export interface SchoolWorld {
   findRabbit: FindRabbitRoomSystem;
   parkour: RainbowParkourSystem;
   equilibrion: EquilibrionArenaSystem;
+  manzanotas: ManzanotasArenaSystem;
   getPrefects: () => PrefectSnapshot[];
   updateNPCs: (dt: number, elapsed: number) => void;
   transformNearestNpcToSheep: (
@@ -200,6 +205,8 @@ export interface SchoolWorld {
   setParkourOnlyMode: (active: boolean) => void;
   setEquilibrionOnlyMode: (active: boolean) => void;
   setScreamOnlyMode: (active: boolean) => void;
+  setLavaOnlyMode: (active: boolean) => void;
+  setManzanotasOnlyMode: (active: boolean) => void;
   updateDynamicProps: (
     dt: number,
     elapsed: number,
@@ -2384,6 +2391,10 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   equilibrion.group.visible = false;
   group.add(equilibrion.group);
 
+  const manzanotas = buildManzanotasArena();
+  manzanotas.group.visible = false;
+  group.add(manzanotas.group);
+
   const repairAllBreakables = () => {
     for (let i = 0; i < breakables.length; i++) {
       const b = breakables[i];
@@ -2408,9 +2419,10 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     }
   };
 
-  let isolatedMode: 'none' | 'race' | 'parkour' | 'equilibrion' | 'scream' = 'none';
+  type IsolatedWorldMode = 'none' | 'race' | 'parkour' | 'equilibrion' | 'scream' | 'lava' | 'manzanotas';
+  let isolatedMode: IsolatedWorldMode = 'none';
   const savedWorldChildVis = new Map<THREE.Object3D, boolean>();
-  const applyIsolatedMode = (next: 'none' | 'race' | 'parkour' | 'equilibrion' | 'scream') => {
+  const applyIsolatedMode = (next: IsolatedWorldMode) => {
     if (next === isolatedMode) return;
     // Restore previous visibility first before switching or disabling
     if (isolatedMode !== 'none') {
@@ -2421,10 +2433,12 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       kartTrack.setRaceHorizonVisible(false);
       parkour.setParkourHorizonVisible(false);
       equilibrion.group.visible = false;
+      manzanotas.group.visible = false;
       soccerField.setScreamHorizonVisible(false);
+      soccerField.setLavaHorizonVisible(false);
     }
     isolatedMode = next;
-    if (next === 'race' || next === 'parkour' || next === 'equilibrion' || next === 'scream') {
+    if (next !== 'none') {
       const keepGroup =
         next === 'race'
           ? kartTrack.group
@@ -2432,7 +2446,9 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
             ? parkour.group
             : next === 'equilibrion'
               ? equilibrion.group
-              : soccerField.group;
+              : next === 'manzanotas'
+                ? manzanotas.group
+                : soccerField.group;
       for (let i = 0; i < group.children.length; i++) {
         const ch = group.children[i];
         if (ch === keepGroup) continue;
@@ -2443,6 +2459,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       if (next === 'race') kartTrack.setRaceHorizonVisible(true);
       else if (next === 'parkour') parkour.setParkourHorizonVisible(true);
       else if (next === 'scream') soccerField.setScreamHorizonVisible(true);
+      else if (next === 'lava') soccerField.setLavaHorizonVisible(true);
     }
   };
   const setRaceOnlyMode = (active: boolean) => {
@@ -2456,6 +2473,12 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   };
   const setScreamOnlyMode = (active: boolean) => {
     applyIsolatedMode(active ? 'scream' : isolatedMode === 'scream' ? 'none' : isolatedMode);
+  };
+  const setLavaOnlyMode = (active: boolean) => {
+    applyIsolatedMode(active ? 'lava' : isolatedMode === 'lava' ? 'none' : isolatedMode);
+  };
+  const setManzanotasOnlyMode = (active: boolean) => {
+    applyIsolatedMode(active ? 'manzanotas' : isolatedMode === 'manzanotas' ? 'none' : isolatedMode);
   };
 
   return {
@@ -2480,6 +2503,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     findRabbit,
     parkour,
     equilibrion,
+    manzanotas,
     getPrefects: npcSystem.getPrefects,
     updateNPCs: npcSystem.update,
     transformNearestNpcToSheep: npcSystem.transformNearestToSheep,
@@ -2487,6 +2511,8 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     setParkourOnlyMode,
     setEquilibrionOnlyMode,
     setScreamOnlyMode,
+    setLavaOnlyMode,
+    setManzanotasOnlyMode,
     updateDynamicProps: (
       dt: number,
       elapsed: number,
@@ -2505,8 +2531,11 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
         equilibrion.update(elapsed, dt);
         return;
       }
-      if (isolatedMode === 'scream') {
+      if (isolatedMode === 'scream' || isolatedMode === 'lava') {
         soccerField.update(elapsed);
+        return;
+      }
+      if (isolatedMode === 'manzanotas') {
         return;
       }
       for (let i = 0; i < breakables.length; i++) {
@@ -2539,6 +2568,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     },
     dispose: () => {
       kartTrack.dispose();
+      manzanotas.dispose();
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
       textures.forEach((t) => t.dispose());
