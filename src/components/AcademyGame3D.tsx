@@ -3801,6 +3801,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       vy: number;
       yaw: number;
       grounded: boolean;
+      coyoteTimer: number;
+      jumpBufferTimer: number;
       punchTimer: number;
       slashTimer: number;
       dodgeTimer: number;
@@ -3838,6 +3840,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       vy: 0,
       yaw: Math.PI / 2,
       grounded: true,
+      coyoteTimer: 0,
+      jumpBufferTimer: 0,
       punchTimer: 0,
       slashTimer: 0,
       dodgeTimer: 0,
@@ -3867,6 +3871,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       vy: 0,
       yaw: Math.PI / 2,
       grounded: true,
+      coyoteTimer: 0,
+      jumpBufferTimer: 0,
       punchTimer: 0,
       slashTimer: 0,
       dodgeTimer: 0,
@@ -6933,19 +6939,60 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }
         }
       } else {
+        const prevY = actor.y;
         const floorY = groundHeightAt(actor.x, actor.z);
+        const pkHit = world.parkour.sampleSurfaceAt(
+          actor.x,
+          actor.y,
+          actor.z,
+          colR,
+          prevY,
+          delta
+        );
+        const supportY = pkHit.hit && pkHit.y >= floorY ? pkHit.y : floorY;
+        const inParkourZone = world.parkour.isInCourseBounds(actor.x, actor.z);
+
+        // Apply physical carry when standing on a rotating parkour platform
+        if (
+          pkHit.hit &&
+          pkHit.isRotating &&
+          actor.grounded &&
+          actor.y <= pkHit.y + 0.3 &&
+          !actor.sittingOn &&
+          !actor.lyingOn
+        ) {
+          actor.x += pkHit.carryDx;
+          actor.z += pkHit.carryDz;
+          actor.yaw += pkHit.carryYaw;
+        }
+
+        // Crisp jump buffering & short coyote time for responsive Parkour jumping
         if (jumpQueued) {
+          actor.jumpBufferTimer = 0.11;
+        } else {
+          actor.jumpBufferTimer = Math.max(0, actor.jumpBufferTimer - delta);
+        }
+        if (actor.grounded) {
+          actor.coyoteTimer = 0.09;
+        } else {
+          actor.coyoteTimer = Math.max(0, actor.coyoteTimer - delta);
+        }
+
+        if (actor.jumpBufferTimer > 0) {
           if (actor.sittingOn?.kind === 'seesaw') {
+            actor.jumpBufferTimer = 0;
             actor.seesawBoostPhase += 1.4;
             retroAudio.playJump(
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
             triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 14);
-          } else if (actor.grounded && !actor.sittingOn) {
+          } else if ((actor.grounded || actor.coyoteTimer > 0) && !actor.sittingOn) {
             const hasHighJump = isP1 && powerUpsRef.current.highJump > 0;
-            actor.vy = hasHighJump ? 14.8 : 7.4; // 4x jump height (v^2 -> 4x H)
+            actor.vy = hasHighJump ? 15.2 : inParkourZone ? 9.4 : 8.2;
             actor.grounded = false;
+            actor.coyoteTimer = 0;
+            actor.jumpBufferTimer = 0;
             retroAudio.playJump(
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
@@ -6982,21 +7029,31 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             actor.grounded = false;
           }
 
-          if (!actor.grounded || actor.y > floorY + (actor.grounded ? 0.28 : 0.02)) {
+          // Exact falling: drop immediately whenever the player steps past the exact shape edge!
+          const stepDownTol = actor.grounded && pkHit.hit ? 0.34 : actor.grounded ? 0.18 : 0.02;
+          if (!actor.grounded || actor.y > supportY + stepDownTol) {
+            actor.grounded = false;
             if (hasCloud && !holdingFloat) {
               actor.vy -= 4.5 * delta;
               actor.vy = Math.max(actor.vy, -2.4);
             } else if (!holdingFloat) {
-              actor.vy -= 19.5 * delta;
+              actor.vy -= (inParkourZone ? 24.5 : 21.0) * delta;
             }
             actor.y += actor.vy * delta;
-            if (actor.y <= floorY) {
-              actor.y = floorY;
+            // Re-check surface at new Y while descending so moving/rotating tops catch cleanly
+            const postPkHit =
+              actor.vy <= 0
+                ? world.parkour.sampleSurfaceAt(actor.x, actor.y, actor.z, colR, prevY, 0)
+                : pkHit;
+            const landY = postPkHit.hit && postPkHit.y >= floorY ? postPkHit.y : floorY;
+            if (actor.vy <= 0 && actor.y <= landY) {
+              actor.y = landY;
               actor.vy = 0;
               actor.grounded = true;
             }
           } else {
-            actor.y = floorY;
+            actor.y = supportY;
+            actor.vy = 0;
             actor.grounded = true;
           }
         }
@@ -7372,6 +7429,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       frameId = window.setTimeout(poll, 5);
     };
 
+    let prevRaceOnlyMode = false;
     const tick = () => {
       if (disposed) return;
       if (isPageHidden) {
@@ -7727,7 +7785,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         showToast('☁️ Se acabó el tiempo de la Nube Voladora del Parkour');
       }
 
-      // Rainbow Parkour 10x Multi-Checkpoint, Finish Cloud Reward (1m30s) & Fall Respawn
+      // Rainbow Parkour 50 (Shapes & Rotating Platforms) Checkpoints, Finish Cloud Reward & Fall Respawn
       if (
         !tomatoSoccerRef.current.active &&
         !kartRaceRef.current.active &&
@@ -7743,7 +7801,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           );
           triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 16);
           showToast(
-            `🚩 ¡Checkpoint ${cpIdx + 1}/${totalCps} del Parkour Arcoíris 10x alcanzado!`
+            `🚩 ¡Checkpoint ${cpIdx + 1}/${totalCps} del Parkour Arcoíris 50 alcanzado!`
           );
         }
         const finishCloudPos = world.parkour.getFinishCloudPos();
@@ -7784,8 +7842,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           pu.cloudFloat <= 0 &&
           world.parkour.isInCourseBounds(player.x, player.z) &&
           player.z > RAINBOW_PARKOUR_ARENA.startZ + 3.5 &&
-          player.y <= 0.24 &&
-          player.grounded
+          player.y <= 0.36
         ) {
           const respawn =
             parkourCheckpointRef.current.maxIdx >= 0
@@ -7795,6 +7852,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           player.y = respawn.y;
           player.z = respawn.z;
           player.vy = 0;
+          player.grounded = true;
+          player.coyoteTimer = 0;
+          player.jumpBufferTimer = 0;
           showToast('🌈 ¡Caíste! Volviendo al último checkpoint');
         }
         if (
@@ -7802,8 +7862,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           pu.cloudFloat <= 0 &&
           world.parkour.isInCourseBounds(player2.x, player2.z) &&
           player2.z > RAINBOW_PARKOUR_ARENA.startZ + 3.5 &&
-          player2.y <= 0.24 &&
-          player2.grounded
+          player2.y <= 0.36
         ) {
           const respawn =
             parkourCheckpointRef.current.maxIdx >= 0
@@ -7813,6 +7872,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           player2.y = respawn.y;
           player2.z = respawn.z;
           player2.vy = 0;
+          player2.grounded = true;
+          player2.coyoteTimer = 0;
+          player2.jumpBufferTimer = 0;
         }
       }
 
@@ -9988,6 +10050,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       const inKartDarkForest =
         kartRaceRef.current.active && kartRaceRef.current.trackTheme === 'dark_forest';
       const inKartRace = kartRaceRef.current.active;
+      if (inKartRace !== prevRaceOnlyMode) {
+        prevRaceOnlyMode = inKartRace;
+        world.setRaceOnlyMode(inKartRace);
+        const targetFar = inKartRace ? 310 : 360;
+        camera.far = targetFar;
+        camera.updateProjectionMatrix();
+        if (camera2) {
+          camera2.far = targetFar;
+          camera2.updateProjectionMatrix();
+        }
+        renderer.shadowMap.needsUpdate = true;
+      }
       const raceTheme = kartRaceRef.current.trackTheme;
       const inSunsetSoccer = tomatoSoccerRef.current.active;
 
@@ -10045,10 +10119,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             : inKartRace && raceTheme === 'underwater'
               ? 0.0085
               : inKartRace && raceTheme === 'snow'
-                ? 0.0045
-                : inSunsetSoccer
-                  ? 0.0032
-                  : weatherFogBase;
+                ? 0.0052
+                : inKartRace
+                  ? 0.0048
+                  : inSunsetSoccer
+                    ? 0.0032
+                    : weatherFogBase;
         scene.fog.density = THREE.MathUtils.damp(
           scene.fog.density,
           targetFog,
@@ -12205,8 +12281,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
-      // 4. Update NPCs, Seesaws, Coins & Break Shards
-      world.updateNPCs(delta, t);
+      // 4. Update NPCs, Seesaws, Coins & Break Shards (skip heavy NPC simulation during Kart Race)
+      if (!inKartRace) {
+        world.updateNPCs(delta, t);
+      }
       const activeSeesawId =
         player.sittingOn?.kind === 'seesaw'
           ? player.sittingOn.id
@@ -13985,7 +14063,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         x: RAINBOW_PARKOUR_ARENA.startX,
         z: RAINBOW_PARKOUR_ARENA.startZ,
       };
-      showToast('☁️ ¡Llegaste al Parkour Arcoíris 10x!');
+      showToast('☁️ ¡Llegaste al Parkour Arcoíris 50!');
     } else if (id === 'tomato_soccer') {
       soccerStartQueueRef.current = {
         isLocal: isLocalSplit,
@@ -17690,13 +17768,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     z: RAINBOW_PARKOUR_ARENA.startZ,
                   };
                   setTalkModalTarget(null);
-                  showToast('☁️ ¡Llegaste al Parkour Arcoíris 10x!');
+                  showToast('☁️ ¡Llegaste al Parkour Arcoíris 50!');
                 }}
                 className="w-full min-h-[48px] px-3 py-2 bg-[#213366] hover:bg-[#2f4991] border-2 border-[#7ad7ff] font-pixel text-xs text-white leading-snug"
               >
-                ☁️ Ir al Parkour Arcoíris (10x Largo)
+                ☁️ Ir al Parkour Arcoíris 50 (Figuras y Giros)
                 <span className="block font-body text-[10px] font-semibold text-[#c5ecff] mt-0.5">
-                  Más de 100 plataformas móviles, checkpoints y nube voladora por 1m30s.
+                  50 plataformas giratorias con formas, checkpoints y nube voladora por 1m30s.
                 </span>
               </button>
             </div>
@@ -18715,7 +18793,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 onClick={() => launchSoloMinigame('parkour')}
                 className="w-full min-h-[42px] px-3 bg-[#213366] hover:bg-[#2f4991] border-2 border-[#7ad7ff] font-pixel text-xs text-white"
               >
-                ☁️ Parkour Arcoíris (10x Largo)
+                ☁️ Parkour Arcoíris 50 (Figuras y Giros)
               </button>
               <button
                 type="button"

@@ -186,6 +186,7 @@ export interface MissilePickupSpec {
 }
 
 export interface KartTrackSystem {
+  group: THREE.Group;
   curve: THREE.CatmullRomCurve3;
   trackWidth: number;
   turboPads: TurboPadSpec[];
@@ -196,6 +197,7 @@ export interface KartTrackSystem {
   missilePickups: MissilePickupSpec[];
   theme: KartTrackTheme;
   setTheme: (nextTheme: KartTrackTheme) => void;
+  setRaceHorizonVisible: (visible: boolean) => void;
   tryCollectTomato: (x: number, z: number) => boolean;
   tryCollectGiantPurple: (x: number, z: number) => boolean;
   tryCollectShield: (x: number, z: number) => boolean;
@@ -1248,7 +1250,63 @@ export function buildKartTrack({
 }: KartTrackDeps): KartTrackSystem {
   const { cx, cz } = KART_TRACK_ARENA;
   const trackGroup = new THREE.Group();
+  trackGroup.name = 'KartTrackArena';
   group.add(trackGroup);
+
+  // Lightweight minimal horizon (only shown in Race-Only Optimization Mode when rest of world is hidden)
+  const horizonGroup = new THREE.Group();
+  horizonGroup.name = 'KartRaceHorizon';
+  horizonGroup.visible = false;
+  const horizonGroundMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: 0xe6a8b2, fog: true })
+  );
+  const horizonGround = new THREE.Mesh(
+    trackGeo(new THREE.CircleGeometry(300, 24)),
+    horizonGroundMat
+  );
+  horizonGround.rotation.x = -Math.PI / 2;
+  horizonGround.position.set(cx, -0.22, cz);
+  const hillsGeo = trackGeo(new THREE.CylinderGeometry(225, 260, 42, 32, 1, true));
+  const hPos = hillsGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < hPos.count; i++) {
+    const vy = hPos.getY(i);
+    if (vy > 0) {
+      const ang = Math.atan2(hPos.getZ(i), hPos.getX(i));
+      const bump =
+        Math.sin(ang * 5) * 8 +
+        Math.cos(ang * 9 + 0.7) * 5 +
+        Math.sin(ang * 14 - 1.1) * 3;
+      hPos.setY(i, vy + bump);
+    }
+  }
+  hillsGeo.computeVertexNormals();
+  const horizonHillsMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xc27b89,
+      side: THREE.DoubleSide,
+      fog: true,
+    })
+  );
+  const horizonHills = new THREE.Mesh(hillsGeo, horizonHillsMat);
+  horizonHills.position.set(cx, 16, cz);
+  horizonGroup.add(horizonGround, horizonHills);
+  trackGroup.add(horizonGroup);
+
+  const HORIZON_PALETTES: Record<KartTrackTheme, { ground: number; hills: number }> = {
+    crimson: { ground: 0xe6b5be, hills: 0xc2788a },
+    snow: { ground: 0xeaf6ff, hills: 0xb7d9f2 },
+    dark_forest: { ground: 0x16221b, hills: 0x0e1712 },
+    rocks: { ground: 0xd9a882, hills: 0xa86e49 },
+    underwater: { ground: 0x0f5d6b, hills: 0x0a424f },
+    skate: { ground: 0xb8cbe0, hills: 0x7e8fb0 },
+    candy_xmas: { ground: 0xffeef6, hills: 0xf0b5ce },
+  };
+  const syncHorizonPalette = (theme: KartTrackTheme) => {
+    const pal = HORIZON_PALETTES[theme];
+    horizonGroundMat.color.setHex(pal.ground);
+    horizonHillsMat.color.setHex(pal.hills);
+  };
+  syncHorizonPalette('crimson');
 
   // 1. Double-Wide Elaborate Grand Prix Circuit (trackWidth = 22.4m, zero self-overlap!)
   // Wide home straight, sweeping carousel, inner S-chicane, fast back straight & hairpin.
@@ -2513,6 +2571,7 @@ export function buildKartTrack({
   }
 
   return {
+    group: trackGroup,
     curve,
     trackWidth,
     turboPads,
@@ -2525,8 +2584,12 @@ export function buildKartTrack({
       return currentTheme;
     },
     setTheme: (nextTheme: KartTrackTheme) => {
+      syncHorizonPalette(nextTheme);
       if (nextTheme === currentTheme) return;
       buildThemeScene(nextTheme);
+    },
+    setRaceHorizonVisible: (visible: boolean) => {
+      horizonGroup.visible = visible;
     },
     tryCollectTomato: (x: number, z: number) => {
       for (let i = 0; i < tomatoPickups.length; i++) {

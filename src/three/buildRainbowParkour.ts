@@ -2,6 +2,26 @@ import * as THREE from 'three';
 import type { ElevatedSurface } from './buildSchoolWorld';
 import { AABB, RAINBOW_PARKOUR_ARENA } from './schoolMapData';
 
+export type ParkourPlatformShape =
+  | 'box'
+  | 'cylinder'
+  | 'hexagon'
+  | 'diamond'
+  | 'cross'
+  | 'bar'
+  | 'star'
+  | 'triangle';
+
+export interface ParkourSurfaceHit {
+  hit: boolean;
+  y: number;
+  platformIndex: number;
+  isRotating: boolean;
+  carryDx: number;
+  carryDz: number;
+  carryYaw: number;
+}
+
 export interface RainbowParkourSystem {
   group: THREE.Group;
   update: (elapsed: number) => void;
@@ -9,9 +29,18 @@ export interface RainbowParkourSystem {
   getCheckpointPos: (checkpointIdx?: number) => { x: number; y: number; z: number };
   getFinishCloudPos: () => THREE.Vector3;
   setCloudCollectedCooldown: (seconds: number) => void;
+  sampleSurfaceAt: (
+    x: number,
+    y: number,
+    z: number,
+    footRadius: number,
+    prevY: number,
+    dt: number
+  ) => ParkourSurfaceHit;
   getPlatformProgress: (x: number, y: number, z: number) => number;
   getCheckpointReached: (x: number, y: number, z: number) => number;
   getTotalCheckpoints: () => number;
+  getTotalPlatforms: () => number;
   isInCourseBounds: (x: number, z: number) => boolean;
 }
 
@@ -27,21 +56,31 @@ interface BuildRainbowParkourDeps {
   maxAnisotropy: number;
 }
 
-interface MovingPlatform {
+interface ParkourPlatform {
   meshGroup: THREE.Group;
+  shape: ParkourPlatformShape;
   cx: number;
   cz: number;
-  width: number;
-  depth: number;
+  halfW: number;
+  halfD: number;
+  radius: number;
+  innerRadius: number;
+  armHalfW: number;
   thickness: number;
   baseY: number;
   amp: number;
-  speed: number;
-  phase: number;
+  bobSpeed: number;
+  bobPhase: number;
+  rotSpeed: number; // rad/s around Y (0 if static)
+  rotPhase: number;
   currentY: number;
+  currentAngle: number;
   isCheckpoint: boolean;
   checkpointNumber: number;
+  index: number;
 }
+
+const PLATFORM_COUNT = 50;
 
 const RAINBOW_HEX = [
   0xff3666, // Bright Red/Pink
@@ -70,7 +109,7 @@ function createRobloxStudTexture(
     ctx.fillStyle = `rgb(${r},${g},${b})`;
     ctx.fillRect(0, 0, 128, 128);
 
-    ctx.strokeStyle = 'rgba(255,255,255,0.44)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.48)';
     ctx.lineWidth = 4;
     ctx.strokeRect(2, 2, 124, 124);
 
@@ -82,16 +121,16 @@ function createRobloxStudTexture(
     ];
     for (const [sx, sy] of studCenters) {
       ctx.beginPath();
-      ctx.arc(sx, sy + 2, 18, 0, Math.PI * 2);
+      ctx.arc(sx, sy + 2, 17, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(0,0,0,0.16)';
       ctx.fill();
 
       ctx.beginPath();
-      ctx.arc(sx, sy, 18, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(${Math.min(255, r + 28)},${Math.min(255, g + 28)},${Math.min(255, b + 28)},0.95)`;
+      ctx.arc(sx, sy, 17, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${Math.min(255, r + 30)},${Math.min(255, g + 30)},${Math.min(255, b + 30)},0.96)`;
       ctx.fill();
       ctx.lineWidth = 2.5;
-      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.52)';
       ctx.stroke();
     }
   }
@@ -124,7 +163,7 @@ function createSignBannerTexture(
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 512, 160);
 
-    ctx.fillStyle = 'rgba(25, 16, 48, 0.8)';
+    ctx.fillStyle = 'rgba(25, 16, 48, 0.82)';
     ctx.fillRect(10, 10, 492, 140);
 
     ctx.strokeStyle = '#ffffff';
@@ -148,9 +187,112 @@ function createSignBannerTexture(
   return tex;
 }
 
+/** Exact local-space hit check for every parkour platform shape. */
+function isPointOnPlatformShape(
+  mp: ParkourPlatform,
+  wx: number,
+  wz: number,
+  pad: number
+): boolean {
+  const dx = wx - mp.cx;
+  const dz = wz - mp.cz;
+  const c = Math.cos(mp.currentAngle);
+  const s = Math.sin(mp.currentAngle);
+  // Inverse of Three.js rotation.y (x' = x*cos + z*sin, z' = -x*sin + z*cos)
+  const lx = dx * c - dz * s;
+  const lz = dx * s + dz * c;
+
+  switch (mp.shape) {
+    case 'box':
+    case 'bar':
+      return Math.abs(lx) <= mp.halfW + pad && Math.abs(lz) <= mp.halfD + pad;
+
+    case 'cylinder': {
+      const r = mp.radius + pad;
+      return lx * lx + lz * lz <= r * r;
+    }
+
+    case 'hexagon': {
+      // Exact regular flat-top/pointy-top hexagon matching CylinderGeometry(r, r, h, 6)
+      // Three.js 6-sided Cylinder puts vertices at angle = k*PI/3 (starting along +Z),
+      // so apothem = radius * cos(PI/6). Check exact max projection on 3 edge normals.
+      const ax = Math.abs(lx);
+      const az = Math.abs(lz);
+      const apothem = mp.radius * 0.8660254 + pad;
+      if (ax > apothem) return false;
+      return 0.5 * ax + 0.8660254 * az <= apothem;
+    }
+
+    case 'diamond': {
+      const hw = mp.halfW + pad * 1.15;
+      const hd = mp.halfD + pad * 1.15;
+      return Math.abs(lx) / hw + Math.abs(lz) / hd <= 1.0;
+    }
+
+    case 'cross': {
+      const armLen = mp.halfW + pad;
+      const armW = mp.armHalfW + pad;
+      const onX = Math.abs(lx) <= armLen && Math.abs(lz) <= armW;
+      const onZ = Math.abs(lz) <= armLen && Math.abs(lx) <= armW;
+      return onX || onZ;
+    }
+
+    case 'star': {
+      // 5-pointed star radial profile aligned with createStarGeometry tips at -PI/2 + k*(2*PI/5)
+      const dist = Math.hypot(lx, lz);
+      if (dist > mp.radius + pad) return false;
+      if (dist <= mp.innerRadius + pad * 0.8) return true;
+      const ang = Math.atan2(lz, lx);
+      const seg = (Math.PI * 2) / 5;
+      const u = (((ang + Math.PI * 0.5) % seg) + seg) % seg / seg;
+      const tipFactor = Math.abs(u - 0.5) * 2; // 1.0 at tip, 0.0 at valley
+      const rEdge = mp.innerRadius + (mp.radius - mp.innerRadius) * tipFactor + pad;
+      return dist <= rEdge;
+    }
+
+    case 'triangle': {
+      // Matches CylinderGeometry(r, r, h, 3) with vertices at (0, r), (r*sin120, -r*0.5), (-r*sin120, -r*0.5)
+      const r = mp.radius + pad * 1.2;
+      const ax = Math.abs(lx);
+      const apothem = r * 0.5;
+      if (lz < -apothem) return false;
+      // Slanted side line from (0, r) to (r*sqrt(3)/2, -r/2)
+      return 0.8660254 * ax + 0.5 * lz <= apothem;
+    }
+  }
+}
+
+function createStarGeometry(
+  outerR: number,
+  innerR: number,
+  thickness: number
+): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  const points = 5;
+  for (let i = 0; i < points * 2; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const a = (i / (points * 2)) * Math.PI * 2 - Math.PI / 2;
+    const sx = Math.cos(a) * r;
+    const sy = Math.sin(a) * r;
+    if (i === 0) shape.moveTo(sx, sy);
+    else shape.lineTo(sx, sy);
+  }
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: thickness,
+    bevelEnabled: false,
+  });
+  // Lay flat in XZ plane centered around Y=0
+  geo.rotateX(Math.PI / 2);
+  geo.translate(0, thickness / 2, 0);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /**
- * Generates an epic 10x-longer (~940m path, 100+ vivid moving platforms) serpentine
- * Rainbow Roblox-style parkour course with 7 checkpoints and the 1m30s Cloud Reward.
+ * Generates the upgraded 50-platform Rainbow Parkour course with exact per-shape
+ * hitboxes, 8 distinct 3D shapes, deterministic rotating platforms (synced for 4P multiplayer),
+ * decorative floating geometric figures, 4 mid-course checkpoints, and the Finish Cloud Reward.
  */
 export function buildRainbowParkour(
   deps: BuildRainbowParkourDeps
@@ -170,20 +312,29 @@ export function buildRainbowParkour(
   arenaGroup.name = 'RainbowParkourArena';
   group.add(arenaGroup);
 
-  // Shared unit geometry + 7 glossy Roblox-stud rainbow materials for silky mobile FPS
+  // Shared geometries & vivid glossy rainbow materials
   const unitBoxGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
   const poleGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 3.1, 8));
   const flagGeo = trackGeo(new THREE.BoxGeometry(1.35, 0.72, 0.12));
+  const cylinderGeo = trackGeo(new THREE.CylinderGeometry(1, 1, 1, 20));
+  const hexGeo = trackGeo(new THREE.CylinderGeometry(1, 1, 1, 6));
+  const triGeo = trackGeo(new THREE.CylinderGeometry(1, 1, 1, 3));
+  const starGeo = trackGeo(createStarGeometry(3.0, 1.55, 0.78));
+  const starTrimGeo = trackGeo(createStarGeometry(3.14, 1.66, 0.2));
+  const diamondGeo = trackGeo(new THREE.CylinderGeometry(1, 1, 1, 4));
+  const decoTorusGeo = trackGeo(new THREE.TorusGeometry(3.8, 0.28, 10, 28));
+  const decoOctaGeo = trackGeo(new THREE.OctahedronGeometry(1.25, 0));
+  const decoKnotGeo = trackGeo(new THREE.TorusKnotGeometry(1.15, 0.28, 48, 8));
 
   const rainbowMats = RAINBOW_HEX.map((hex) => {
     const tex = createRobloxStudTexture(hex, maxAnisotropy, trackTex);
     return trackMat(
       new THREE.MeshStandardMaterial({
         map: tex,
-        roughness: 0.28,
+        roughness: 0.26,
         metalness: 0.08,
         emissive: new THREE.Color(hex),
-        emissiveIntensity: 0.14,
+        emissiveIntensity: 0.16,
       })
     );
   });
@@ -191,7 +342,7 @@ export function buildRainbowParkour(
   const whiteGlossMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.25,
+      roughness: 0.24,
       emissive: 0xdff6ff,
       emissiveIntensity: 0.22,
     })
@@ -208,44 +359,46 @@ export function buildRainbowParkour(
   const safetyMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xf4ecff,
-      roughness: 0.68,
+      roughness: 0.65,
+      transparent: true,
+      opacity: 0.88,
     })
   );
 
-  // Wide soft landing meadow deck beneath the entire 10x serpentine parkour arena
+  // Soft pastel landing zone floor beneath the compact 50-platform course
   const safetyFloor = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(256, 0.16, 134)),
+    trackGeo(new THREE.BoxGeometry(126, 0.14, 92)),
     safetyMat
   );
-  safetyFloor.position.set(0, 0.04, 224);
+  safetyFloor.position.set(0, 0.02, 194);
   safetyFloor.receiveShadow = true;
   arenaGroup.add(safetyFloor);
 
-  // Approach walkway connecting central campus south road right to the parkour start!
+  // Approach walkway connecting central campus south road right to start pad
   const approachWalk = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(10, 0.14, 42)),
     rainbowMats[4]
   );
-  approachWalk.position.set(0, 0.05, 136);
+  approachWalk.position.set(0, 0.04, 132);
   approachWalk.receiveShadow = true;
   arenaGroup.add(approachWalk);
 
-  // Rainbow outer perimeter rails framing the 10x course clearly
+  // Perimeter border rails around the 50-platform arena
   const railSpecs: Array<[number, number, number, number, number]> = [
-    [0, 157, 256, 0.6, 0],
-    [0, 291, 256, 0.6, 4],
-    [-128, 224, 0.6, 134, 2],
-    [128, 224, 0.6, 134, 6],
+    [0, 148, 126, 0.55, 0],
+    [0, 240, 126, 0.55, 4],
+    [-63, 194, 0.55, 92, 2],
+    [63, 194, 0.55, 92, 6],
   ];
   for (const [rx, rz, rw, rd, cIdx] of railSpecs) {
     const rail = new THREE.Mesh(unitBoxGeo, rainbowMats[cIdx]);
-    rail.scale.set(rw, 0.48, rd);
-    rail.position.set(rx, 0.24, rz);
+    rail.scale.set(rw, 0.45, rd);
+    rail.position.set(rx, 0.22, rz);
     arenaGroup.add(rail);
   }
 
-  // 1. Grand Visible Entrance Platform (directly south of the school plaza gap at x=0, z=150)
-  const startTopY = 0.72;
+  // 1. Start Pad (static solid pad registered in elevatedSurfaces)
+  const startTopY = 0.85;
   const startPad = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(10.4, startTopY, 8.2)),
     rainbowMats[3]
@@ -264,7 +417,7 @@ export function buildRainbowParkour(
     getHeight: () => startTopY,
   });
 
-  // Giant Rainbow Start Arch + Glowing Sky Beacon so players ALWAYS spot the parkour!
+  // Start Arch + Glowing Beacon
   const pillarGeo = trackGeo(new THREE.BoxGeometry(0.95, 7.6, 0.95));
   const pillarL = new THREE.Mesh(pillarGeo, rainbowMats[0]);
   pillarL.position.set(-4.3, 4.1, RAINBOW_PARKOUR_ARENA.startZ - 2.2);
@@ -274,8 +427,8 @@ export function buildRainbowParkour(
   addDarkEdges(pillarR);
 
   const bannerTex = createSignBannerTexture(
-    'PARKOUR ARCOÍRIS 10X',
-    '☁️ ¡+100 Plataformas · Nube Voladora 1:30!',
+    'PARKOUR ARCOÍRIS 50',
+    '🌀 50 Plataformas · Figuras y Giros · 4J',
     trackTex,
     maxAnisotropy
   );
@@ -286,7 +439,6 @@ export function buildRainbowParkour(
   bannerBox.position.set(0, 8.2, RAINBOW_PARKOUR_ARENA.startZ - 2.2);
   addDarkEdges(bannerBox);
 
-  // Overhead rainbow arch rings above start so it stands out across the whole city
   const archRingGroup = new THREE.Group();
   archRingGroup.position.set(0, 4.0, RAINBOW_PARKOUR_ARENA.startZ - 2.2);
   for (let ai = 0; ai < 5; ai++) {
@@ -298,7 +450,6 @@ export function buildRainbowParkour(
   }
   arenaGroup.add(pillarL, pillarR, bannerBox, archRingGroup);
 
-  // Tall rotating beacon star above the entrance arch
   const beaconMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffe44d,
@@ -315,126 +466,229 @@ export function buildRainbowParkour(
   beaconStar.position.set(0, 14.5, RAINBOW_PARKOUR_ARENA.startZ - 2.2);
   arenaGroup.add(beaconStar);
 
-  // 2. Build 10x-Longer Serpentine Path (~940 meters total across 4 long lanes + connectors!)
-  // Waypoints: Start (0, 150) -> South to (0, 174) -> West to (-112, 174)
-  //   -> Lane 1 East (-112, 174) -> (112, 174)  [224m]
-  //   -> Turn 1 South (112, 174) -> (112, 206)  [32m]
-  //   -> Lane 2 West (112, 206) -> (-112, 206)  [224m]
-  //   -> Turn 2 South (-112, 206) -> (-112, 238) [32m]
-  //   -> Lane 3 East (-112, 238) -> (112, 238)  [224m]
-  //   -> Turn 3 South (112, 238) -> (112, 274)  [36m]
-  //   -> Lane 4 West (112, 274) -> (-90, 274)   [202m] -> Finish Cloud (-96, 274)
-  // Total = 24 + 112 + 224 + 32 + 224 + 32 + 224 + 36 + 202 ≈ 1,110 meters! (~13x longer!)
-  const waypoints: Array<[number, number]> = [
-    [0, 156],
-    [0, 174],
-    [-112, 174],
-    [112, 174],
-    [112, 206],
-    [-112, 206],
-    [-112, 238],
-    [112, 238],
-    [112, 274],
-    [-86, 274],
+  // 2. Build EXACTLY 50 Compact, Challenging Serpentine Platforms (6.0m–6.67m center step)
+  const rawCoords: Array<[number, number]> = [];
+  // Connector South (2 platforms): (0, 157.5), (0, 163.5)
+  rawCoords.push([0, 157.5], [0, 163.5]);
+  // Lane 1 East (8 platforms): x = 6..48 at z = 166
+  for (let k = 1; k <= 8; k++) rawCoords.push([k * 6, 166]);
+  // Turn 1 South (3 platforms): z = 172.6, 179.3, 186 at x = 48
+  rawCoords.push([48, 172.6], [48, 179.3], [48, 186]);
+  // Lane 2 West (16 platforms): x = 42..-48 (step 6) at z = 186
+  for (let k = 1; k <= 16; k++) rawCoords.push([48 - k * 6, 186]);
+  // Turn 2 South (3 platforms): z = 192.6, 199.3, 206 at x = -48
+  rawCoords.push([-48, 192.6], [-48, 199.3], [-48, 206]);
+  // Lane 3 East (16 platforms): x = -42..48 (step 6) at z = 206
+  for (let k = 1; k <= 16; k++) rawCoords.push([-48 + k * 6, 206]);
+  // Turn 3 South (2 platforms): z = 212.5, 218.5 at x = 48 -> Finish pad at (48, 226.5)
+  rawCoords.push([48, 212.5], [48, 218.5]);
+
+  // Safety assert slice to guaranteed 50 platforms
+  const coords = rawCoords.slice(0, PLATFORM_COUNT);
+
+  const shapeCycle: ParkourPlatformShape[] = [
+    'box',
+    'cylinder',
+    'hexagon',
+    'cross',
+    'diamond',
+    'bar',
+    'star',
+    'triangle',
   ];
 
-  // Sample moving platforms every ~7.6m along the serpentine path with lively zig-zag offsets
-  const platformPoints: Array<{ cx: number; cz: number; baseY: number; isCheckpoint: boolean }> = [];
-  let totalDist = 0;
-  const stepDist = 7.4;
-  for (let s = 0; s < waypoints.length - 1; s++) {
-    const [ax, az] = waypoints[s];
-    const [bx, bz] = waypoints[s + 1];
-    const segLen = Math.hypot(bx - ax, bz - az);
-    const steps = Math.max(1, Math.round(segLen / stepDist));
-    const dx = (bx - ax) / segLen;
-    const dz = (bz - az) / segLen;
-    // Perpendicular vector for fun Roblox zig-zag weaving
-    const px = -dz;
-    const pz = dx;
-    for (let i = 1; i <= steps; i++) {
-      const f = i / steps;
-      const idxGlobal = platformPoints.length;
-      const isCorner = i === steps;
-      const zig = isCorner ? 0 : (idxGlobal % 2 === 0 ? 1 : -1) * 2.1;
-      const cx = ax + (bx - ax) * f + px * zig;
-      const cz = az + (bz - az) * f + pz * zig;
-      totalDist += segLen / steps;
-      const baseY = 1.6 + Math.min(7.4, (totalDist / 1000) * 7.4);
-      const isCheckpoint = isCorner || (idxGlobal > 0 && idxGlobal % 16 === 0);
-      platformPoints.push({ cx, cz, baseY, isCheckpoint });
+  const platforms: ParkourPlatform[] = [];
+  const checkpointPlatforms: ParkourPlatform[] = [];
+  const floatingDecos: Array<{ mesh: THREE.Object3D; baseY: number; speed: number; phase: number }> = [];
+
+  coords.forEach(([cx, cz], idx) => {
+    const isCp = idx === 9 || idx === 19 || idx === 29 || idx === 39;
+    const shape: ParkourPlatformShape = isCp
+      ? 'box'
+      : shapeCycle[idx % shapeCycle.length];
+
+    const thickness = 0.78;
+    const baseY = 1.65 + (idx / (PLATFORM_COUNT - 1)) * 6.35; // gentle climb 1.65 -> 8.0m
+    const amp = isCp ? 0.2 : idx % 3 === 0 ? 0.58 : idx % 2 === 0 ? 0.35 : 0.0;
+    const bobSpeed = isCp ? 1.0 : 1.35 + (idx % 4) * 0.22;
+    const bobPhase = idx * 0.72;
+
+    // Spin rotating platforms deterministically (cross, bar, star, and alternating hex/cylinder/diamond/tri!)
+    let rotSpeed = 0;
+    if (!isCp) {
+      const dir = idx % 2 === 0 ? 1 : -1;
+      if (shape === 'cross') rotSpeed = dir * (0.72 + (idx % 3) * 0.14);
+      else if (shape === 'bar') rotSpeed = dir * (0.64 + (idx % 3) * 0.12);
+      else if (shape === 'star') rotSpeed = dir * 0.85;
+      else if (shape === 'hexagon' && idx > 5) rotSpeed = dir * 0.95;
+      else if (shape === 'diamond' && idx > 12) rotSpeed = dir * 0.62;
+      else if (shape === 'triangle' && idx > 15) rotSpeed = dir * 0.58;
     }
-  }
+    const rotPhase = idx * 0.91;
 
-  const movingPlatforms: MovingPlatform[] = [];
-  const checkpointPlatforms: MovingPlatform[] = [];
-
-  platformPoints.forEach((pt, idx) => {
-    const isCp = pt.isCheckpoint;
-    const w = isCp ? 6.4 : 4.5 + (idx % 3 === 0 ? 0.5 : 0);
-    const d = isCp ? 6.4 : 4.3 + ((idx + 1) % 3 === 0 ? 0.45 : 0);
-    const thickness = 0.85;
-    const amp = isCp ? 0.35 : 0.72 + (idx % 5) * 0.14;
-    const speed = isCp ? 1.15 : 1.45 + (idx % 4) * 0.22;
-    const phase = idx * 0.73;
+    let halfW = 2.15;
+    let halfD = 2.15;
+    let radius = 2.55;
+    let innerRadius = 1.55;
+    let armHalfW = 1.05;
 
     const pGroup = new THREE.Group();
-    pGroup.position.set(pt.cx, pt.baseY - thickness / 2, pt.cz);
+    pGroup.position.set(cx, baseY - thickness / 2, cz);
 
-    const blockMat = rainbowMats[idx % rainbowMats.length];
-    const block = new THREE.Mesh(unitBoxGeo, blockMat);
-    block.scale.set(w, thickness, d);
-    block.receiveShadow = true;
-    pGroup.add(block);
+    const mat = isCp ? goldMat : rainbowMats[idx % rainbowMats.length];
+    const trimMat = isCp ? whiteGlossMat : rotSpeed !== 0 ? goldMat : whiteGlossMat;
 
-    const underTrim = new THREE.Mesh(unitBoxGeo, isCp ? goldMat : whiteGlossMat);
-    underTrim.scale.set(w + 0.18, 0.18, d + 0.18);
-    underTrim.position.y = -thickness / 2 + 0.08;
-    pGroup.add(underTrim);
+    if (shape === 'box') {
+      halfW = isCp ? 3.1 : 2.15;
+      halfD = isCp ? 3.1 : 2.15;
+      const block = new THREE.Mesh(unitBoxGeo, mat);
+      block.scale.set(halfW * 2, thickness, halfD * 2);
+      block.receiveShadow = true;
+      const trim = new THREE.Mesh(unitBoxGeo, trimMat);
+      trim.scale.set(halfW * 2 + 0.2, 0.18, halfD * 2 + 0.2);
+      trim.position.y = -thickness / 2 + 0.08;
+      pGroup.add(block, trim);
+    } else if (shape === 'cylinder') {
+      radius = 2.55;
+      const disc = new THREE.Mesh(cylinderGeo, mat);
+      disc.scale.set(radius, thickness, radius);
+      disc.receiveShadow = true;
+      const trim = new THREE.Mesh(cylinderGeo, trimMat);
+      trim.scale.set(radius + 0.14, 0.18, radius + 0.14);
+      trim.position.y = -thickness / 2 + 0.08;
+      pGroup.add(disc, trim);
+    } else if (shape === 'hexagon') {
+      radius = 2.7;
+      const hex = new THREE.Mesh(hexGeo, mat);
+      hex.scale.set(radius, thickness, radius);
+      hex.receiveShadow = true;
+      const trim = new THREE.Mesh(hexGeo, trimMat);
+      trim.scale.set(radius + 0.16, 0.18, radius + 0.16);
+      trim.position.y = -thickness / 2 + 0.08;
+      pGroup.add(hex, trim);
+    } else if (shape === 'diamond') {
+      halfW = 3.1;
+      halfD = 3.1;
+      const dm = new THREE.Mesh(diamondGeo, mat);
+      dm.scale.set(halfW, thickness, halfD);
+      dm.receiveShadow = true;
+      const trim = new THREE.Mesh(diamondGeo, trimMat);
+      trim.scale.set(halfW + 0.16, 0.18, halfD + 0.16);
+      trim.position.y = -thickness / 2 + 0.08;
+      pGroup.add(dm, trim);
+    } else if (shape === 'cross') {
+      halfW = 3.55;
+      armHalfW = 1.05;
+      const armX = new THREE.Mesh(unitBoxGeo, mat);
+      armX.scale.set(halfW * 2, thickness, armHalfW * 2);
+      armX.receiveShadow = true;
+      const armZ = new THREE.Mesh(unitBoxGeo, mat);
+      armZ.scale.set(armHalfW * 2, thickness, halfW * 2);
+      armZ.receiveShadow = true;
+      const hub = new THREE.Mesh(cylinderGeo, trimMat);
+      hub.scale.set(1.32, thickness + 0.06, 1.32);
+      pGroup.add(armX, armZ, hub);
+    } else if (shape === 'bar') {
+      halfW = 3.45;
+      halfD = 1.08;
+      const plank = new THREE.Mesh(unitBoxGeo, mat);
+      plank.scale.set(halfW * 2, thickness, halfD * 2);
+      plank.receiveShadow = true;
+      const hub = new THREE.Mesh(cylinderGeo, trimMat);
+      hub.scale.set(0.92, thickness + 0.08, 0.92);
+      const endA = new THREE.Mesh(unitBoxGeo, trimMat);
+      endA.scale.set(0.32, thickness + 0.05, halfD * 2 + 0.1);
+      endA.position.x = -halfW + 0.16;
+      const endB = new THREE.Mesh(unitBoxGeo, trimMat);
+      endB.scale.set(0.32, thickness + 0.05, halfD * 2 + 0.1);
+      endB.position.x = halfW - 0.16;
+      pGroup.add(plank, hub, endA, endB);
+    } else if (shape === 'star') {
+      radius = 3.0;
+      innerRadius = 1.55;
+      const st = new THREE.Mesh(starGeo, mat);
+      st.receiveShadow = true;
+      const trim = new THREE.Mesh(starTrimGeo, trimMat);
+      trim.position.y = -thickness / 2 + 0.08;
+      pGroup.add(st, trim);
+    } else if (shape === 'triangle') {
+      radius = 3.05;
+      const tr = new THREE.Mesh(triGeo, mat);
+      tr.scale.set(radius, thickness, radius);
+      tr.receiveShadow = true;
+      const trim = new THREE.Mesh(triGeo, trimMat);
+      trim.scale.set(radius + 0.16, 0.18, radius + 0.16);
+      trim.position.y = -thickness / 2 + 0.08;
+      pGroup.add(tr, trim);
+    }
 
     let cpNum = -1;
     if (isCp) {
       cpNum = checkpointPlatforms.length;
       const pole = new THREE.Mesh(poleGeo, woodMat);
-      pole.position.set(-w * 0.36, thickness / 2 + 1.55, 0);
-      const flag = new THREE.Mesh(flagGeo, goldMat);
-      flag.position.set(-w * 0.36 + 0.68, thickness / 2 + 2.65, 0);
+      pole.position.set(-halfW * 0.68, thickness / 2 + 1.55, 0);
+      const flag = new THREE.Mesh(flagGeo, rainbowMats[cpNum % rainbowMats.length]);
+      flag.position.set(-halfW * 0.68 + 0.68, thickness / 2 + 2.65, 0);
       pGroup.add(pole, flag);
+
+      // Decorative glowing floating ring above each checkpoint
+      const cpRing = new THREE.Mesh(decoTorusGeo, rainbowMats[(cpNum + 2) % rainbowMats.length]);
+      cpRing.position.set(cx, baseY + 3.2, cz);
+      cpRing.scale.setScalar(0.92);
+      arenaGroup.add(cpRing);
+      floatingDecos.push({ mesh: cpRing, baseY: baseY + 3.2, speed: 0.9, phase: cpNum * 1.2 });
+    }
+
+    // Add colorful geometric sky figures floating alongside the course
+    if (idx > 0 && idx % 6 === 0 && !isCp) {
+      const side = idx % 12 === 0 ? 1 : -1;
+      const decoMesh =
+        idx % 18 === 0
+          ? new THREE.Mesh(decoKnotGeo, rainbowMats[(idx + 1) % rainbowMats.length])
+          : new THREE.Mesh(decoOctaGeo, rainbowMats[(idx + 3) % rainbowMats.length]);
+      const dy = baseY + 3.4 + (idx % 2) * 1.4;
+      decoMesh.position.set(cx + side * 6.5, dy, cz + side * 4.2);
+      arenaGroup.add(decoMesh);
+      floatingDecos.push({ mesh: decoMesh, baseY: dy, speed: 1.1 * side, phase: idx * 0.5 });
     }
 
     arenaGroup.add(pGroup);
 
-    const mp: MovingPlatform = {
+    const mp: ParkourPlatform = {
       meshGroup: pGroup,
-      cx: pt.cx,
-      cz: pt.cz,
-      width: w,
-      depth: d,
+      shape,
+      cx,
+      cz,
+      halfW,
+      halfD,
+      radius,
+      innerRadius,
+      armHalfW,
       thickness,
-      baseY: pt.baseY,
+      baseY,
       amp,
-      speed,
-      phase,
-      currentY: pt.baseY,
+      bobSpeed,
+      bobPhase,
+      rotSpeed,
+      rotPhase,
+      currentY: baseY,
+      currentAngle: rotPhase,
       isCheckpoint: isCp,
       checkpointNumber: cpNum,
+      index: idx,
     };
-    movingPlatforms.push(mp);
+    platforms.push(mp);
     if (isCp) checkpointPlatforms.push(mp);
-
-    elevatedSurfaces.push({
-      minX: pt.cx - w / 2,
-      maxX: pt.cx + w / 2,
-      minZ: pt.cz - d / 2,
-      maxZ: pt.cz + d / 2,
-      getHeight: () => mp.currentY,
-    });
   });
 
-  // 3. Finish Sky Platform at (-96, 274) + Floating Cloud Reward (1m30s)
+  // 3. Finish Sky Platform at (48, 226.5) + Floating Cloud Reward (1m30s)
   const endY = RAINBOW_PARKOUR_ARENA.endY;
   const finishGroup = new THREE.Group();
-  finishGroup.position.set(RAINBOW_PARKOUR_ARENA.endX, endY / 2, RAINBOW_PARKOUR_ARENA.endZ);
+  finishGroup.position.set(
+    RAINBOW_PARKOUR_ARENA.endX,
+    endY / 2,
+    RAINBOW_PARKOUR_ARENA.endZ
+  );
 
   const finishBase = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(10.6, endY, 10.6)),
@@ -452,7 +706,7 @@ export function buildRainbowParkour(
   finishGroup.add(finishBase, finishTopRim);
 
   const finishBannerTex = createSignBannerTexture(
-    '☁️ ¡META PARKOUR 10X!',
+    '☁️ ¡META PARKOUR 50!',
     'Toca la Nube para flotar 1 min 30 s',
     trackTex,
     maxAnisotropy
@@ -461,16 +715,16 @@ export function buildRainbowParkour(
     trackGeo(new THREE.BoxGeometry(8.8, 2.1, 0.4)),
     trackMat(new THREE.MeshStandardMaterial({ map: finishBannerTex, roughness: 0.3 }))
   );
-  finishBanner.position.set(-1.5, endY / 2 + 4.8, 0);
-  finishBanner.rotation.y = Math.PI / 2;
+  finishBanner.position.set(0, endY / 2 + 4.8, 2.2);
   addDarkEdges(finishBanner);
   const fpL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.5, 5.2, 0.5)), goldMat);
-  fpL.position.set(-1.5, endY / 2 + 2.6, -4.1);
+  fpL.position.set(-4.1, endY / 2 + 2.6, 2.2);
   const fpR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.5, 5.2, 0.5)), goldMat);
-  fpR.position.set(-1.5, endY / 2 + 2.6, 4.1);
+  fpR.position.set(4.1, endY / 2 + 2.6, 2.2);
   finishGroup.add(finishBanner, fpL, fpR);
   arenaGroup.add(finishGroup);
 
+  // Finish pad IS a solid full pillar touching the ground so it registers in elevatedSurfaces
   elevatedSurfaces.push({
     minX: RAINBOW_PARKOUR_ARENA.endX - 5.3,
     maxX: RAINBOW_PARKOUR_ARENA.endX + 5.3,
@@ -481,7 +735,11 @@ export function buildRainbowParkour(
 
   // Multi-part 3D Fluffy Cloud Collectible on Finish Platform
   const cloudRewardGroup = new THREE.Group();
-  cloudRewardGroup.position.set(RAINBOW_PARKOUR_ARENA.endX, endY + 1.6, RAINBOW_PARKOUR_ARENA.endZ);
+  cloudRewardGroup.position.set(
+    RAINBOW_PARKOUR_ARENA.endX,
+    endY + 1.6,
+    RAINBOW_PARKOUR_ARENA.endZ
+  );
 
   const cloudPuffMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -525,10 +783,22 @@ export function buildRainbowParkour(
       const dt = Math.max(0, Math.min(0.1, elapsed - lastElapsed));
       lastElapsed = elapsed;
 
-      for (let i = 0; i < movingPlatforms.length; i++) {
-        const mp = movingPlatforms[i];
-        mp.currentY = mp.baseY + Math.sin(elapsed * mp.speed + mp.phase) * mp.amp;
+      for (let i = 0; i < platforms.length; i++) {
+        const mp = platforms[i];
+        mp.currentY =
+          mp.baseY + (mp.amp > 0 ? Math.sin(elapsed * mp.bobSpeed + mp.bobPhase) * mp.amp : 0);
         mp.meshGroup.position.y = mp.currentY - mp.thickness / 2;
+        if (mp.rotSpeed !== 0) {
+          mp.currentAngle = elapsed * mp.rotSpeed + mp.rotPhase;
+          mp.meshGroup.rotation.y = mp.currentAngle;
+        }
+      }
+
+      for (let i = 0; i < floatingDecos.length; i++) {
+        const d = floatingDecos[i];
+        d.mesh.rotation.y = elapsed * d.speed + d.phase;
+        d.mesh.rotation.x = Math.sin(elapsed * 0.6 + d.phase) * 0.35;
+        d.mesh.position.y = d.baseY + Math.sin(elapsed * 1.6 + d.phase) * 0.4;
       }
 
       beaconStar.rotation.y = elapsed * 1.45;
@@ -575,13 +845,93 @@ export function buildRainbowParkour(
     setCloudCollectedCooldown: (seconds: number) => {
       cloudCooldown = Math.max(cloudCooldown, seconds);
     },
+    sampleSurfaceAt: (
+      x: number,
+      y: number,
+      z: number,
+      footRadius: number,
+      prevY: number,
+      dt: number
+    ): ParkourSurfaceHit => {
+      // Quick broadphase outside parkour arena
+      if (Math.abs(x) > 66 || z < 146 || z > 242) {
+        return {
+          hit: false,
+          y: 0,
+          platformIndex: -1,
+          isRotating: false,
+          carryDx: 0,
+          carryDz: 0,
+          carryYaw: 0,
+        };
+      }
+      let best: ParkourPlatform | null = null;
+      let bestY = -Infinity;
+      const footMargin = Math.max(0.12, footRadius * 0.42);
+      for (let i = 0; i < platforms.length; i++) {
+        const mp = platforms[i];
+        // Fast bounding-circle reject before exact shape check
+        const maxR = Math.max(mp.halfW, mp.halfD, mp.radius) + footMargin + 0.5;
+        const dx = x - mp.cx;
+        const dz = z - mp.cz;
+        if (dx * dx + dz * dz > maxR * maxR) continue;
+
+        const topY = mp.currentY;
+        // Exact vertical support check: only land/stand when feet are crossing/on top face
+        // (NEVER snap up from underneath a platform!)
+        const onTopBand = y >= topY - 0.52 && y <= topY + 0.24;
+        const crossingFromAbove = prevY >= topY - 0.36 && y <= topY + 0.14;
+        if (!onTopBand && !crossingFromAbove) continue;
+
+        if (!isPointOnPlatformShape(mp, x, z, footMargin)) continue;
+        if (topY > bestY) {
+          bestY = topY;
+          best = mp;
+        }
+      }
+      if (!best) {
+        return {
+          hit: false,
+          y: 0,
+          platformIndex: -1,
+          isRotating: false,
+          carryDx: 0,
+          carryDz: 0,
+          carryYaw: 0,
+        };
+      }
+      let carryDx = 0;
+      let carryDz = 0;
+      let carryYaw = 0;
+      if (best.rotSpeed !== 0 && dt > 0) {
+        const dAng = best.rotSpeed * dt;
+        const dx = x - best.cx;
+        const dz = z - best.cz;
+        const c = Math.cos(dAng);
+        const s = Math.sin(dAng);
+        // Rotate player around platform center in exact sync with Three.js rotation.y (+angle CCW around +Y: x' = x*cos + z*sin, z' = -x*sin + z*cos)
+        const nx = dx * c + dz * s;
+        const nz = -dx * s + dz * c;
+        carryDx = nx - dx;
+        carryDz = nz - dz;
+        carryYaw = dAng;
+      }
+      return {
+        hit: true,
+        y: bestY,
+        platformIndex: best.index,
+        isRotating: best.rotSpeed !== 0,
+        carryDx,
+        carryDz,
+        carryYaw,
+      };
+    },
     getPlatformProgress: (x: number, y: number, z: number) => {
-      for (let i = movingPlatforms.length - 1; i >= 0; i--) {
-        const mp = movingPlatforms[i];
+      for (let i = platforms.length - 1; i >= 0; i--) {
+        const mp = platforms[i];
         if (
-          Math.abs(x - mp.cx) <= mp.width * 0.55 &&
-          Math.abs(z - mp.cz) <= mp.depth * 0.55 &&
-          Math.abs(y - mp.currentY) <= 1.35
+          Math.abs(y - mp.currentY) <= 1.2 &&
+          isPointOnPlatformShape(mp, x, z, 0.2)
         ) {
           return i;
         }
@@ -592,9 +942,8 @@ export function buildRainbowParkour(
       for (let i = checkpointPlatforms.length - 1; i >= 0; i--) {
         const cp = checkpointPlatforms[i];
         if (
-          Math.abs(x - cp.cx) <= cp.width * 0.56 &&
-          Math.abs(z - cp.cz) <= cp.depth * 0.56 &&
-          Math.abs(y - cp.currentY) <= 1.4
+          Math.abs(y - cp.currentY) <= 1.25 &&
+          isPointOnPlatformShape(cp, x, z, 0.25)
         ) {
           return i;
         }
@@ -602,7 +951,8 @@ export function buildRainbowParkour(
       return -1;
     },
     getTotalCheckpoints: () => checkpointPlatforms.length,
+    getTotalPlatforms: () => platforms.length,
     isInCourseBounds: (x: number, z: number) =>
-      Math.abs(x) <= 129 && z >= 157 && z <= 292,
+      Math.abs(x) <= 64 && z >= 147 && z <= 241,
   };
 }

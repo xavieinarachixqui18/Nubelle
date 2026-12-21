@@ -178,6 +178,7 @@ export interface SchoolWorld {
   parkour: RainbowParkourSystem;
   getPrefects: () => PrefectSnapshot[];
   updateNPCs: (dt: number, elapsed: number) => void;
+  setRaceOnlyMode: (active: boolean) => void;
   updateDynamicProps: (
     dt: number,
     elapsed: number,
@@ -2353,6 +2354,30 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     }
   };
 
+  let raceOnlyActive = false;
+  const savedWorldChildVis = new Map<THREE.Object3D, boolean>();
+  const setRaceOnlyMode = (active: boolean) => {
+    if (active === raceOnlyActive) return;
+    raceOnlyActive = active;
+    if (active) {
+      savedWorldChildVis.clear();
+      for (let i = 0; i < group.children.length; i++) {
+        const ch = group.children[i];
+        if (ch === kartTrack.group) continue;
+        savedWorldChildVis.set(ch, ch.visible);
+        ch.visible = false;
+      }
+      kartTrack.group.visible = true;
+      kartTrack.setRaceHorizonVisible(true);
+    } else {
+      savedWorldChildVis.forEach((wasVis, ch) => {
+        ch.visible = wasVis;
+      });
+      savedWorldChildVis.clear();
+      kartTrack.setRaceHorizonVisible(false);
+    }
+  };
+
   return {
     group,
     colliders,
@@ -2370,18 +2395,23 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     repairAllBreakables,
     setSoccerArenaMode: soccerField.setMode,
     isSoccerLavaAt: soccerField.isLavaAt,
-    jumpRope,
     kartTrack,
+    jumpRope,
     findRabbit,
     parkour,
     getPrefects: npcSystem.getPrefects,
     updateNPCs: npcSystem.update,
+    setRaceOnlyMode,
     updateDynamicProps: (
       dt: number,
       elapsed: number,
       activeSeesawId?: string | null,
       seesawBoostPhase = 0
     ) => {
+      if (raceOnlyActive) {
+        kartTrack.update(elapsed, dt);
+        return;
+      }
       for (let i = 0; i < breakables.length; i++) {
         const b = breakables[i];
         if (b.shakeTimer > 0 && b.shakeTarget) {

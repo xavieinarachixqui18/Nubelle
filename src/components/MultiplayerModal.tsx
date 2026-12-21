@@ -474,8 +474,8 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                   },
                   {
                     id: 'parkour' as MultiplayerGameId,
-                    title: '☁️ Parkour Arcoíris 10x (Estilo Roblox)',
-                    desc: 'Recorrido 10 veces más largo con más de 100 plataformas móviles, múltiples checkpoints y nube voladora por 1 min 30 s al final.',
+                    title: '☁️ Parkour Arcoíris 50 (Figuras y Giros)',
+                    desc: '50 plataformas con formas geométricas, plataformas giratorias, físicas de salto exactas, checkpoints y nube voladora por 1 min 30 s al final. ¡Hasta 4 jugadores!',
                   },
                   {
                     id: 'tomato_soccer' as MultiplayerGameId,
