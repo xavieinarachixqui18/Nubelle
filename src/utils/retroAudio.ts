@@ -1715,6 +1715,156 @@ class RetroAudioEngine {
     this.playTone(1046.5, 0.26, 'sine', 0.13 * volume, 0.28);
   }
 
+  /** Squeaky doll-like 3-2-1-AHORA countdown voice + high toy chime for Rompeventanas. */
+  playDollCountdown(step: 3 | 2 | 1 | 0, enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (ctx) {
+      const now = ctx.currentTime;
+      const isGo = step === 0;
+      const freqs = isGo ? [1180, 1560, 1980] : [920 + (4 - step) * 140, 1320 + (4 - step) * 160];
+      freqs.forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = isGo ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(f * 0.92, now + idx * 0.045);
+        osc.frequency.exponentialRampToValueAtTime(f * 1.18, now + idx * 0.045 + (isGo ? 0.22 : 0.14));
+        gain.gain.setValueAtTime(0.001, now + idx * 0.045);
+        gain.gain.linearRampToValueAtTime((isGo ? 0.16 : 0.12) * volume, now + idx * 0.045 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.045 + (isGo ? 0.34 : 0.18));
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.onended = () => {
+          osc.disconnect();
+          gain.disconnect();
+        };
+        osc.start(now + idx * 0.045);
+        osc.stop(now + idx * 0.045 + (isGo ? 0.36 : 0.2));
+      });
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const word =
+          step === 3 ? 'Tres' : step === 2 ? 'Dos' : step === 1 ? 'Uno' : '¡Ahoraaaa!';
+        const utter = new SpeechSynthesisUtterance(word);
+        utter.lang = 'es-MX';
+        utter.pitch = 2.0; // Super squeaky doll voice
+        utter.rate = step === 0 ? 1.12 : 1.28;
+        utter.volume = Math.min(1, volume * 0.95);
+        window.speechSynthesis.speak(utter);
+      } catch {
+        // Ignore speech synthesis failures in restricted WebViews
+      }
+    }
+  }
+
+  /** Classic two-tone wee-woo Police patrol siren for Rompeventanas. */
+  playPoliceSiren(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc2.type = 'triangle';
+    // Wee-woo-wee-woo sweep
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.linearRampToValueAtTime(1020, now + 0.28);
+    osc.frequency.linearRampToValueAtTime(620, now + 0.56);
+    osc.frequency.linearRampToValueAtTime(1040, now + 0.84);
+    osc.frequency.linearRampToValueAtTime(600, now + 1.12);
+    osc2.frequency.setValueAtTime(646, now);
+    osc2.frequency.linearRampToValueAtTime(1028, now + 0.28);
+    osc2.frequency.linearRampToValueAtTime(626, now + 0.56);
+    osc2.frequency.linearRampToValueAtTime(1048, now + 0.84);
+    osc2.frequency.linearRampToValueAtTime(606, now + 1.12);
+    filter.type = 'bandpass';
+    filter.frequency.value = 1150;
+    filter.Q.value = 1.6;
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14 * volume, now + 0.04);
+    gain.gain.setValueAtTime(0.13 * volume, now + 0.96);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.16);
+    osc.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      osc2.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+    osc.start(now);
+    osc2.start(now);
+    osc.stop(now + 1.18);
+    osc2.stop(now + 1.18);
+  }
+
+  /** Playful or frantic rooftop dog bark ("¡GUAU GUAU!"). */
+  playDogBark(intense = false, enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const yips = intense ? [0, 0.14, 0.28, 0.42] : [0, 0.18];
+    yips.forEach((offset, idx) => {
+      const start = now + offset;
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      const baseF = (intense ? 420 : 350) + (idx % 2) * 55;
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(baseF * 0.72, start);
+      osc.frequency.exponentialRampToValueAtTime(baseF * 1.48, start + 0.032);
+      osc.frequency.exponentialRampToValueAtTime(baseF * 0.58, start + 0.11);
+      filter.type = 'bandpass';
+      filter.frequency.value = 950;
+      filter.Q.value = 2.0;
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime((intense ? 0.16 : 0.11) * volume, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.12);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.onended = () => {
+        osc.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+      };
+      osc.start(start);
+      osc.stop(start + 0.13);
+    });
+  }
+
+  /** Varied multi-layer exploding glass burst effects for Rompeventanas. */
+  playGlassBurst(variant = 0, enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    this.playGlassBreak(enabled, Math.min(1, volume * 1.1));
+    const v = 0.08 * volume;
+    const pitchShift = 1 + (variant % 4) * 0.14;
+    this.playTone(2150 * pitchShift, 0.06, 'sine', v, 0.015);
+    this.playTone(2780 * pitchShift, 0.08, 'triangle', v * 0.9, 0.045);
+    this.playTone(1640 * pitchShift, 0.11, 'sine', v * 0.8, 0.09);
+    if (variant % 2 === 1) {
+      // Extra heavy pane thud + cascade tinkle
+      this.playTone(165, 0.09, 'triangle', 0.11 * volume, 0);
+      this.playTone(3120, 0.07, 'sine', v * 0.7, 0.13);
+    }
+  }
+
+  /** Squishy bubbling splat when throwing or getting hit by a stinky tomato. */
+  playStinkySplat(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    this.playAppleSplat(enabled, volume);
+    this.playTone(260, 0.09, 'sawtooth', 0.075 * volume, 0.04);
+    this.playTone(175, 0.14, 'triangle', 0.09 * volume, 0.09);
+  }
+
   stopBgm() {
     if (this.bgmTimer !== null) {
       window.clearInterval(this.bgmTimer);

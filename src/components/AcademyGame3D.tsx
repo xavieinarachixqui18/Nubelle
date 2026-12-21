@@ -72,6 +72,14 @@ import {
 } from '../three/buildKartTrack';
 import { createScreamGiantRig, ScreamGiantRig } from '../three/buildScreamGiant';
 import {
+  buildWindowDuelWeaponMesh,
+  WINDOW_DUEL_ARENA,
+  WINDOW_DUEL_WEAPONS,
+  type PolicePhase,
+  type StreetBreakableWindow,
+  type WindowDuelWeaponId,
+} from '../three/buildWindowDuelArena';
+import {
   BreakableMaterialKind,
   BreakableObject,
   buildSchoolWorld,
@@ -1458,37 +1466,186 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     fromId: string;
     fromName: string;
   } | null>(null);
+  const [duelWeaponChoice, setDuelWeaponChoice] =
+    useState<WindowDuelWeaponId>('mazo');
+  const [duelWinner, setDuelWinner] = useState<{
+    winnerName: string;
+    iWon: boolean;
+    reason: string;
+    opponentName: string;
+    opponentId: string;
+    isLocal: boolean;
+    standings: Array<{
+      id: string;
+      name: string;
+      score: number;
+      arrested: boolean;
+      weapon: WindowDuelWeaponId;
+      isSelf?: boolean;
+    }>;
+  } | null>(null);
   const [duelHud, setDuelHud] = useState<{
     active: boolean;
+    phase: 'weapon_select' | 'countdown' | 'playing' | 'ended';
+    countdown: number;
+    ahoraBanner: boolean;
     timeLeft: number;
     p1Score: number;
     p2Score: number;
     opponentName: string;
+    weapon: WindowDuelWeaponId;
+    policePhase: PolicePhase;
+    policeSecLeft: number;
+    neighborAlert: number;
+    p1Slowed: boolean;
+    p1StinkyAmmo: number;
+    p1Arrested: boolean;
+    spectating: boolean;
+    nearRoofDog: boolean;
+    scores: Array<{
+      id: string;
+      name: string;
+      score: number;
+      arrested: boolean;
+      weapon: WindowDuelWeaponId;
+      isSelf?: boolean;
+    }>;
   }>({
     active: false,
+    phase: 'weapon_select',
+    countdown: 3,
+    ahoraBanner: false,
     timeLeft: 0,
     p1Score: 0,
     p2Score: 0,
     opponentName: '',
+    weapon: 'mazo',
+    policePhase: 'clear',
+    policeSecLeft: 0,
+    neighborAlert: 0,
+    p1Slowed: false,
+    p1StinkyAmmo: 0,
+    p1Arrested: false,
+    spectating: false,
+    nearRoofDog: false,
+    scores: [],
   });
   const duelRef = useRef<{
     active: boolean;
+    phase: 'weapon_select' | 'countdown' | 'playing' | 'ended';
+    countdown: number;
+    countdownAccum: number;
+    ahoraTimer: number;
     timeLeft: number;
     p1Score: number;
     p2Score: number;
+    bot0Score: number;
+    bot1Score: number;
     opponentId: string;
     opponentName: string;
     isLocal: boolean;
+    isSolo: boolean;
+    p1Weapon: WindowDuelWeaponId;
+    p2Weapon: WindowDuelWeaponId;
+    bot0Weapon: WindowDuelWeaponId;
+    bot1Weapon: WindowDuelWeaponId;
+    remoteWeapons: Record<string, WindowDuelWeaponId>;
+    p1Arrested: boolean;
+    p2Arrested: boolean;
+    bot0Arrested: boolean;
+    bot1Arrested: boolean;
+    remoteArrested: Record<string, boolean>;
+    remoteScores: Record<string, number>;
+    p1SlowTimer: number;
+    p2SlowTimer: number;
+    bot0SlowTimer: number;
+    bot1SlowTimer: number;
+    p1StinkyAmmo: number;
+    p2StinkyAmmo: number;
+    bot0StinkyAmmo: number;
+    bot1StinkyAmmo: number;
+    policePhase: PolicePhase;
+    policeTimer: number;
+    policeCooldown: number;
+    neighborAlert: number;
+    spectating: boolean;
+    spectatorRoofSlot: number;
+    bot0Active: boolean;
+    bot1Active: boolean;
+    bot0X: number;
+    bot0Y: number;
+    bot0Z: number;
+    bot0Yaw: number;
+    bot0PunchTimer: number;
+    bot0DecisionTimer: number;
+    bot1X: number;
+    bot1Y: number;
+    bot1Z: number;
+    bot1Yaw: number;
+    bot1PunchTimer: number;
+    bot1DecisionTimer: number;
+    hudSyncAccum: number;
   }>({
     active: false,
+    phase: 'weapon_select',
+    countdown: 3,
+    countdownAccum: 0,
+    ahoraTimer: 0,
     timeLeft: 0,
     p1Score: 0,
     p2Score: 0,
+    bot0Score: 0,
+    bot1Score: 0,
     opponentId: '',
     opponentName: '',
     isLocal: false,
+    isSolo: false,
+    p1Weapon: 'mazo',
+    p2Weapon: 'manzana',
+    bot0Weapon: 'escoba',
+    bot1Weapon: 'corazon',
+    remoteWeapons: {},
+    p1Arrested: false,
+    p2Arrested: false,
+    bot0Arrested: false,
+    bot1Arrested: false,
+    remoteArrested: {},
+    remoteScores: {},
+    p1SlowTimer: 0,
+    p2SlowTimer: 0,
+    bot0SlowTimer: 0,
+    bot1SlowTimer: 0,
+    p1StinkyAmmo: 0,
+    p2StinkyAmmo: 0,
+    bot0StinkyAmmo: 0,
+    bot1StinkyAmmo: 0,
+    policePhase: 'clear',
+    policeTimer: 0,
+    policeCooldown: 12,
+    neighborAlert: 0,
+    spectating: false,
+    spectatorRoofSlot: 0,
+    bot0Active: false,
+    bot1Active: false,
+    bot0X: WINDOW_DUEL_ARENA.cx,
+    bot0Y: 0,
+    bot0Z: WINDOW_DUEL_ARENA.cz,
+    bot0Yaw: 0,
+    bot0PunchTimer: 0,
+    bot0DecisionTimer: 0,
+    bot1X: WINDOW_DUEL_ARENA.cx,
+    bot1Y: 0,
+    bot1Z: WINDOW_DUEL_ARENA.cz,
+    bot1Yaw: 0,
+    bot1PunchTimer: 0,
+    bot1DecisionTimer: 0,
+    hudSyncAccum: 0,
   });
   const localDuelStartQueueRef = useRef<{ opponentName: string } | null>(null);
+  const duelWeaponPickQueueRef = useRef<WindowDuelWeaponId | null>(null);
+  const duelStinkyQueueRef = useRef<Array<{ isP1: boolean }>>([]);
+  const duelPetDogQueueRef = useRef(false);
+  const duelStopQueueRef = useRef(false);
   const appleThrowQueueRef = useRef<Array<{ isP1: boolean }>>([]);
   const appleEatBurstQueueRef = useRef<Array<{ isP1: boolean }>>([]);
 
@@ -3015,6 +3172,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const raceUnderSkyColor = new THREE.Color(0x0c4f63);
     const raceSkateSkyColor = new THREE.Color(0xcce6ff);
     const raceCandySkyColor = new THREE.Color(0xffe6f2);
+    const windowDuelSkyColor = new THREE.Color(0x7cc7ff);
     const dayHemiSkyColor = new THREE.Color(0xeef8ff);
     const dayHemiGroundColor = new THREE.Color(0xffdced);
     const afternoonHemiSkyColor = new THREE.Color(0xffcfa8);
@@ -3114,7 +3272,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       | 'appleRed'
       | 'appleCream'
       | 'tomatoRed'
-      | 'tomatoDark';
+      | 'tomatoDark'
+      | 'stinkyGreen'
+      | 'rainbowPink'
+      | 'sparkGold';
     const shardGeo = new THREE.BoxGeometry(0.24, 0.16, 0.09);
     const shardMats: Record<ShardKind, THREE.MeshStandardMaterial> = {
       door: new THREE.MeshStandardMaterial({ color: 0xffb8d9, roughness: 0.48 }),
@@ -3130,6 +3291,24 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       appleCream: new THREE.MeshStandardMaterial({ color: 0xfff3c4, roughness: 0.45 }),
       tomatoRed: new THREE.MeshStandardMaterial({ color: 0xeb172a, roughness: 0.2 }),
       tomatoDark: new THREE.MeshStandardMaterial({ color: 0x9c0817, roughness: 0.25 }),
+      stinkyGreen: new THREE.MeshStandardMaterial({
+        color: 0x84cc16,
+        emissive: 0x365314,
+        emissiveIntensity: 0.32,
+        roughness: 0.35,
+      }),
+      rainbowPink: new THREE.MeshStandardMaterial({
+        color: 0xff4fb8,
+        emissive: 0xec4899,
+        emissiveIntensity: 0.35,
+        roughness: 0.22,
+      }),
+      sparkGold: new THREE.MeshStandardMaterial({
+        color: 0xfde047,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.42,
+        roughness: 0.2,
+      }),
     };
     interface ShardParticle {
       mesh: THREE.Mesh;
@@ -3142,7 +3321,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       life: number;
     }
     const shardPool: ShardParticle[] = [];
-    for (let i = 0; i < 56; i++) {
+    for (let i = 0; i < 84; i++) {
       const m = new THREE.Mesh(shardGeo, shardMats.wood);
       m.visible = false;
       scene.add(m);
@@ -3169,7 +3348,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const p = shardPool[i];
         if (p.active) continue;
         p.active = true;
-        p.life = 0.75 + Math.random() * 0.35;
+        p.life = 0.78 + Math.random() * 0.42;
         p.mesh.material = shardMats[kind];
         p.mesh.position.set(
           x + (Math.random() - 0.5) * 0.9,
@@ -3177,16 +3356,34 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           z + (Math.random() - 0.5) * 0.9
         );
         p.mesh.rotation.set(Math.random() * 3, Math.random() * 3, 0);
-        p.mesh.scale.setScalar(0.8 + Math.random() * 0.7);
+        p.mesh.scale.setScalar(0.85 + Math.random() * 0.85);
         p.mesh.visible = true;
         const ang = Math.random() * Math.PI * 2;
-        const spd = 2.4 + Math.random() * 4.2;
+        const spd = 2.6 + Math.random() * 4.8;
         p.vx = Math.cos(ang) * spd;
         p.vz = Math.sin(ang) * spd;
-        p.vy = 2.8 + Math.random() * 4.4;
-        p.rx = (Math.random() - 0.5) * 14;
-        p.ry = (Math.random() - 0.5) * 14;
+        p.vy = 2.9 + Math.random() * 4.8;
+        p.rx = (Math.random() - 0.5) * 16;
+        p.ry = (Math.random() - 0.5) * 16;
         spawned++;
+      }
+    };
+    const spawnWindowBurstFx = (win: StreetBreakableWindow) => {
+      const style = win.breakStyle;
+      if (style === 'starburst') {
+        spawnShards(win.x, win.y, win.z, 'window', 14);
+        spawnShards(win.x, win.y, win.z, 'sparkGold', 6);
+      } else if (style === 'cascade') {
+        spawnShards(win.x, win.y, win.z, 'window', 14);
+        spawnShards(win.x, win.y, win.z, 'wood', 6);
+      } else if (style === 'rainbow_pop') {
+        spawnShards(win.x, win.y, win.z, 'window', 8);
+        spawnShards(win.x, win.y, win.z, 'rainbowPink', 7);
+        spawnShards(win.x, win.y, win.z, 'sparkGold', 6);
+      } else {
+        spawnShards(win.x, win.y, win.z, 'window', 12);
+        spawnShards(win.x, win.y, win.z, 'door', 5);
+        spawnShards(win.x, win.y, win.z, 'sparkGold', 4);
       }
     };
 
@@ -4367,6 +4564,114 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       scene.add(b.rig.root);
     });
 
+    // Rompeventanas 3D Handheld Destruction Weapons + Pooled Stinky Tomato Projectiles
+    type DuelWeaponRigMap = Record<WindowDuelWeaponId, THREE.Group>;
+    const attachDuelWeaponsToRig = (rig: NubelleRig): DuelWeaponRigMap => {
+      const holder = new THREE.Group();
+      holder.position.set(0, -0.52, 0.08);
+      holder.rotation.x = Math.PI * 0.36;
+      rig.rightArmGroup.add(holder);
+      const map: DuelWeaponRigMap = {
+        mazo: buildWindowDuelWeaponMesh('mazo'),
+        manzana: buildWindowDuelWeaponMesh('manzana'),
+        escoba: buildWindowDuelWeaponMesh('escoba'),
+        corazon: buildWindowDuelWeaponMesh('corazon'),
+      };
+      (Object.keys(map) as WindowDuelWeaponId[]).forEach((wid) => {
+        map[wid].visible = false;
+        holder.add(map[wid]);
+      });
+      return map;
+    };
+    const syncDuelWeaponVisible = (
+      map: DuelWeaponRigMap | null | undefined,
+      activeWeapon: WindowDuelWeaponId | null
+    ) => {
+      if (!map) return;
+      (Object.keys(map) as WindowDuelWeaponId[]).forEach((wid) => {
+        map[wid].visible = activeWeapon === wid;
+      });
+    };
+    const p1DuelWeapons = attachDuelWeaponsToRig(nubelle);
+    const p2DuelWeapons = p2Rig ? attachDuelWeaponsToRig(p2Rig) : null;
+    const botDuelWeapons = parkBots.map((b) => attachDuelWeaponsToRig(b.rig));
+    const remoteDuelWeapons = new Map<string, DuelWeaponRigMap>();
+
+    interface StinkyProjRuntime {
+      active: boolean;
+      ownerId: string;
+      ownerName: string;
+      x: number;
+      y: number;
+      z: number;
+      vx: number;
+      vy: number;
+      vz: number;
+      life: number;
+      group: THREE.Group;
+    }
+    const stinkyProjGeo = new THREE.SphereGeometry(0.28, 10, 8);
+    const stinkyProjMat = new THREE.MeshStandardMaterial({
+      color: 0x65a30d,
+      emissive: 0x4d7c0f,
+      emissiveIntensity: 0.4,
+      roughness: 0.38,
+    });
+    const stinkyFumeGeo = new THREE.TorusGeometry(0.38, 0.05, 6, 12);
+    const stinkyFumeMat = new THREE.MeshBasicMaterial({
+      color: 0xa3e635,
+      transparent: true,
+      opacity: 0.72,
+    });
+    const stinkyProjPool: StinkyProjRuntime[] = [];
+    for (let si = 0; si < 8; si++) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(stinkyProjGeo, stinkyProjMat);
+      const fume = new THREE.Mesh(stinkyFumeGeo, stinkyFumeMat);
+      fume.rotation.x = Math.PI / 2;
+      g.add(body, fume);
+      g.visible = false;
+      scene.add(g);
+      stinkyProjPool.push({
+        active: false,
+        ownerId: '',
+        ownerName: '',
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        life: 0,
+        group: g,
+      });
+    }
+    const spawnStinkyProjectile = (
+      ownerId: string,
+      ownerName: string,
+      sx: number,
+      sy: number,
+      sz: number,
+      yaw: number
+    ) => {
+      const slot = stinkyProjPool.find((sp) => !sp.active);
+      if (!slot) return;
+      const fwdX = Math.sin(yaw);
+      const fwdZ = Math.cos(yaw);
+      slot.active = true;
+      slot.ownerId = ownerId;
+      slot.ownerName = ownerName;
+      slot.x = sx + fwdX * 0.85;
+      slot.y = sy + 1.2;
+      slot.z = sz + fwdZ * 0.85;
+      slot.vx = fwdX * 19.5;
+      slot.vy = 4.2;
+      slot.vz = fwdZ * 19.5;
+      slot.life = 2.4;
+      slot.group.position.set(slot.x, slot.y, slot.z);
+      slot.group.visible = true;
+    };
+
     // Companion Pets (Fluffy Dog with fur physics & Glossy Hairless Sphynx Cat with giant detailed eyes)
     const petRigs: Record<PetKind, PetRig> = {
       fluffyDog: buildFluffyDogPet(),
@@ -5024,22 +5329,76 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             brokenCollidersSet.clear();
             openDoorsSet.clear();
             world.repairAllBreakables();
+            world.windowDuel.repairAll();
             setBrokenCount(0);
+            setDuelWinner(null);
+            const sp0 = world.windowDuel.getSpawnPos(isChallenger ? 0 : 1);
+            player.sittingOn = null;
+            player.preSitPos = null;
+            player.slideAnim = null;
+            player.x = sp0.x;
+            player.y = sp0.y;
+            player.z = sp0.z;
+            player.vy = 0;
+            player.yaw = sp0.yaw;
             duelRef.current = {
+              ...duelRef.current,
               active: true,
-              timeLeft: payload.durationSec || 45,
+              phase: 'weapon_select',
+              countdown: 3,
+              countdownAccum: 0,
+              ahoraTimer: 0,
+              timeLeft: payload.durationSec || WINDOW_DUEL_ARENA.durationSec,
               p1Score: 0,
               p2Score: 0,
+              bot0Score: 0,
+              bot1Score: 0,
               opponentId,
               opponentName,
               isLocal: false,
+              isSolo: false,
+              p1Arrested: false,
+              p2Arrested: false,
+              bot0Arrested: false,
+              bot1Arrested: false,
+              remoteWeapons: {},
+              remoteArrested: {},
+              remoteScores: {},
+              p1SlowTimer: 0,
+              p2SlowTimer: 0,
+              bot0SlowTimer: 0,
+              bot1SlowTimer: 0,
+              p1StinkyAmmo: 0,
+              p2StinkyAmmo: 0,
+              bot0StinkyAmmo: 0,
+              bot1StinkyAmmo: 0,
+              policePhase: 'clear',
+              policeTimer: 0,
+              policeCooldown: 12,
+              neighborAlert: 0,
+              spectating: false,
+              bot0Active: parkBotCountRef.current >= 1,
+              bot1Active: parkBotCountRef.current >= 2,
             };
             setDuelHud({
               active: true,
-              timeLeft: Math.ceil(payload.durationSec || 45),
+              phase: 'weapon_select',
+              countdown: 3,
+              ahoraBanner: false,
+              timeLeft: Math.ceil(payload.durationSec || WINDOW_DUEL_ARENA.durationSec),
               p1Score: 0,
               p2Score: 0,
               opponentName,
+              weapon: duelRef.current.p1Weapon,
+              policePhase: 'clear',
+              policeSecLeft: 0,
+              neighborAlert: 0,
+              p1Slowed: false,
+              p1StinkyAmmo: 0,
+              p1Arrested: false,
+              spectating: false,
+              nearRoofDog: false,
+              scores: [],
             });
             setTalkModalTarget(null);
             setIncomingDuelInvite(null);
@@ -5049,19 +5408,67 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             );
             triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 28);
             showToast(
-              `⚔️ ¡Duelo de ventanas vs ${opponentName}! Rompe sin que te vean los Prefectos`
+              `🔨 ¡Rompeventanas vs ${opponentName}! Elige tu arma en la calle mexicana`
             );
           },
           onDuelPoint: (payload) => {
-            if (
-              duelRef.current.active &&
-              payload.fromId === duelRef.current.opponentId
-            ) {
-              duelRef.current.p2Score += 1;
-              setDuelHud((prev) => ({
-                ...prev,
-                p2Score: duelRef.current.p2Score,
-              }));
+            if (duelRef.current.active) {
+              duelRef.current.remoteScores[payload.fromId] =
+                (duelRef.current.remoteScores[payload.fromId] || 0) + 1;
+              if (payload.fromId === duelRef.current.opponentId) {
+                duelRef.current.p2Score += 1;
+              }
+            }
+          },
+          onDuelAction: (payload) => {
+            const dr = duelRef.current;
+            if (!dr.active) return;
+            const { sfxEnabled: sfx, volume: vol } = settingsRef.current;
+            if (payload.kind === 'weapon' && payload.weapon) {
+              dr.remoteWeapons[payload.fromId] = payload.weapon as WindowDuelWeaponId;
+            } else if (payload.kind === 'break' && typeof payload.winIndex === 'number') {
+              const bw = world.windowDuel.breakWindowByIndex(payload.winIndex);
+              if (bw) {
+                spawnWindowBurstFx(bw);
+                retroAudio.playGlassBurst(bw.index, sfx, vol * 0.8);
+                world.windowDuel.agitateRandomDogs(2, 4.0);
+                dr.neighborAlert = Math.min(100, dr.neighborAlert + 12);
+                const extraPts = Math.max(0, bw.points - 1);
+                if (extraPts > 0) {
+                  dr.remoteScores[payload.fromId] =
+                    (dr.remoteScores[payload.fromId] || 0) + extraPts;
+                  if (payload.fromId === dr.opponentId) {
+                    dr.p2Score += extraPts;
+                  }
+                }
+              }
+            } else if (payload.kind === 'stinky_throw') {
+              const rp = remotePlayers.get(payload.fromId);
+              if (rp) {
+                spawnStinkyProjectile(
+                  payload.fromId,
+                  payload.fromName,
+                  rp.renderX,
+                  rp.renderY,
+                  rp.renderZ,
+                  rp.renderYaw
+                );
+              }
+            } else if (payload.kind === 'stinky_hit') {
+              if (payload.targetId === onlineClient?.selfId) {
+                dr.p1SlowTimer = 2.0;
+                spawnShards(player.x, player.y + 1.0, player.z, 'stinkyGreen', 10);
+                retroAudio.playStinkySplat(sfx, vol);
+                showToast(`🤢 ¡${payload.fromName} te dio con un Tomate Apestoso! (-50% vel 2s)`);
+              }
+            } else if (payload.kind === 'pet_dog') {
+              world.windowDuel.agitateRandomDogs(3, 4.5);
+              retroAudio.playDogBark(true, sfx, vol * 0.8);
+              dr.neighborAlert = Math.min(100, dr.neighborAlert + 32);
+              dr.policeCooldown = Math.max(0.5, dr.policeCooldown - 4.5);
+            } else if (payload.kind === 'arrested') {
+              dr.remoteArrested[payload.fromId] = true;
+              showToast(`🚔 ¡La policía atrapó a ${payload.fromName}!`);
             }
           },
           onAppleThrow: (payload) => {
@@ -6628,6 +7035,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     // Collision check helper (circle vs AABB) + Walkable bridge elevation lookup
     const collidesAt = (nx: number, nz: number, r = 0.42): boolean => {
       if (equilibrionRef.current.active) return false;
+      if (duelRef.current.active) {
+        return world.windowDuel.collidesAt(nx, player.y, nz, r);
+      }
       if (manzanotasRef.current.active) {
         if (!world.manzanotas.isInBounds(nx, nz)) return true;
         return world.manzanotas.collidesAt(nx, player.y, nz, r);
@@ -6675,6 +7085,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     };
 
     const groundHeightAt = (gx: number, gz: number): number => {
+      if (duelRef.current.active) {
+        const wh = world.windowDuel.sampleFloorAt(gx, player.y, gz);
+        if (wh !== null) return wh;
+      }
       if (manzanotasRef.current.active) {
         const mh = world.manzanotas.sampleFloorAt(gx, player.y, gz);
         if (mh !== null) return mh;
@@ -7271,6 +7685,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           } else {
             interactRequestedRef.current = 'NEAREST';
           }
+        } else if (duelRef.current.active) {
+          duelPetDogQueueRef.current = true;
         } else {
           interactRequestedRef.current = 'NEAREST';
         }
@@ -7298,6 +7714,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           soccerPassQueueRef.current.push({ isP1: true });
         } else if (manzanotasRef.current.active) {
           dodgeQueueRef.current.push({ isP1: true });
+        } else if (duelRef.current.active) {
+          duelStinkyQueueRef.current.push({ isP1: true });
         } else if (tagRef.current.active) {
           if (tagRef.current.p1IsIt) {
             tagHandQueueRef.current.push({ isP1: true });
@@ -7562,9 +7980,84 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
     const performPunchFor = (actor: PlayerRuntime, isP1: boolean) => {
       if (actor.slideAnim || actor.punchTimer > 0.05) return;
-      actor.punchTimer = 0.28;
       const { sfxEnabled: sfx, hapticsEnabled: hap, volume: vol } =
         settingsRef.current;
+      if (duelRef.current.active) {
+        const dr = duelRef.current;
+        if (dr.phase !== 'playing') return;
+        if (isP1 && dr.p1Arrested) {
+          showToast('🚔 Estás detenido en la azotea. ¡Acaricia al perro para apurar a la policía!');
+          return;
+        }
+        if (!isP1 && dr.p2Arrested) return;
+        actor.punchTimer = 0.34;
+        retroAudio.playPunch(sfx, vol);
+        triggerAndroidHaptic(hap, 16);
+        const brokenWin = world.windowDuel.hitNearestWindow(
+          actor.x,
+          actor.y,
+          actor.z,
+          actor.yaw,
+          4.6
+        );
+        if (brokenWin) {
+          spawnWindowBurstFx(brokenWin);
+          retroAudio.playGlassBurst(brokenWin.index, sfx, vol);
+          triggerAndroidHaptic(hap, 32);
+          if (dr.policePhase === 'patrol') {
+            if (isP1) {
+              dr.p1Arrested = true;
+              dr.spectating = true;
+              dr.spectatorRoofSlot = 0;
+              const rpPos = world.windowDuel.getRoofSpectatorPos(0);
+              actor.x = rpPos.x;
+              actor.y = rpPos.y;
+              actor.z = rpPos.z;
+              actor.vy = 0;
+              actor.grounded = true;
+              actor.yaw = rpPos.yaw;
+              onlineClient?.sendDuelAction({ kind: 'arrested' });
+              showToast('🚔 ¡TE ATRAPÓ LA POLICÍA! Pierdes y pasas a espectador en la azotea');
+            } else {
+              dr.p2Arrested = true;
+              const rpPos = world.windowDuel.getRoofSpectatorPos(1);
+              actor.x = rpPos.x;
+              actor.y = rpPos.y;
+              actor.z = rpPos.z;
+              actor.vy = 0;
+              actor.grounded = true;
+              actor.yaw = rpPos.yaw;
+              showToast(`🚔 ¡La policía atrapó a ${dr.opponentName}!`);
+            }
+            retroAudio.playWhistle(sfx, vol);
+            retroAudio.playFail(sfx, vol);
+          } else {
+            if (isP1) {
+              dr.p1Score += brokenWin.points;
+              onlineClient?.sendDuelPoint();
+              onlineClient?.sendDuelAction({ kind: 'break', winIndex: brokenWin.index });
+            } else if (isLocalSplit) {
+              dr.p2Score += brokenWin.points;
+            }
+            dr.neighborAlert = Math.min(
+              100,
+              dr.neighborAlert + (brokenWin.floor === 2 ? 18 : 13)
+            );
+            world.windowDuel.agitateRandomDogs(brokenWin.floor === 2 ? 3 : 2, 4.4);
+            if (Math.random() < 0.65) {
+              retroAudio.playDogBark(false, sfx, vol * 0.78);
+            }
+            showToast(
+              brokenWin.floor === 2
+                ? '💥 +2 pts ¡Ventana alta destrozada!'
+                : '💥 +1 pt ¡Ventana rota!'
+            );
+          }
+        }
+        return;
+      }
+
+      actor.punchTimer = 0.28;
       retroAudio.playPunch(sfx, vol);
       triggerAndroidHaptic(hap, 14);
 
@@ -8014,6 +8507,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             baseSpeed = 10.5 * 1.15; // +15% faster in tiny Mímica form
           } else {
             baseSpeed = 10.5 * 0.90; // 10% slower than survivor in normal Scream form
+          }
+        }
+        if (duelRef.current.active) {
+          const dSlow = isP1
+            ? duelRef.current.p1SlowTimer
+            : duelRef.current.p2SlowTimer;
+          if (dSlow > 0) {
+            baseSpeed *= 0.48; // Tomate Apestoso slows enemy ~50% for 2 seconds!
           }
         }
         const speed = baseSpeed * Math.min(1, mag);
@@ -8518,6 +9019,33 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         return;
       }
 
+      // Rooftop Spectator Camera during Rompeventanas (overlooking the street + rooftop dogs)
+      if (isP1 && duelRef.current.active && duelRef.current.spectating) {
+        cs.effectiveDist = THREE.MathUtils.damp(
+          cs.effectiveDist,
+          THREE.MathUtils.clamp(cs.distance, 6.5, 22.0),
+          9,
+          delta
+        );
+        const lookX = actor.x + (WINDOW_DUEL_ARENA.cx - actor.x) * 0.28;
+        const lookY = actor.y + 1.35;
+        const lookZ = actor.z;
+        const desiredCamX =
+          lookX + Math.sin(cs.yaw) * Math.cos(cs.pitch) * cs.effectiveDist;
+        const desiredCamY = Math.max(
+          actor.y + 1.4,
+          lookY + Math.sin(cs.pitch) * cs.effectiveDist + 1.8
+        );
+        const desiredCamZ =
+          lookZ + Math.cos(cs.yaw) * Math.cos(cs.pitch) * cs.effectiveDist;
+        cam.position.x = THREE.MathUtils.damp(cam.position.x, desiredCamX, 9, delta);
+        cam.position.y = THREE.MathUtils.damp(cam.position.y, desiredCamY, 9, delta);
+        cam.position.z = THREE.MathUtils.damp(cam.position.z, desiredCamZ, 9, delta);
+        _tmpVec.set(WINDOW_DUEL_ARENA.cx, actor.y - 1.4, actor.z);
+        cam.lookAt(_tmpVec);
+        return;
+      }
+
       // First-Person Aim ("Mira") camera in Lanzamiento de Manzanotas!
       if (isP1 && manzanotasRef.current.active && manzanotasRef.current.p1AimFps) {
         const fwdX = -Math.sin(cs.yaw);
@@ -8737,6 +9265,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     let prevScreamOnlyMode = false;
     let prevLavaOnlyMode = false;
     let prevManzanotasOnlyMode = false;
+    let prevWindowDuelOnlyMode = false;
     let prevRetro8Bit = false;
     const kartAirMap = new WeakMap<object, { y: number; vy: number; rampCd: number }>();
     const getKartAir = (ks: object) => {
@@ -8903,38 +9432,162 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
-      // Start Local Split-Screen Window Duel cleanly
+      // Start Local / 4P Rompeventanas (Calle Mexicana + Arma + Conteo 3-2-1-AHORA)
       if (localDuelStartQueueRef.current) {
         const info = localDuelStartQueueRef.current;
         localDuelStartQueueRef.current = null;
         brokenCollidersSet.clear();
         openDoorsSet.clear();
         world.repairAllBreakables();
+        world.windowDuel.repairAll();
         setBrokenCount(0);
+        setDuelWinner(null);
+        const sp0 = world.windowDuel.getSpawnPos(0);
+        player.sittingOn = null;
+        player.preSitPos = null;
+        player.slideAnim = null;
+        nubelle.bodyGroup.rotation.set(0, 0, 0);
+        player.x = sp0.x;
+        player.y = sp0.y;
+        player.z = sp0.z;
+        player.vy = 0;
+        player.yaw = sp0.yaw;
+        player.grounded = true;
+        if (isLocalSplit && p2Rig) {
+          const sp1 = world.windowDuel.getSpawnPos(1);
+          player2.sittingOn = null;
+          player2.preSitPos = null;
+          player2.slideAnim = null;
+          p2Rig.bodyGroup.rotation.set(0, 0, 0);
+          player2.x = sp1.x;
+          player2.y = sp1.y;
+          player2.z = sp1.z;
+          player2.vy = 0;
+          player2.yaw = sp1.yaw;
+          player2.grounded = true;
+        }
+        const useBot0 = (!isOnline && !isLocalSplit) || parkBotCountRef.current >= 1;
+        const useBot1 = (!isOnline && !isLocalSplit) || parkBotCountRef.current >= 2;
+        const b0Sp = world.windowDuel.getSpawnPos(isLocalSplit ? 2 : 1);
+        const b1Sp = world.windowDuel.getSpawnPos(isLocalSplit ? 3 : 2);
         duelRef.current = {
           active: true,
-          timeLeft: 45,
+          phase: 'weapon_select',
+          countdown: 3,
+          countdownAccum: 0,
+          ahoraTimer: 0,
+          timeLeft: WINDOW_DUEL_ARENA.durationSec,
           p1Score: 0,
           p2Score: 0,
+          bot0Score: 0,
+          bot1Score: 0,
           opponentId: 'local-p2',
           opponentName: info.opponentName,
           isLocal: true,
+          isSolo: !isLocalSplit && !isOnline,
+          p1Weapon: 'mazo',
+          p2Weapon: 'manzana',
+          bot0Weapon: 'escoba',
+          bot1Weapon: 'corazon',
+          remoteWeapons: {},
+          p1Arrested: false,
+          p2Arrested: false,
+          bot0Arrested: false,
+          bot1Arrested: false,
+          remoteArrested: {},
+          remoteScores: {},
+          p1SlowTimer: 0,
+          p2SlowTimer: 0,
+          bot0SlowTimer: 0,
+          bot1SlowTimer: 0,
+          p1StinkyAmmo: 0,
+          p2StinkyAmmo: 0,
+          bot0StinkyAmmo: 0,
+          bot1StinkyAmmo: 0,
+          policePhase: 'clear',
+          policeTimer: 0,
+          policeCooldown: 12,
+          neighborAlert: 0,
+          spectating: false,
+          spectatorRoofSlot: 0,
+          bot0Active: useBot0,
+          bot1Active: useBot1,
+          bot0X: b0Sp.x,
+          bot0Y: b0Sp.y,
+          bot0Z: b0Sp.z,
+          bot0Yaw: b0Sp.yaw,
+          bot0PunchTimer: 0,
+          bot0DecisionTimer: 0.4,
+          bot1X: b1Sp.x,
+          bot1Y: b1Sp.y,
+          bot1Z: b1Sp.z,
+          bot1Yaw: b1Sp.yaw,
+          bot1PunchTimer: 0,
+          bot1DecisionTimer: 0.7,
+          hudSyncAccum: 0,
         };
         setDuelHud({
           active: true,
-          timeLeft: 45,
+          phase: 'weapon_select',
+          countdown: 3,
+          ahoraBanner: false,
+          timeLeft: WINDOW_DUEL_ARENA.durationSec,
           p1Score: 0,
           p2Score: 0,
           opponentName: info.opponentName,
+          weapon: 'mazo',
+          policePhase: 'clear',
+          policeSecLeft: 0,
+          neighborAlert: 0,
+          p1Slowed: false,
+          p1StinkyAmmo: 0,
+          p1Arrested: false,
+          spectating: false,
+          nearRoofDog: false,
+          scores: [],
         });
         retroAudio.playDuelStart(
           settingsRef.current.sfxEnabled,
           settingsRef.current.volume
         );
         triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 28);
-        showToast(
-          `⚔️ ¡Duelo 45s vs ${info.opponentName}! Rompe ventanas sin que te vean`
+        showToast('🔨 ¡Elige tu arma destructiva para Rompeventanas!');
+      }
+
+      if (duelWeaponPickQueueRef.current && duelRef.current.active) {
+        const picked = duelWeaponPickQueueRef.current;
+        duelWeaponPickQueueRef.current = null;
+        const dr = duelRef.current;
+        dr.p1Weapon = picked;
+        dr.phase = 'countdown';
+        dr.countdown = 3;
+        dr.countdownAccum = 1.0;
+        dr.ahoraTimer = 0;
+        if (isOnline) {
+          onlineClient?.sendDuelAction({ kind: 'weapon', weapon: picked });
+        }
+        retroAudio.playDollCountdown(
+          3,
+          settingsRef.current.sfxEnabled,
+          settingsRef.current.volume
         );
+        setDuelHud((prev) => ({
+          ...prev,
+          phase: 'countdown',
+          countdown: 3,
+          weapon: picked,
+          ahoraBanner: false,
+        }));
+      }
+
+      if (duelStopQueueRef.current) {
+        duelStopQueueRef.current = false;
+        if (duelRef.current.active) {
+          duelRef.current.active = false;
+          duelRef.current.phase = 'ended';
+          setDuelHud((prev) => ({ ...prev, active: false, phase: 'ended' }));
+          showToast('Saliste de Rompeventanas');
+        }
       }
 
       // Eat Giant Apple burst particles
@@ -9179,75 +9832,365 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
-      // Tick Active Window-Breaking Duel Timer
+      // Tick Active Rompeventanas (Calle Mexicana 4J + Perros + Policía + Tomates Apestosos)
       if (duelRef.current.active) {
-        const prevSec = Math.ceil(duelRef.current.timeLeft);
-        duelRef.current.timeLeft = Math.max(
-          0,
-          duelRef.current.timeLeft - delta
-        );
-        const nextSec = Math.ceil(duelRef.current.timeLeft);
-        if (nextSec !== prevSec) {
-          setDuelHud((prev) => ({ ...prev, timeLeft: nextSec }));
-        }
-        if (duelRef.current.timeLeft <= 0) {
-          const { p1Score, p2Score, opponentName, isLocal } = duelRef.current;
-          duelRef.current.active = false;
-          setDuelHud({
+        const dr = duelRef.current;
+        const { sfxEnabled: sfx, volume: vol } = settingsRef.current;
+
+        const finalizeWindowDuel = (reason: string) => {
+          dr.active = false;
+          dr.phase = 'ended';
+          setDuelHud((prev) => ({
+            ...prev,
             active: false,
-            timeLeft: 0,
-            p1Score,
-            p2Score,
-            opponentName,
+            phase: 'ended',
+            ahoraBanner: false,
+          }));
+
+          const standings: Array<{
+            id: string;
+            name: string;
+            score: number;
+            arrested: boolean;
+            weapon: WindowDuelWeaponId;
+            isSelf?: boolean;
+          }> = [
+            {
+              id: 'self',
+              name: sessionConfig.p1Name,
+              score: dr.p1Score,
+              arrested: dr.p1Arrested,
+              weapon: dr.p1Weapon,
+              isSelf: true,
+            },
+          ];
+          if (dr.isLocal && isLocalSplit) {
+            standings.push({
+              id: 'local-p2',
+              name: sessionConfig.p2Name,
+              score: dr.p2Score,
+              arrested: dr.p2Arrested,
+              weapon: dr.p2Weapon,
+            });
+          }
+          if (dr.bot0Active) {
+            standings.push({
+              id: 'bot-robotina',
+              name: '🤖 Robotina',
+              score: dr.bot0Score,
+              arrested: dr.bot0Arrested,
+              weapon: dr.bot0Weapon,
+            });
+          }
+          if (dr.bot1Active) {
+            standings.push({
+              id: 'bot-alfa5',
+              name: '🤖 Alfa-5',
+              score: dr.bot1Score,
+              arrested: dr.bot1Arrested,
+              weapon: dr.bot1Weapon,
+            });
+          }
+          if (isOnline) {
+            remotePlayers.forEach((rp, uid) => {
+              standings.push({
+                id: uid,
+                name: rp.state.name,
+                score: dr.remoteScores[uid] || 0,
+                arrested: Boolean(dr.remoteArrested[uid]),
+                weapon: dr.remoteWeapons[uid] || 'manzana',
+              });
+            });
+          }
+          standings.sort((a, b) => {
+            if (a.arrested !== b.arrested) return a.arrested ? 1 : -1;
+            return b.score - a.score;
           });
-          if (p1Score > p2Score) {
+
+          const top = standings[0];
+          const iWon = Boolean(top?.isSelf) && !dr.p1Arrested;
+          setDuelWinner({
+            winnerName: top ? top.name : sessionConfig.p1Name,
+            iWon,
+            reason,
+            opponentName: dr.opponentName,
+            opponentId: dr.opponentId,
+            isLocal: dr.isLocal,
+            standings,
+          });
+
+          if (iWon) {
             setGiantApples((prev) => ({ ...prev, p1: prev.p1 + 1 }));
-            retroAudio.playSuccess(
-              settingsRef.current.sfxEnabled,
-              settingsRef.current.volume
-            );
-            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 34);
+            setEconomy((prev) => ({ ...prev, coins: prev.coins + 85 }));
+            retroAudio.playSuccess(sfx, vol);
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 36);
             showToast(
-              `🏆 ¡Ganaste el duelo (${p1Score}-${p2Score})! Premio: 🍎 Manzana Gigante`
-            );
-          } else if (p2Score > p1Score) {
-            if (isLocal) {
-              setGiantApples((prev) => ({ ...prev, p2: prev.p2 + 1 }));
-              retroAudio.playSuccess(
-                settingsRef.current.sfxEnabled,
-                settingsRef.current.volume
-              );
-              showToast(
-                `🏆 ¡${opponentName} ganó (${p2Score}-${p1Score})! Premio: 🍎 Manzana Gigante`
-              );
-            } else {
-              retroAudio.playFail(
-                settingsRef.current.sfxEnabled,
-                settingsRef.current.volume
-              );
-              showToast(
-                `🏆 ${opponentName} ganó el duelo (${p2Score}-${p1Score})`
-              );
-            }
-          } else if (p1Score > 0) {
-            setGiantApples((prev) => ({
-              p1: prev.p1 + 1,
-              p2: isLocal ? prev.p2 + 1 : prev.p2,
-            }));
-            retroAudio.playSuccess(
-              settingsRef.current.sfxEnabled,
-              settingsRef.current.volume
-            );
-            showToast(
-              `🤝 ¡Empate ${p1Score}-${p2Score}! ¡Todos ganan 🍎 Manzana Gigante!`
+              `🏆 ¡Ganaste Rompeventanas (${dr.p1Score} pts)! +85 monedas y 🍎 Manzana Gigante`
             );
           } else {
-            retroAudio.playBack(
-              settingsRef.current.sfxEnabled,
-              settingsRef.current.volume
+            retroAudio.playFail(sfx, vol);
+            showToast(
+              dr.p1Arrested
+                ? `🚔 Perdiste por arresto · Ganó ${top?.name ?? dr.opponentName}`
+                : `🏆 Ganó ${top?.name ?? dr.opponentName} (${top?.score ?? 0} pts)`
             );
-            showToast('⏱ Duelo terminado (0-0). ¡Rompan ventanas sin que los vean!');
           }
+        };
+
+        dr.p1SlowTimer = Math.max(0, dr.p1SlowTimer - delta);
+        dr.p2SlowTimer = Math.max(0, dr.p2SlowTimer - delta);
+        dr.bot0SlowTimer = Math.max(0, dr.bot0SlowTimer - delta);
+        dr.bot1SlowTimer = Math.max(0, dr.bot1SlowTimer - delta);
+        if (dr.ahoraTimer > 0) dr.ahoraTimer = Math.max(0, dr.ahoraTimer - delta);
+
+        syncDuelWeaponVisible(p1DuelWeapons, dr.p1Arrested ? null : dr.p1Weapon);
+        syncDuelWeaponVisible(
+          p2DuelWeapons,
+          isLocalSplit && !dr.p2Arrested ? dr.p2Weapon : null
+        );
+
+        if (dr.phase === 'countdown') {
+          dr.countdownAccum -= delta;
+          if (dr.countdownAccum <= 0) {
+            dr.countdown -= 1;
+            if (dr.countdown >= 1) {
+              dr.countdownAccum = 1.0;
+              retroAudio.playDollCountdown(dr.countdown as 3 | 2 | 1, sfx, vol);
+            } else {
+              dr.phase = 'playing';
+              dr.countdown = 0;
+              dr.ahoraTimer = 1.4;
+              retroAudio.playDollCountdown(0, sfx, vol);
+              showToast('🔔 ¡AHORA! ¡Rompe todas las ventanas posibles!');
+            }
+          }
+        } else if (dr.phase === 'playing') {
+          dr.timeLeft = Math.max(0, dr.timeLeft - delta);
+
+          if (!dr.p1Arrested && world.windowDuel.collectNearestTomato(player.x, player.y, player.z)) {
+            dr.p1StinkyAmmo += 1;
+            retroAudio.playPowerup(sfx, vol);
+            showToast('🤢 ¡Tomate Apestoso recogido! Ralentiza 2s al rival');
+          }
+          if (isLocalSplit && !dr.p2Arrested && world.windowDuel.collectNearestTomato(player2.x, player2.y, player2.z)) {
+            dr.p2StinkyAmmo += 1;
+            retroAudio.playPowerup(sfx, vol * 0.75);
+          }
+
+          while (duelStinkyQueueRef.current.length > 0) {
+            const sq = duelStinkyQueueRef.current.shift()!;
+            if (sq.isP1) {
+              if (!dr.p1Arrested && dr.p1StinkyAmmo > 0) {
+                dr.p1StinkyAmmo -= 1;
+                player.punchTimer = 0.25;
+                spawnStinkyProjectile('self', sessionConfig.p1Name, player.x, player.y, player.z, player.yaw);
+                retroAudio.playPunch(sfx, vol);
+                if (isOnline) onlineClient?.sendDuelAction({ kind: 'stinky_throw' });
+              }
+            } else if (isLocalSplit && !dr.p2Arrested && dr.p2StinkyAmmo > 0) {
+              dr.p2StinkyAmmo -= 1;
+              player2.punchTimer = 0.25;
+              spawnStinkyProjectile('local-p2', sessionConfig.p2Name, player2.x, player2.y, player2.z, player2.yaw);
+            }
+          }
+
+          if (duelPetDogQueueRef.current) {
+            duelPetDogQueueRef.current = false;
+            const petted = world.windowDuel.petNearestDog(player.x, player.y, player.z, dr.spectating ? 18 : 6.0);
+            if (petted || dr.spectating) {
+              if (!petted) world.windowDuel.agitateRandomDogs(2, 5.0);
+              retroAudio.playDogBark(true, sfx, vol);
+              dr.neighborAlert = Math.min(100, dr.neighborAlert + 38);
+              dr.policeCooldown = Math.max(0.6, dr.policeCooldown - 5.5);
+              if (isOnline) onlineClient?.sendDuelAction({ kind: 'pet_dog' });
+              showToast('🐶 ¡Acariciaste al perrito! ¡Aviva el alboroto y la policía viene más rápido!');
+            }
+          }
+
+          if (dr.policePhase === 'clear') {
+            dr.policeCooldown -= delta;
+            if (dr.neighborAlert >= 100 || dr.policeCooldown <= 0) {
+              dr.policePhase = 'warning';
+              dr.policeTimer = 3.5;
+              dr.neighborAlert = 0;
+              retroAudio.playPoliceSiren(sfx, vol);
+              showToast('🚨 ¡VECINOS Y PERROS LLAMARON A LA POLICÍA! ¡VIENE EN 3.5s!');
+            }
+          } else if (dr.policePhase === 'warning') {
+            dr.policeTimer -= delta;
+            if (dr.policeTimer <= 0) {
+              dr.policePhase = 'patrol';
+              dr.policeTimer = 6.5;
+              retroAudio.playPoliceSiren(sfx, vol);
+              showToast('🚓 ¡POLICÍA EN LA CALLE! ¡NO ROMPAS NINGUNA VENTANA!');
+            }
+          } else if (dr.policePhase === 'patrol') {
+            dr.policeTimer -= delta;
+            if (dr.policeTimer <= 0) {
+              dr.policePhase = 'clear';
+              dr.policeCooldown = 11.5;
+              showToast('✅ La patrulla se retiró. ¡Sigue rompiendo!');
+            }
+          }
+
+          world.windowDuel.setPoliceVisual(
+            dr.policePhase,
+            t,
+            dr.spectating ? player.x : undefined,
+            dr.spectating ? player.z : undefined
+          );
+
+          const anyUnarrested =
+            !dr.p1Arrested ||
+            (dr.isLocal && isLocalSplit && !dr.p2Arrested) ||
+            (dr.bot0Active && !dr.bot0Arrested) ||
+            (dr.bot1Active && !dr.bot1Arrested) ||
+            Array.from(remotePlayers.keys()).some((uid) => !dr.remoteArrested[uid]);
+
+          if (dr.timeLeft <= 0 || !anyUnarrested) {
+            finalizeWindowDuel(
+              !anyUnarrested ? '¡Todos fueron arrestados!' : '¡Tiempo terminado!'
+            );
+          }
+        }
+
+        dr.hudSyncAccum -= delta;
+        if (dr.hudSyncAccum <= 0) {
+          dr.hudSyncAccum = 0.14;
+          const nearDog = world.windowDuel.dogs.some(
+            (d) =>
+              Math.hypot(d.x - player.x, d.z - player.z) < 5.4 &&
+              Math.abs(d.y - player.y) < 3.2
+          );
+          const scoresList: Array<{
+            id: string;
+            name: string;
+            score: number;
+            arrested: boolean;
+            weapon: WindowDuelWeaponId;
+            isSelf?: boolean;
+          }> = [
+            {
+              id: 'self',
+              name: sessionConfig.p1Name,
+              score: dr.p1Score,
+              arrested: dr.p1Arrested,
+              weapon: dr.p1Weapon,
+              isSelf: true,
+            },
+          ];
+          if (dr.isLocal && isLocalSplit) {
+            scoresList.push({
+              id: 'local-p2',
+              name: sessionConfig.p2Name,
+              score: dr.p2Score,
+              arrested: dr.p2Arrested,
+              weapon: dr.p2Weapon,
+            });
+          }
+          if (dr.bot0Active) {
+            scoresList.push({
+              id: 'bot-robotina',
+              name: '🤖 Robotina',
+              score: dr.bot0Score,
+              arrested: dr.bot0Arrested,
+              weapon: dr.bot0Weapon,
+            });
+          }
+          if (dr.bot1Active) {
+            scoresList.push({
+              id: 'bot-alfa5',
+              name: '🤖 Alfa-5',
+              score: dr.bot1Score,
+              arrested: dr.bot1Arrested,
+              weapon: dr.bot1Weapon,
+            });
+          }
+          if (isOnline) {
+            remotePlayers.forEach((rp, uid) => {
+              scoresList.push({
+                id: uid,
+                name: rp.state.name,
+                score: dr.remoteScores[uid] || 0,
+                arrested: Boolean(dr.remoteArrested[uid]),
+                weapon: dr.remoteWeapons[uid] || 'manzana',
+              });
+            });
+          }
+          setDuelHud({
+            active: dr.active,
+            phase: dr.phase,
+            countdown: Math.max(0, dr.countdown),
+            ahoraBanner: dr.ahoraTimer > 0,
+            timeLeft: Math.ceil(dr.timeLeft),
+            p1Score: dr.p1Score,
+            p2Score: dr.p2Score,
+            opponentName: dr.opponentName,
+            weapon: dr.p1Weapon,
+            policePhase: dr.policePhase,
+            policeSecLeft: Math.ceil(Math.max(0, dr.policeTimer)),
+            neighborAlert: Math.round(dr.neighborAlert),
+            p1Slowed: dr.p1SlowTimer > 0,
+            p1StinkyAmmo: dr.p1StinkyAmmo,
+            p1Arrested: dr.p1Arrested,
+            spectating: dr.spectating,
+            nearRoofDog: nearDog || dr.spectating,
+            scores: scoresList,
+          });
+        }
+      } else {
+        syncDuelWeaponVisible(p1DuelWeapons, null);
+        syncDuelWeaponVisible(p2DuelWeapons, null);
+        duelPetDogQueueRef.current = false;
+        duelStinkyQueueRef.current.length = 0;
+        duelWeaponPickQueueRef.current = null;
+      }
+
+      // Step Pooled Stinky Tomato Projectiles (Rompeventanas)
+      for (let spi = 0; spi < stinkyProjPool.length; spi++) {
+        const sp = stinkyProjPool[spi];
+        if (!sp.active) continue;
+        sp.life -= delta;
+        sp.vy -= 14.5 * delta;
+        sp.x += sp.vx * delta;
+        sp.y += sp.vy * delta;
+        sp.z += sp.vz * delta;
+        sp.group.position.set(sp.x, sp.y, sp.z);
+        sp.group.rotation.y += delta * 9;
+        sp.group.rotation.x += delta * 6;
+        let hitSomething = false;
+        const dr = duelRef.current;
+        if (dr.active && sp.life > 0) {
+          if (sp.ownerId !== 'self' && !dr.p1Arrested && Math.hypot(player.x - sp.x, player.z - sp.z) < 2.1 && Math.abs(player.y + 1.0 - sp.y) < 2.2) {
+            hitSomething = true;
+            dr.p1SlowTimer = 2.0;
+            showToast(`🤢 ¡${sp.ownerName} te pegó un Tomate Apestoso! (-50% vel 2s)`);
+          } else if (sp.ownerId !== 'local-p2' && isLocalSplit && !dr.p2Arrested && Math.hypot(player2.x - sp.x, player2.z - sp.z) < 2.1) {
+            hitSomething = true;
+            dr.p2SlowTimer = 2.0;
+          } else if (sp.ownerId !== 'bot0' && dr.bot0Active && !dr.bot0Arrested && Math.hypot(dr.bot0X - sp.x, dr.bot0Z - sp.z) < 2.1) {
+            hitSomething = true;
+            dr.bot0SlowTimer = 2.0;
+            showToast('🤢 ¡Tomate Apestoso pegó a Robotina! Ralentizada 2s');
+          } else if (sp.ownerId !== 'bot1' && dr.bot1Active && !dr.bot1Arrested && Math.hypot(dr.bot1X - sp.x, dr.bot1Z - sp.z) < 2.1) {
+            hitSomething = true;
+            dr.bot1SlowTimer = 2.0;
+            showToast('🤢 ¡Tomate Apestoso pegó a Alfa-5! Ralentizado 2s');
+          } else if (isOnline && sp.ownerId === 'self') {
+            remotePlayers.forEach((rp, uid) => {
+              if (!hitSomething && Math.hypot(rp.renderX - sp.x, rp.renderZ - sp.z) < 2.2) {
+                hitSomething = true;
+                onlineClient?.sendDuelAction({ kind: 'stinky_hit', targetId: uid });
+                showToast(`🤢 ¡Tomate Apestoso pegó a ${rp.state.name}!`);
+              }
+            });
+          }
+        }
+        if (hitSomething || sp.life <= 0 || sp.y <= 0.2 || world.windowDuel.collidesAt(sp.x, sp.y, sp.z, 0.22)) {
+          sp.active = false;
+          sp.group.visible = false;
+          spawnShards(sp.x, Math.max(0.4, sp.y), sp.z, 'stinkyGreen', 9);
+          retroAudio.playStinkySplat(settingsRef.current.sfxEnabled, settingsRef.current.volume);
         }
       }
 
@@ -11945,12 +12888,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       const inScreamOnly = miniScreamRef.current.active;
       const inLavaOnly = floorLavaRef.current.active;
       const inManzanotasOnly = manzanotasRef.current.active;
+      const inWindowDuelOnly = duelRef.current.active;
       const inParkourOnly =
         !inKartRace &&
         !inEquilibrionOnly &&
         !inScreamOnly &&
         !inLavaOnly &&
         !inManzanotasOnly &&
+        !inWindowDuelOnly &&
         !tomatoSoccerRef.current.active &&
         !jumpRopeRef.current.active &&
         !tagRef.current.active &&
@@ -11962,19 +12907,39 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         inEquilibrionOnly !== prevEquilibrionOnlyMode ||
         inScreamOnly !== prevScreamOnlyMode ||
         inLavaOnly !== prevLavaOnlyMode ||
-        inManzanotasOnly !== prevManzanotasOnlyMode
+        inManzanotasOnly !== prevManzanotasOnlyMode ||
+        inWindowDuelOnly !== prevWindowDuelOnlyMode
       ) {
+        if (prevWindowDuelOnlyMode && !inWindowDuelOnly) {
+          // Teleport cleanly back to school courtyard when exiting isolated Rompeventanas street
+          if (Math.hypot(player.x - WINDOW_DUEL_ARENA.cx, player.z - WINDOW_DUEL_ARENA.cz) < 120) {
+            player.x = -19.0;
+            player.y = 0;
+            player.z = 4.2;
+            player.vy = 0;
+            player.grounded = true;
+          }
+          if (isLocalSplit && Math.hypot(player2.x - WINDOW_DUEL_ARENA.cx, player2.z - WINDOW_DUEL_ARENA.cz) < 120) {
+            player2.x = -17.0;
+            player2.y = 0;
+            player2.z = 4.2;
+            player2.vy = 0;
+            player2.grounded = true;
+          }
+        }
         prevRaceOnlyMode = inKartRace;
         prevParkourOnlyMode = inParkourOnly;
         prevEquilibrionOnlyMode = inEquilibrionOnly;
         prevScreamOnlyMode = inScreamOnly;
         prevLavaOnlyMode = inLavaOnly;
         prevManzanotasOnlyMode = inManzanotasOnly;
+        prevWindowDuelOnlyMode = inWindowDuelOnly;
         if (inKartRace) world.setRaceOnlyMode(true);
         else if (inEquilibrionOnly) world.setEquilibrionOnlyMode(true);
         else if (inScreamOnly) world.setScreamOnlyMode(true);
         else if (inLavaOnly) world.setLavaOnlyMode(true);
         else if (inManzanotasOnly) world.setManzanotasOnlyMode(true);
+        else if (inWindowDuelOnly) world.setWindowDuelOnlyMode(true);
         else if (inParkourOnly) world.setParkourOnlyMode(true);
         else {
           world.setRaceOnlyMode(false);
@@ -11983,20 +12948,23 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           world.setScreamOnlyMode(false);
           world.setLavaOnlyMode(false);
           world.setManzanotasOnlyMode(false);
+          world.setWindowDuelOnlyMode(false);
         }
-        const targetFar = inManzanotasOnly
-          ? 180
-          : inLavaOnly
-            ? 190
-            : inKartRace
-              ? 310
-              : inScreamOnly
-                ? 195
-                : inEquilibrionOnly
-                  ? 220
-                  : inParkourOnly
-                    ? 240
-                    : 360;
+        const targetFar = inWindowDuelOnly
+          ? 165
+          : inManzanotasOnly
+            ? 180
+            : inLavaOnly
+              ? 190
+              : inKartRace
+                ? 310
+                : inScreamOnly
+                  ? 195
+                  : inEquilibrionOnly
+                    ? 220
+                    : inParkourOnly
+                      ? 240
+                      : 360;
         camera.far = targetFar;
         camera.updateProjectionMatrix();
         if (camera2) {
@@ -12023,33 +12991,35 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         _workSkyColor.lerp(dustSkyTint, dc.cycle === 'night' ? 0.35 : 0.72);
       }
 
-      const targetSkyCol = inLavaOnly
-        ? lavaDarkSkyColor
-        : inManzanotasOnly
-          ? manzanotasSkyColor
-          : inEquilibrionOnly
-            ? equilibrionRef.current.retro2dTimer > 0
-              ? retroVolcanoSkyColor
-              : volcanoSkyColor
-            : inDarkForest
-              ? _workSkyColor.copy(forestSkyColor).lerp(pitchAbyssSkyColor, ropeDarkness)
-              : inKartRace
-                ? raceTheme === 'dark_forest'
-                  ? raceForestSkyColor
-                  : raceTheme === 'snow'
-                    ? raceSnowSkyColor
-                    : raceTheme === 'rocks'
-                      ? raceRocksSkyColor
-                      : raceTheme === 'underwater'
-                        ? raceUnderSkyColor
-                        : raceTheme === 'skate'
-                          ? raceSkateSkyColor
-                          : raceTheme === 'candy_xmas'
-                            ? raceCandySkyColor
-                            : _workSkyColor
-                : inSunsetSoccer
-                  ? sunsetSkyColor
-                  : _workSkyColor;
+      const targetSkyCol = inWindowDuelOnly
+        ? windowDuelSkyColor
+        : inLavaOnly
+          ? lavaDarkSkyColor
+          : inManzanotasOnly
+            ? manzanotasSkyColor
+            : inEquilibrionOnly
+              ? equilibrionRef.current.retro2dTimer > 0
+                ? retroVolcanoSkyColor
+                : volcanoSkyColor
+              : inDarkForest
+                ? _workSkyColor.copy(forestSkyColor).lerp(pitchAbyssSkyColor, ropeDarkness)
+                : inKartRace
+                  ? raceTheme === 'dark_forest'
+                    ? raceForestSkyColor
+                    : raceTheme === 'snow'
+                      ? raceSnowSkyColor
+                      : raceTheme === 'rocks'
+                        ? raceRocksSkyColor
+                        : raceTheme === 'underwater'
+                          ? raceUnderSkyColor
+                          : raceTheme === 'skate'
+                            ? raceSkateSkyColor
+                            : raceTheme === 'candy_xmas'
+                              ? raceCandySkyColor
+                              : _workSkyColor
+                  : inSunsetSoccer
+                    ? sunsetSkyColor
+                    : _workSkyColor;
       currentSkyColor.lerp(targetSkyCol, Math.min(1, delta * (jumpRopeRef.current.active ? 2.4 : 3.5)));
 
       if (scene.fog instanceof THREE.FogExp2) {
@@ -12064,8 +13034,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 : dc.cycle === 'night'
                   ? 0.0058
                   : 0.0022;
-        const targetFog =
-          inLavaOnly
+        const targetFog = inWindowDuelOnly
+          ? 0.0024
+          : inLavaOnly
             ? 0.014
             : inManzanotasOnly
               ? 0.0028
@@ -14743,6 +15714,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         if (k['KeyD'] || (!isLocalSplit && k['ArrowRight'])) moveX1 += 1;
         moveX1 += joyVecRef.current.x;
         moveZ1 += joyVecRef.current.y;
+        if (duelRef.current.active && duelRef.current.phase !== 'playing') {
+          moveX1 = 0;
+          moveZ1 = 0;
+        }
 
         const p1Jump = jumpQueuedRef.current;
         jumpQueuedRef.current = false;
@@ -14874,8 +15849,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         } else if (!isOnline && p2Rig) {
           const soloAiOn =
             soloAiActiveRef.current &&
-            (duelRef.current.active ||
-              manzanotasRef.current.active ||
+            (manzanotasRef.current.active ||
               jumpRopeRef.current.active ||
               findRabbitRef.current.active ||
               floorLavaRef.current.active ||
@@ -14981,26 +15955,6 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               moveAiToward(tx, tz);
               if (Math.hypot(activeSpot.x - player2.x, activeSpot.z - player2.z) < 2.2) {
                 rabbitClaimQueueRef.current.push({ isP1: false });
-              }
-            } else if (duelRef.current.active) {
-              let bestBr: BreakableObject | null = null;
-              let bestBd = Infinity;
-              for (let bi = 0; bi < world.breakables.length; bi++) {
-                const br = world.breakables[bi];
-                if (!br.broken) {
-                  const bd = Math.hypot(br.worldPos.x - player2.x, br.worldPos.z - player2.z);
-                  if (bd < bestBd) {
-                    bestBd = bd;
-                    bestBr = br;
-                  }
-                }
-              }
-              if (bestBr) {
-                moveAiToward(bestBr.worldPos.x, bestBr.worldPos.z);
-                if (bestBd < 2.6 && aiActionTimer <= 0) {
-                  aiActionTimer = 1.2;
-                  performPunchFor(player2, false);
-                }
               }
             } else if (equilibrionRef.current.active && equilibrionRef.current.phase === 'playing') {
               const finEq = world.equilibrion.getFinishPos();
@@ -15128,6 +16082,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           rp.rig.setRainbowHue?.(hasUlt ? 1 : 0, t * 1.55);
         } else {
           rp.rig.setRainbowHue?.(0, 0);
+        }
+        if (duelRef.current.active) {
+          let rMap = remoteDuelWeapons.get(rp.state.id);
+          if (!rMap) {
+            rMap = attachDuelWeaponsToRig(rp.rig);
+            remoteDuelWeapons.set(rp.state.id, rMap);
+          }
+          const remWep = duelRef.current.remoteWeapons[rp.state.id] || 'manzana';
+          syncDuelWeaponVisible(
+            rMap,
+            duelRef.current.remoteArrested[rp.state.id] ? null : remWep
+          );
+        } else {
+          const rMap = remoteDuelWeapons.get(rp.state.id);
+          if (rMap) syncDuelWeaponVisible(rMap, null);
         }
         animateCharacterRig(
           rp.rig,
@@ -15318,6 +16287,159 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         fx.mesh.scale.setScalar(fx.isFire ? 0.4 + pct * 1.15 : 0.75 + (1 - pct) * 1.55);
       }
 
+      if (inWindowDuelOnly) {
+        const dr = duelRef.current;
+        const { sfxEnabled: sfx, volume: vol } = settingsRef.current;
+        const stepStreetBot = (botIdx: 0 | 1) => {
+          const b = parkBots[botIdx];
+          if (!b) return;
+          const isActive = botIdx === 0 ? dr.bot0Active : dr.bot1Active;
+          b.rig.root.visible = isActive;
+          syncDuelWeaponVisible(
+            botDuelWeapons[botIdx],
+            isActive && !(botIdx === 0 ? dr.bot0Arrested : dr.bot1Arrested)
+              ? botIdx === 0
+                ? dr.bot0Weapon
+                : dr.bot1Weapon
+              : null
+          );
+          if (!isActive) return;
+
+          const arrested = botIdx === 0 ? dr.bot0Arrested : dr.bot1Arrested;
+          let bx = botIdx === 0 ? dr.bot0X : dr.bot1X;
+          let by = botIdx === 0 ? dr.bot0Y : dr.bot1Y;
+          let bz = botIdx === 0 ? dr.bot0Z : dr.bot1Z;
+          let byaw = botIdx === 0 ? dr.bot0Yaw : dr.bot1Yaw;
+          let punchT = botIdx === 0 ? dr.bot0PunchTimer : dr.bot1PunchTimer;
+          let decT = botIdx === 0 ? dr.bot0DecisionTimer : dr.bot1DecisionTimer;
+          const slowT = botIdx === 0 ? dr.bot0SlowTimer : dr.bot1SlowTimer;
+          let moving = false;
+
+          punchT = Math.max(0, punchT - delta);
+          decT = Math.max(0, decT - delta);
+
+          if (dr.phase === 'playing') {
+            if (arrested) {
+              const rpPos = world.windowDuel.getRoofSpectatorPos(botIdx === 0 ? 2 : 3);
+              bx = rpPos.x;
+              by = rpPos.y;
+              bz = rpPos.z;
+              byaw = Math.atan2(WINDOW_DUEL_ARENA.cx - bx, 0);
+            } else {
+              // Pick up street stinky tomatoes
+              if (world.windowDuel.collectNearestTomato(bx, by, bz, 1.5)) {
+                if (botIdx === 0) dr.bot0StinkyAmmo += 1;
+                else dr.bot1StinkyAmmo += 1;
+              }
+              const ammo = botIdx === 0 ? dr.bot0StinkyAmmo : dr.bot1StinkyAmmo;
+              // Throw stinky tomato at P1 if close enough on street
+              if (ammo > 0 && !dr.p1Arrested && Math.hypot(player.x - bx, player.z - bz) < 16 && decT <= 0) {
+                if (botIdx === 0) dr.bot0StinkyAmmo -= 1;
+                else dr.bot1StinkyAmmo -= 1;
+                byaw = Math.atan2(player.x - bx, player.z - bz);
+                spawnStinkyProjectile(
+                  `bot${botIdx}`,
+                  b.name,
+                  bx,
+                  by,
+                  bz,
+                  byaw
+                );
+                punchT = 0.25;
+                decT = 1.1;
+              } else {
+                // Find nearest unbroken ground-floor street window
+                let bestW: StreetBreakableWindow | null = null;
+                let bestDist = Infinity;
+                for (let wi = 0; wi < world.windowDuel.windows.length; wi++) {
+                  const w = world.windowDuel.windows[wi];
+                  if (w.broken || w.floor !== 1) continue;
+                  const wd = Math.hypot(w.x - bx, w.z - bz);
+                  if (wd < bestDist) {
+                    bestDist = wd;
+                    bestW = w;
+                  }
+                }
+                if (bestW) {
+                  // Approach sidewalk right in front of the window
+                  const tx = bestW.x + bestW.normalX * 1.9;
+                  const tz = bestW.z;
+                  const dx = tx - bx;
+                  const dz = tz - bz;
+                  const d = Math.hypot(dx, dz);
+                  if (d > 0.7) {
+                    const spd = (slowT > 0 ? 3.8 : 7.8) * delta;
+                    const nx = bx + (dx / d) * spd;
+                    const nz = bz + (dz / d) * spd;
+                    if (!world.windowDuel.collidesAt(nx, by, nz, 0.42)) {
+                      bx = nx;
+                      bz = nz;
+                    }
+                    byaw = Math.atan2(dx, dz);
+                    moving = true;
+                  } else {
+                    byaw = Math.atan2(bestW.x - bx, bestW.z - bz);
+                    // Bots hesitate when police patrol—only 16% chance to slip up and get arrested!
+                    if (decT <= 0 && (dr.policePhase !== 'patrol' || Math.random() < 0.16)) {
+                      decT = 1.35 + Math.random() * 0.6;
+                      punchT = 0.34;
+                      const hitW = world.windowDuel.hitNearestWindow(bx, by, bz, byaw, 4.4);
+                      if (hitW) {
+                        spawnWindowBurstFx(hitW);
+                        retroAudio.playGlassBurst(hitW.index, sfx, vol * 0.65);
+                        if (dr.policePhase === 'patrol') {
+                          if (botIdx === 0) dr.bot0Arrested = true;
+                          else dr.bot1Arrested = true;
+                          retroAudio.playWhistle(sfx, vol);
+                          showToast(`🚔 ¡La policía atrapó a ${b.name}!`);
+                        } else {
+                          if (botIdx === 0) dr.bot0Score += hitW.points;
+                          else dr.bot1Score += hitW.points;
+                          dr.neighborAlert = Math.min(100, dr.neighborAlert + 10);
+                          world.windowDuel.agitateRandomDogs(2, 4.0);
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          if (botIdx === 0) {
+            dr.bot0X = bx; dr.bot0Y = by; dr.bot0Z = bz;
+            dr.bot0Yaw = byaw; dr.bot0PunchTimer = punchT; dr.bot0DecisionTimer = decT;
+          } else {
+            dr.bot1X = bx; dr.bot1Y = by; dr.bot1Z = bz;
+            dr.bot1Yaw = byaw; dr.bot1PunchTimer = punchT; dr.bot1DecisionTimer = decT;
+          }
+
+          b.rig.root.scale.setScalar(0.84);
+          b.rig.root.position.set(bx, by, bz);
+          b.rig.root.rotation.set(0, byaw, 0);
+          animateCharacterRig(
+            b.rig,
+            {
+              isMoving: moving,
+              isSitting: false,
+              isSliding: false,
+              isLying: false,
+              isSleeping: false,
+              punchTimer: punchT,
+              reachTimer: 0,
+              emote: null,
+            },
+            t,
+            delta
+          );
+        };
+        stepStreetBot(0);
+        stepStreetBot(1);
+      } else {
+        syncDuelWeaponVisible(botDuelWeapons[0], null);
+        syncDuelWeaponVisible(botDuelWeapons[1], null);
+      }
+
       if (inLavaOnly) {
         parkBots.forEach((b, idx) => {
           const show = parkBotCountRef.current > idx;
@@ -15332,7 +16454,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           b.rig.headGroup.rotation.y = Math.sin(t * 2.2 + b.phase) * 0.35;
         });
       }
-      if (!inKartRace && !inParkourOnly && !inEquilibrionOnly && !inScreamOnly && !inLavaOnly && !inManzanotasOnly) {
+      if (!inKartRace && !inParkourOnly && !inEquilibrionOnly && !inScreamOnly && !inLavaOnly && !inManzanotasOnly && !inWindowDuelOnly) {
         world.updateNPCs(delta, t);
         // Animate the 2 metallic gray park bots (Robotina & Alfa-5) & play robot beeps ONLY for bots!
         const distToPark = Math.hypot(
@@ -16200,6 +17322,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         activeZone = RABBIT_ROOM_ARENA.name;
       } else if (world.parkour.isInCourseBounds(player.x, player.z)) {
         activeZone = RAINBOW_PARKOUR_ARENA.name;
+      } else if (duelRef.current.active) {
+        activeZone = 'Calle Mexicana · Rompeventanas';
       } else if (
         Math.abs(player.x - SOCCER_FIELD.cx) <= SOCCER_FIELD.width / 2 + 2 &&
         Math.abs(player.z - SOCCER_FIELD.cz) <= SOCCER_FIELD.depth / 2 + 2
@@ -18118,13 +19242,106 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
-      {/* Active Window-Breaking Duel Scoreboard */}
+      {/* Active Rompeventanas Scoreboard, Police Siren Vignette & Giant Countdown */}
       {duelHud.active && (
-        <div className="pointer-events-none absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 bg-[#fff5d6]/95 border-2 border-[#d48b1c] shadow-[3px_3px_0_rgba(180,110,10,0.35)] max-w-[92%]">
-          <p className="font-pixel text-[11px] text-[#663d04] text-center whitespace-nowrap">
-            ⚔️ {sessionConfig.p1Name}: {duelHud.p1Score} vs {duelHud.p2Score} :{duelHud.opponentName} · ⏱ {duelHud.timeLeft}s
-          </p>
-        </div>
+        <>
+          {(duelHud.policePhase === 'warning' || duelHud.policePhase === 'patrol') && (
+            <div
+              className={`pointer-events-none fixed inset-0 z-20 border-[6px] ${
+                duelHud.policePhase === 'patrol'
+                  ? 'border-[#ff1f40] bg-[#1e40af]/10 animate-pulse'
+                  : 'border-[#fbbf24] bg-[#fbbf24]/5 animate-pulse'
+              }`}
+            />
+          )}
+
+          <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#fff8e6]/95 border-2 border-[#d48b1c] shadow-[3px_3px_0_rgba(140,75,5,0.45)] flex items-center gap-2 max-w-[96%]">
+            <div className="text-center space-y-1">
+              <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                {duelHud.scores.map((sc) => (
+                  <span
+                    key={sc.id}
+                    className={`px-1.5 py-0.5 border font-pixel text-[10px] whitespace-nowrap ${
+                      sc.arrested
+                        ? 'bg-[#fee2e2] border-[#dc2626] text-[#991b1b] line-through'
+                        : sc.isSelf
+                          ? 'bg-[#fef08a] border-[#ca8a04] text-[#573402]'
+                          : 'bg-white border-[#d97706] text-[#5c3605]'
+                    }`}
+                  >
+                    {WINDOW_DUEL_WEAPONS.find((w) => w.id === sc.weapon)?.emoji}{' '}
+                    {sc.name}: {sc.score}
+                    {sc.arrested ? ' 🚔' : ''}
+                  </span>
+                ))}
+                <span className="px-1.5 py-0.5 bg-[#3b2004] text-[#fde68a] font-pixel text-[10px] whitespace-nowrap">
+                  ⏱ {duelHud.timeLeft}s
+                </span>
+              </div>
+
+              <div className="flex items-center justify-center gap-2">
+                <div className="w-28 h-2 bg-[#4a2b07]/20 border border-[#92400e] overflow-hidden">
+                  <div
+                    style={{ width: `${duelHud.neighborAlert}%` }}
+                    className={`h-full transition-all ${
+                      duelHud.policePhase === 'patrol'
+                        ? 'bg-[#dc2626]'
+                        : duelHud.policePhase === 'warning'
+                          ? 'bg-[#f59e0b]'
+                          : 'bg-[#ea580c]'
+                    }`}
+                  />
+                </div>
+                <span className="font-pixel text-[9px] text-[#78350f] whitespace-nowrap">
+                  {duelHud.policePhase === 'patrol'
+                    ? `🚓 ¡POLICÍA AQUÍ (${duelHud.policeSecLeft}s)! ¡NO ROMPAS!`
+                    : duelHud.policePhase === 'warning'
+                      ? `🚨 ¡VIENE PATRULLA EN ${duelHud.policeSecLeft}s!`
+                      : `🐶 Alerta Vecinos ${duelHud.neighborAlert}%`}
+                </span>
+                {duelHud.p1Slowed && (
+                  <span className="px-1 py-0.5 bg-[#65a30d] text-white font-pixel text-[9px]">
+                    🤢 -50% VEL
+                  </span>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.playBack(sfxEnabled, volume);
+                duelStopQueueRef.current = true;
+              }}
+              aria-label="Salir de Rompeventanas"
+              className="w-6 h-6 bg-[#fde68a] hover:bg-[#fcd34d] border border-[#b45309] text-[#78350f] flex items-center justify-center shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {duelHud.phase === 'countdown' && (
+            <div className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center">
+              <div className="px-9 py-5 bg-[#4a1830]/95 border-4 border-[#ffd166] shadow-[6px_6px_0_rgba(0,0,0,0.65)] text-center animate-bounce">
+                <p className="font-pixel text-xs text-[#ffd6e7] mb-1">
+                  🎀 Muñequita dice:
+                </p>
+                <p className="font-pixel text-5xl sm:text-6xl text-[#fff8e1] drop-shadow">
+                  {duelHud.countdown}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {duelHud.ahoraBanner && (
+            <div className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center">
+              <div className="px-10 py-5 bg-[#e11d48]/95 border-4 border-[#fde047] shadow-[8px_8px_0_rgba(0,0,0,0.7)] text-center animate-pulse">
+                <p className="font-pixel text-4xl sm:text-6xl text-[#fff7cc] tracking-widest">
+                  ¡AHORA!
+                </p>
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       {/* Active Lanzamiento de Manzanotas Scoreboard & FPS Aim Crosshair */}
@@ -19218,6 +20435,72 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     title="Lanzar Manzanota explosiva"
                   >
                     🍎 {manzanotasHud.throwCd > 0 ? `${manzanotasHud.throwCd}s` : 'Manzanota'}
+                  </button>
+                </div>
+              </div>
+            ) : duelHud.active ? (
+              <div className="flex flex-col items-end gap-1.5">
+                {duelHud.spectating && (
+                  <div className="px-2.5 py-1 bg-[#1e293b]/95 border-2 border-[#f87171] text-[#fecaca] font-pixel text-[10px] shadow-sm">
+                    🚔 Espectador en Azotea · ¡Acaricia al perro!
+                  </div>
+                )}
+                <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                  {duelHud.nearRoofDog && (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        duelPetDogQueueRef.current = true;
+                      }}
+                      className="min-h-[50px] px-3.5 bg-[#fde047] hover:bg-[#facc15] border-2 border-white shadow-[3px_3px_0_rgba(161,98,7,0.5)] font-pixel text-xs text-[#451a03] active:scale-95 transition-transform"
+                      title="Acariciar perrito en la azotea (Tecla E)"
+                    >
+                      🐾 Acariciar Perro
+                    </button>
+                  )}
+                  {!duelHud.p1Arrested && (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        duelStinkyQueueRef.current.push({ isP1: true });
+                      }}
+                      disabled={duelHud.p1StinkyAmmo <= 0}
+                      className={`min-h-[50px] px-3 border-2 border-white shadow-[3px_3px_0_rgba(63,98,18,0.45)] font-pixel text-xs active:scale-95 transition-transform ${
+                        duelHud.p1StinkyAmmo > 0
+                          ? 'bg-[#84cc16] hover:bg-[#65a30d] text-[#1a2e05]'
+                          : 'bg-[#e4e9dc] text-[#7a8270]'
+                      }`}
+                      title="Lanzar Tomate Apestoso para ralentizar 2s (Tecla Q)"
+                    >
+                      🤢 Apestoso ({duelHud.p1StinkyAmmo})
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  {!duelHud.p1Arrested && (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        punchQueuedRef.current = true;
+                      }}
+                      className="min-h-[52px] px-4 bg-[#f59e0b] hover:bg-[#d97706] border-2 border-white shadow-[3px_3px_0_rgba(146,64,14,0.5)] font-pixel text-xs text-white active:scale-95 transition-transform"
+                      title="Romper Ventana con tu arma (Tecla F)"
+                    >
+                      {WINDOW_DUEL_WEAPONS.find((w) => w.id === duelHud.weapon)?.emoji || '🔨'} Romper
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      jumpQueuedRef.current = true;
+                    }}
+                    className="min-h-[52px] min-w-[78px] px-4 bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-white shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm text-white active:scale-95 transition-transform"
+                  >
+                    Saltar
                   </button>
                 </div>
               </div>
@@ -21164,6 +22447,132 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
+      {/* Rompeventanas Weapon Selection Modal */}
+      {duelHud.active && duelHud.phase === 'weapon_select' && (
+        <div
+          className="absolute inset-0 z-40 flex items-center justify-center bg-[#1f1308]/80 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Elegir arma de Rompeventanas"
+        >
+          <div className="w-full max-w-[400px] bg-[#fffbeb] border-[4px] border-[#d97706] shadow-[8px_8px_0_rgba(120,53,15,0.55)] p-4 space-y-3 text-center">
+            <h3 className="font-pixel text-sm text-[#78350f]">
+              🔨 Rompeventanas · Calle Mexicana
+            </h3>
+            <p className="font-body text-xs text-[#573402]">
+              Elige tu arma destructiva. Rompe ventanas y evita a la policía cuando suene la sirena.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {WINDOW_DUEL_WEAPONS.map((wp) => {
+                const selected = duelWeaponChoice === wp.id;
+                return (
+                  <button
+                    key={wp.id}
+                    type="button"
+                    onClick={() => {
+                      retroAudio.playClick(sfxEnabled, volume);
+                      setDuelWeaponChoice(wp.id);
+                    }}
+                    className={`p-2.5 border-2 text-left transition-transform active:scale-95 ${
+                      selected
+                        ? 'bg-[#fef08a] border-[#b45309] shadow-[3px_3px_0_rgba(180,83,9,0.45)]'
+                        : 'bg-white border-[#e5e7eb] hover:bg-[#fff7ed]'
+                    }`}
+                  >
+                    <div className="font-pixel text-xs text-[#451a03] flex items-center gap-1.5">
+                      <span className="text-base">{wp.emoji}</span>
+                      <span>{wp.name}</span>
+                    </div>
+                    <p className="font-body text-[10px] text-[#78350f] mt-1 leading-tight">
+                      {wp.desc}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                duelWeaponPickQueueRef.current = duelWeaponChoice;
+              }}
+              className="w-full min-h-[44px] bg-[#16a34a] hover:bg-[#15803d] border-2 border-[#052e16] font-pixel text-xs text-white shadow-[3px_3px_0_rgba(5,46,22,0.4)] active:scale-95 transition-transform"
+            >
+              ¡A Romper Ventanas!
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Rompeventanas Final Standings Modal */}
+      {duelWinner && (
+        <div
+          className="absolute inset-0 z-40 flex items-center justify-center bg-[#1c1005]/80 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Resultado de Rompeventanas"
+        >
+          <div className="w-full max-w-[360px] bg-[#fffbeb] border-[4px] border-[#d97706] shadow-[8px_8px_0_rgba(120,53,15,0.55)] p-4 space-y-3 text-center">
+            <h3 className="font-pixel text-sm text-[#92400e]">
+              🏆 ¡{duelWinner.winnerName} ganó!
+            </h3>
+            <p className="font-body text-xs text-[#78350f]">{duelWinner.reason}</p>
+            <div className="space-y-1.5 text-left">
+              {duelWinner.standings.map((row, idx) => (
+                <div
+                  key={row.id}
+                  className={`flex items-center justify-between px-2.5 py-1.5 border text-xs ${
+                    row.arrested
+                      ? 'bg-[#fee2e2] border-[#dc2626] text-[#991b1b]'
+                      : idx === 0
+                        ? 'bg-[#fef08a] border-[#ca8a04] text-[#451a03] font-semibold'
+                        : 'bg-white border-[#fed7aa] text-[#573402]'
+                  }`}
+                >
+                  <span className="font-pixel text-[10px]">
+                    #{idx + 1} {WINDOW_DUEL_WEAPONS.find((w) => w.id === row.weapon)?.emoji} {row.name}
+                  </span>
+                  <span className="font-pixel text-[10px]">
+                    {row.arrested ? `🚔 Detenido (${row.score})` : `${row.score} pts`}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {duelWinner.iWon && (
+              <p className="font-body text-xs font-semibold text-[#166534] bg-[#dcfce7] border border-[#16a34a] py-1 px-2">
+                +85 monedas corazón y 🍎 Manzana Gigante
+              </p>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playClick(sfxEnabled, volume);
+                  if (duelWinner.isLocal) {
+                    localDuelStartQueueRef.current = {
+                      opponentName: duelWinner.opponentName,
+                    };
+                  } else if (duelWinner.opponentId) {
+                    onlineClientRef.current?.sendDuelInvite(duelWinner.opponentId);
+                    showToast(`🔨 Revancha enviada a ${duelWinner.opponentName}`);
+                  }
+                  setDuelWinner(null);
+                }}
+                className="flex-1 min-h-[40px] bg-[#22c55e] hover:bg-[#16a34a] border-2 border-[#14532d] font-pixel text-xs text-white"
+              >
+                Revancha
+              </button>
+              <button
+                type="button"
+                onClick={() => setDuelWinner(null)}
+                className="flex-1 min-h-[40px] bg-[#fef3c7] hover:bg-[#fde68a] border-2 border-[#d97706] font-pixel text-xs text-[#78350f]"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Lanzamiento de Manzanotas Winner Modal */}
       {manzanotasWinner && (
         <div
@@ -22281,7 +23690,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 onClick={() => launchSoloMinigame('window_duel')}
                 className="w-full min-h-[42px] px-3 bg-[#ffe678] hover:bg-[#ffdf52] border-2 border-[#d48b1c] font-pixel text-xs text-[#5e3a04]"
               >
-                ⚔️ Romper Ventanas (45s vs IA)
+                🔨 Rompeventanas · Calle México (Hasta 4J)
               </button>
               <button
                 type="button"

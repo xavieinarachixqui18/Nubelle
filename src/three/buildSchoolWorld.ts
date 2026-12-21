@@ -31,6 +31,10 @@ import {
   ManzanotasArenaSystem,
 } from './buildManzanotasArena';
 import {
+  buildWindowDuelArena,
+  WindowDuelArenaSystem,
+} from './buildWindowDuelArena';
+import {
   buildCampusLuminarias,
   CampusDayCycle,
   createCobblestoneCourtyardTexture,
@@ -194,6 +198,7 @@ export interface SchoolWorld {
   parkour: RainbowParkourSystem;
   equilibrion: EquilibrionArenaSystem;
   manzanotas: ManzanotasArenaSystem;
+  windowDuel: WindowDuelArenaSystem;
   getPrefects: () => PrefectSnapshot[];
   updateNPCs: (dt: number, elapsed: number) => void;
   transformNearestNpcToSheep: (
@@ -207,6 +212,7 @@ export interface SchoolWorld {
   setScreamOnlyMode: (active: boolean) => void;
   setLavaOnlyMode: (active: boolean) => void;
   setManzanotasOnlyMode: (active: boolean) => void;
+  setWindowDuelOnlyMode: (active: boolean) => void;
   updateDynamicProps: (
     dt: number,
     elapsed: number,
@@ -2395,6 +2401,10 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   manzanotas.group.visible = false;
   group.add(manzanotas.group);
 
+  const windowDuel = buildWindowDuelArena({ maxAnisotropy });
+  windowDuel.group.visible = false;
+  group.add(windowDuel.group);
+
   const repairAllBreakables = () => {
     for (let i = 0; i < breakables.length; i++) {
       const b = breakables[i];
@@ -2419,7 +2429,15 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     }
   };
 
-  type IsolatedWorldMode = 'none' | 'race' | 'parkour' | 'equilibrion' | 'scream' | 'lava' | 'manzanotas';
+  type IsolatedWorldMode =
+    | 'none'
+    | 'race'
+    | 'parkour'
+    | 'equilibrion'
+    | 'scream'
+    | 'lava'
+    | 'manzanotas'
+    | 'window_duel';
   let isolatedMode: IsolatedWorldMode = 'none';
   const savedWorldChildVis = new Map<THREE.Object3D, boolean>();
   const applyIsolatedMode = (next: IsolatedWorldMode) => {
@@ -2434,6 +2452,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       parkour.setParkourHorizonVisible(false);
       equilibrion.group.visible = false;
       manzanotas.group.visible = false;
+      windowDuel.group.visible = false;
       soccerField.setScreamHorizonVisible(false);
       soccerField.setLavaHorizonVisible(false);
     }
@@ -2448,7 +2467,9 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
               ? equilibrion.group
               : next === 'manzanotas'
                 ? manzanotas.group
-                : soccerField.group;
+                : next === 'window_duel'
+                  ? windowDuel.group
+                  : soccerField.group;
       for (let i = 0; i < group.children.length; i++) {
         const ch = group.children[i];
         if (ch === keepGroup) continue;
@@ -2480,6 +2501,9 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   const setManzanotasOnlyMode = (active: boolean) => {
     applyIsolatedMode(active ? 'manzanotas' : isolatedMode === 'manzanotas' ? 'none' : isolatedMode);
   };
+  const setWindowDuelOnlyMode = (active: boolean) => {
+    applyIsolatedMode(active ? 'window_duel' : isolatedMode === 'window_duel' ? 'none' : isolatedMode);
+  };
 
   return {
     group,
@@ -2504,6 +2528,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     parkour,
     equilibrion,
     manzanotas,
+    windowDuel,
     getPrefects: npcSystem.getPrefects,
     updateNPCs: npcSystem.update,
     transformNearestNpcToSheep: npcSystem.transformNearestToSheep,
@@ -2513,6 +2538,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     setScreamOnlyMode,
     setLavaOnlyMode,
     setManzanotasOnlyMode,
+    setWindowDuelOnlyMode,
     updateDynamicProps: (
       dt: number,
       elapsed: number,
@@ -2536,6 +2562,10 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
         return;
       }
       if (isolatedMode === 'manzanotas') {
+        return;
+      }
+      if (isolatedMode === 'window_duel') {
+        windowDuel.update(elapsed, dt);
         return;
       }
       for (let i = 0; i < breakables.length; i++) {
@@ -2569,6 +2599,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     dispose: () => {
       kartTrack.dispose();
       manzanotas.dispose();
+      windowDuel.dispose();
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
       textures.forEach((t) => t.dispose());

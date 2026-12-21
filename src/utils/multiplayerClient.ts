@@ -169,6 +169,20 @@ export interface OnlineClientCallbacks {
   }) => void;
   onDuelDeclined?: (payload: { fromId: string; fromName: string }) => void;
   onDuelPoint?: (payload: { fromId: string }) => void;
+  onDuelAction?: (payload: {
+    fromId: string;
+    fromName: string;
+    kind: 'break' | 'stinky_throw' | 'stinky_hit' | 'pet_dog' | 'arrested' | 'weapon';
+    winIndex?: number;
+    weapon?: string;
+    targetId?: string;
+    x?: number;
+    y?: number;
+    z?: number;
+    vx?: number;
+    vy?: number;
+    vz?: number;
+  }) => void;
   onAppleThrow?: (payload: {
     fromId: string;
     fromName: string;
@@ -2129,7 +2143,7 @@ export class OnlineRoomClient {
             challengerName: this.getPlayerName(challengerId),
             opponentId: senderUid,
             opponentName: senderName,
-            durationSec: 45,
+            durationSec: 65,
           });
         } else if (challengerId) {
           this.emitEvent(
@@ -2958,6 +2972,30 @@ export class OnlineRoomClient {
       });
     } else if (kind === 'duel:point' && fromOther) {
       this.callbacks.onDuelPoint?.({ fromId: senderUid });
+    } else if (kind === 'duel:action' && fromOther) {
+      const kRaw = String(msg.kind || 'break');
+      const validKind =
+        kRaw === 'stinky_throw' ||
+        kRaw === 'stinky_hit' ||
+        kRaw === 'pet_dog' ||
+        kRaw === 'arrested' ||
+        kRaw === 'weapon'
+          ? kRaw
+          : 'break';
+      this.callbacks.onDuelAction?.({
+        fromId: senderUid,
+        fromName: senderName,
+        kind: validKind,
+        winIndex: typeof msg.winIndex === 'number' ? msg.winIndex : undefined,
+        weapon: typeof msg.weapon === 'string' ? msg.weapon : undefined,
+        targetId: typeof msg.targetId === 'string' ? msg.targetId : undefined,
+        x: typeof msg.x === 'number' ? msg.x : undefined,
+        y: typeof msg.y === 'number' ? msg.y : undefined,
+        z: typeof msg.z === 'number' ? msg.z : undefined,
+        vx: typeof msg.vx === 'number' ? msg.vx : undefined,
+        vy: typeof msg.vy === 'number' ? msg.vy : undefined,
+        vz: typeof msg.vz === 'number' ? msg.vz : undefined,
+      });
     } else if (kind === 'apple:throw' && fromOther) {
       this.callbacks.onAppleThrow?.({
         fromId: senderUid,
@@ -3846,6 +3884,23 @@ export class OnlineRoomClient {
 
   public sendDuelPoint() {
     this.emitEvent('duel:point', {});
+  }
+
+  public sendDuelAction(payload: {
+    kind: 'break' | 'stinky_throw' | 'stinky_hit' | 'pet_dog' | 'arrested' | 'weapon';
+    winIndex?: number;
+    weapon?: string;
+    targetId?: string;
+    x?: number;
+    y?: number;
+    z?: number;
+    vx?: number;
+    vy?: number;
+    vz?: number;
+  }) {
+    if (!this.broadcastP2P('duel:action', payload, true)) {
+      this.emitEvent('duel:action', payload);
+    }
   }
 
   public sendAppleThrow(
