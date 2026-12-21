@@ -217,7 +217,8 @@ export interface SchoolWorld {
     dt: number,
     elapsed: number,
     activeSeesawId?: string | null,
-    seesawBoostPhase?: number
+    seesawBoostPhase?: number,
+    focusZ?: number
   ) => void;
   updateDayCycleLamps: (cycle: CampusDayCycle, elapsed: number) => void;
   dispose: () => void;
@@ -2543,7 +2544,8 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       dt: number,
       elapsed: number,
       activeSeesawId?: string | null,
-      seesawBoostPhase = 0
+      seesawBoostPhase = 0,
+      focusZ?: number
     ) => {
       if (isolatedMode === 'race') {
         kartTrack.update(elapsed, dt);
@@ -2565,7 +2567,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
         return;
       }
       if (isolatedMode === 'window_duel') {
-        windowDuel.update(elapsed, dt);
+        windowDuel.update(elapsed, dt, focusZ);
         return;
       }
       for (let i = 0; i < breakables.length; i++) {

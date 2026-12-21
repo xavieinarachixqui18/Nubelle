@@ -4601,6 +4601,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       active: boolean;
       ownerId: string;
       ownerName: string;
+      targetId: string | null;
+      homingActive: boolean;
       x: number;
       y: number;
       z: number;
@@ -4636,6 +4638,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         active: false,
         ownerId: '',
         ownerName: '',
+        targetId: null,
+        homingActive: false,
         x: 0,
         y: 0,
         z: 0,
@@ -4656,18 +4660,89 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     ) => {
       const slot = stinkyProjPool.find((sp) => !sp.active);
       if (!slot) return;
+
+      const dr = duelRef.current;
       const fwdX = Math.sin(yaw);
       const fwdZ = Math.cos(yaw);
+      const throwSpeed = 23.5;
+
+      // Gather unarrested rival candidates for 80% effective auto-aim!
+      const candidates: Array<{ id: string; x: number; y: number; z: number; score: number }> = [];
+      const addCand = (id: string, tx: number, ty: number, tz: number) => {
+        if (id === ownerId) return;
+        const dx = tx - sx;
+        const dz = tz - sz;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 40 || dist < 0.4) return;
+        const dot = (dx * fwdX + dz * fwdZ) / dist;
+        // Prioritize targets ahead and close by
+        candidates.push({ id, x: tx, y: ty, z: tz, score: dist - dot * 9.5 });
+      };
+      if (dr.active) {
+        if (!dr.p1Arrested) addCand('self', player.x, player.y, player.z);
+        if (isLocalSplit && !dr.p2Arrested) addCand('local-p2', player2.x, player2.y, player2.z);
+        if (dr.bot0Active && !dr.bot0Arrested) addCand('bot0', dr.bot0X, dr.bot0Y, dr.bot0Z);
+        if (dr.bot1Active && !dr.bot1Arrested) addCand('bot1', dr.bot1X, dr.bot1Y, dr.bot1Z);
+        if (isOnline) {
+          remotePlayers.forEach((rp, uid) => {
+            if (!dr.remoteArrested[uid]) {
+              addCand(`remote:${uid}`, rp.renderX, rp.renderY, rp.renderZ);
+            }
+          });
+        }
+      }
+      candidates.sort((a, b) => a.score - b.score);
+      const bestTarget = candidates[0] || null;
+
+      let launchYaw = yaw;
+      let vx = fwdX * throwSpeed;
+      let vz = fwdZ * throwSpeed;
+      let vy = 4.4;
+      let targetId: string | null = null;
+      let homingActive = false;
+
+      if (bestTarget) {
+        const dx = bestTarget.x - sx;
+        const dz = bestTarget.z - sz;
+        const hDist = Math.max(0.6, Math.hypot(dx, dz));
+        const flightT = THREE.MathUtils.clamp(hDist / throwSpeed, 0.08, 1.85);
+        const dy = bestTarget.y + 1.0 - (sy + 1.2);
+        const exactYaw = Math.atan2(dx, dz);
+        const isHuman = ownerId === 'self' || ownerId === 'local-p2';
+        const autoAimHit = Math.random() < (isHuman ? 0.8 : 0.62);
+
+        if (autoAimHit) {
+          launchYaw = exactYaw;
+          targetId = bestTarget.id;
+          homingActive = true;
+          vx = Math.sin(launchYaw) * throwSpeed;
+          vz = Math.cos(launchYaw) * throwSpeed;
+          vy = dy / flightT + 0.5 * 14.5 * flightT;
+        } else {
+          const missSign = Math.random() < 0.5 ? -1 : 1;
+          launchYaw = exactYaw + missSign * (0.24 + Math.random() * 0.14);
+          vx = Math.sin(launchYaw) * throwSpeed;
+          vz = Math.cos(launchYaw) * throwSpeed;
+          vy = Math.max(3.6, dy / flightT + 0.5 * 14.5 * flightT);
+        }
+        if (ownerId === 'self') player.yaw = launchYaw;
+        else if (ownerId === 'local-p2') player2.yaw = launchYaw;
+      }
+
+      const lFwdX = Math.sin(launchYaw);
+      const lFwdZ = Math.cos(launchYaw);
       slot.active = true;
       slot.ownerId = ownerId;
       slot.ownerName = ownerName;
-      slot.x = sx + fwdX * 0.85;
+      slot.targetId = targetId;
+      slot.homingActive = homingActive;
+      slot.x = sx + lFwdX * 0.85;
       slot.y = sy + 1.2;
-      slot.z = sz + fwdZ * 0.85;
-      slot.vx = fwdX * 19.5;
-      slot.vy = 4.2;
-      slot.vz = fwdZ * 19.5;
-      slot.life = 2.4;
+      slot.z = sz + lFwdZ * 0.85;
+      slot.vx = vx;
+      slot.vy = vy;
+      slot.vz = vz;
+      slot.life = 2.6;
       slot.group.position.set(slot.x, slot.y, slot.z);
       slot.group.visible = true;
     };
@@ -8009,7 +8084,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               dr.p1Arrested = true;
               dr.spectating = true;
               dr.spectatorRoofSlot = 0;
-              const rpPos = world.windowDuel.getRoofSpectatorPos(0);
+              const rpPos = world.windowDuel.getRoofSpectatorPos(0, actor.z);
               actor.x = rpPos.x;
               actor.y = rpPos.y;
               actor.z = rpPos.z;
@@ -8020,7 +8095,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               showToast('🚔 ¡TE ATRAPÓ LA POLICÍA! Pierdes y pasas a espectador en la azotea');
             } else {
               dr.p2Arrested = true;
-              const rpPos = world.windowDuel.getRoofSpectatorPos(1);
+              const rpPos = world.windowDuel.getRoofSpectatorPos(1, actor.z);
               actor.x = rpPos.x;
               actor.y = rpPos.y;
               actor.z = rpPos.z;
@@ -8043,7 +8118,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               100,
               dr.neighborAlert + (brokenWin.floor === 2 ? 18 : 13)
             );
-            world.windowDuel.agitateRandomDogs(brokenWin.floor === 2 ? 3 : 2, 4.4);
+            world.windowDuel.agitateRandomDogs(
+              brokenWin.floor === 2 ? 3 : 2,
+              4.4,
+              actor.z
+            );
             if (Math.random() < 0.65) {
               retroAudio.playDogBark(false, sfx, vol * 0.78);
             }
@@ -9970,7 +10049,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           if (!dr.p1Arrested && world.windowDuel.collectNearestTomato(player.x, player.y, player.z)) {
             dr.p1StinkyAmmo += 1;
             retroAudio.playPowerup(sfx, vol);
-            showToast('🤢 ¡Tomate Apestoso recogido! Ralentiza 2s al rival');
+            showToast('🤢 ¡Tomate Apestoso recogido! Auto-aim 80% · Ralentiza 2s al rival');
           }
           if (isLocalSplit && !dr.p2Arrested && world.windowDuel.collectNearestTomato(player2.x, player2.y, player2.z)) {
             dr.p2StinkyAmmo += 1;
@@ -9998,7 +10077,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             duelPetDogQueueRef.current = false;
             const petted = world.windowDuel.petNearestDog(player.x, player.y, player.z, dr.spectating ? 18 : 6.0);
             if (petted || dr.spectating) {
-              if (!petted) world.windowDuel.agitateRandomDogs(2, 5.0);
+              if (!petted) world.windowDuel.agitateRandomDogs(2, 5.0, player.z);
               retroAudio.playDogBark(true, sfx, vol);
               dr.neighborAlert = Math.min(100, dr.neighborAlert + 38);
               dr.policeCooldown = Math.max(0.6, dr.policeCooldown - 5.5);
@@ -10037,7 +10116,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             dr.policePhase,
             t,
             dr.spectating ? player.x : undefined,
-            dr.spectating ? player.z : undefined
+            player.z
           );
 
           const anyUnarrested =
@@ -10146,11 +10225,49 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         duelWeaponPickQueueRef.current = null;
       }
 
-      // Step Pooled Stinky Tomato Projectiles (Rompeventanas)
+      // Step Pooled Stinky Tomato Projectiles (Rompeventanas with 80% Auto-Aim Homing!)
       for (let spi = 0; spi < stinkyProjPool.length; spi++) {
         const sp = stinkyProjPool[spi];
         if (!sp.active) continue;
         sp.life -= delta;
+
+        const dr = duelRef.current;
+        if (sp.homingActive && sp.targetId && dr.active) {
+          let tx: number | null = null;
+          let ty = 0;
+          let tz = 0;
+          if (sp.targetId === 'self' && !dr.p1Arrested) {
+            tx = player.x; ty = player.y; tz = player.z;
+          } else if (sp.targetId === 'local-p2' && isLocalSplit && !dr.p2Arrested) {
+            tx = player2.x; ty = player2.y; tz = player2.z;
+          } else if (sp.targetId === 'bot0' && dr.bot0Active && !dr.bot0Arrested) {
+            tx = dr.bot0X; ty = dr.bot0Y; tz = dr.bot0Z;
+          } else if (sp.targetId === 'bot1' && dr.bot1Active && !dr.bot1Arrested) {
+            tx = dr.bot1X; ty = dr.bot1Y; tz = dr.bot1Z;
+          } else if (sp.targetId.startsWith('remote:')) {
+            const rUid = sp.targetId.slice(7);
+            const rp = remotePlayers.get(rUid);
+            if (rp && !dr.remoteArrested[rUid]) {
+              tx = rp.renderX; ty = rp.renderY; tz = rp.renderZ;
+            }
+          }
+          if (tx !== null) {
+            const dx = tx - sp.x;
+            const dz = tz - sp.z;
+            const hDist = Math.hypot(dx, dz);
+            if (hDist > 0.25) {
+              const steerK = Math.min(1, delta * 8.0);
+              const desiredVx = (dx / hDist) * 23.5;
+              const desiredVz = (dz / hDist) * 23.5;
+              sp.vx = THREE.MathUtils.lerp(sp.vx, desiredVx, steerK);
+              sp.vz = THREE.MathUtils.lerp(sp.vz, desiredVz, steerK);
+              const eta = Math.max(0.08, hDist / 23.5);
+              const desiredVy = (ty + 1.0 - sp.y) / eta + 0.5 * 14.5 * eta;
+              sp.vy = THREE.MathUtils.lerp(sp.vy, desiredVy, Math.min(1, delta * 4.5));
+            }
+          }
+        }
+
         sp.vy -= 14.5 * delta;
         sp.x += sp.vx * delta;
         sp.y += sp.vy * delta;
@@ -10159,26 +10276,25 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         sp.group.rotation.y += delta * 9;
         sp.group.rotation.x += delta * 6;
         let hitSomething = false;
-        const dr = duelRef.current;
         if (dr.active && sp.life > 0) {
-          if (sp.ownerId !== 'self' && !dr.p1Arrested && Math.hypot(player.x - sp.x, player.z - sp.z) < 2.1 && Math.abs(player.y + 1.0 - sp.y) < 2.2) {
+          if (sp.ownerId !== 'self' && !dr.p1Arrested && Math.hypot(player.x - sp.x, player.z - sp.z) < 2.35 && Math.abs(player.y + 1.0 - sp.y) < 2.4) {
             hitSomething = true;
             dr.p1SlowTimer = 2.0;
             showToast(`🤢 ¡${sp.ownerName} te pegó un Tomate Apestoso! (-50% vel 2s)`);
-          } else if (sp.ownerId !== 'local-p2' && isLocalSplit && !dr.p2Arrested && Math.hypot(player2.x - sp.x, player2.z - sp.z) < 2.1) {
+          } else if (sp.ownerId !== 'local-p2' && isLocalSplit && !dr.p2Arrested && Math.hypot(player2.x - sp.x, player2.z - sp.z) < 2.35 && Math.abs(player2.y + 1.0 - sp.y) < 2.4) {
             hitSomething = true;
             dr.p2SlowTimer = 2.0;
-          } else if (sp.ownerId !== 'bot0' && dr.bot0Active && !dr.bot0Arrested && Math.hypot(dr.bot0X - sp.x, dr.bot0Z - sp.z) < 2.1) {
+          } else if (sp.ownerId !== 'bot0' && dr.bot0Active && !dr.bot0Arrested && Math.hypot(dr.bot0X - sp.x, dr.bot0Z - sp.z) < 2.35 && Math.abs(dr.bot0Y + 1.0 - sp.y) < 2.4) {
             hitSomething = true;
             dr.bot0SlowTimer = 2.0;
             showToast('🤢 ¡Tomate Apestoso pegó a Robotina! Ralentizada 2s');
-          } else if (sp.ownerId !== 'bot1' && dr.bot1Active && !dr.bot1Arrested && Math.hypot(dr.bot1X - sp.x, dr.bot1Z - sp.z) < 2.1) {
+          } else if (sp.ownerId !== 'bot1' && dr.bot1Active && !dr.bot1Arrested && Math.hypot(dr.bot1X - sp.x, dr.bot1Z - sp.z) < 2.35 && Math.abs(dr.bot1Y + 1.0 - sp.y) < 2.4) {
             hitSomething = true;
             dr.bot1SlowTimer = 2.0;
             showToast('🤢 ¡Tomate Apestoso pegó a Alfa-5! Ralentizado 2s');
           } else if (isOnline && sp.ownerId === 'self') {
             remotePlayers.forEach((rp, uid) => {
-              if (!hitSomething && Math.hypot(rp.renderX - sp.x, rp.renderZ - sp.z) < 2.2) {
+              if (!hitSomething && Math.hypot(rp.renderX - sp.x, rp.renderZ - sp.z) < 2.4) {
                 hitSomething = true;
                 onlineClient?.sendDuelAction({ kind: 'stinky_hit', targetId: uid });
                 showToast(`🤢 ¡Tomate Apestoso pegó a ${rp.state.name}!`);
@@ -12911,15 +13027,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         inWindowDuelOnly !== prevWindowDuelOnlyMode
       ) {
         if (prevWindowDuelOnlyMode && !inWindowDuelOnly) {
-          // Teleport cleanly back to school courtyard when exiting isolated Rompeventanas street
-          if (Math.hypot(player.x - WINDOW_DUEL_ARENA.cx, player.z - WINDOW_DUEL_ARENA.cz) < 120) {
+          // Teleport cleanly back to school courtyard when exiting isolated 860m Rompeventanas street
+          if (
+            Math.abs(player.x - WINDOW_DUEL_ARENA.cx) < 80 &&
+            Math.abs(player.z - WINDOW_DUEL_ARENA.cz) < WINDOW_DUEL_ARENA.depth * 0.65
+          ) {
             player.x = -19.0;
             player.y = 0;
             player.z = 4.2;
             player.vy = 0;
             player.grounded = true;
           }
-          if (isLocalSplit && Math.hypot(player2.x - WINDOW_DUEL_ARENA.cx, player2.z - WINDOW_DUEL_ARENA.cz) < 120) {
+          if (
+            isLocalSplit &&
+            Math.abs(player2.x - WINDOW_DUEL_ARENA.cx) < 80 &&
+            Math.abs(player2.z - WINDOW_DUEL_ARENA.cz) < WINDOW_DUEL_ARENA.depth * 0.65
+          ) {
             player2.x = -17.0;
             player2.y = 0;
             player2.z = 4.2;
@@ -12951,7 +13074,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           world.setWindowDuelOnlyMode(false);
         }
         const targetFar = inWindowDuelOnly
-          ? 165
+          ? 260
           : inManzanotasOnly
             ? 180
             : inLavaOnly
@@ -13035,7 +13158,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   ? 0.0058
                   : 0.0022;
         const targetFog = inWindowDuelOnly
-          ? 0.0024
+          ? 0.0038
           : inLavaOnly
             ? 0.014
             : inManzanotasOnly
@@ -16320,7 +16443,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
           if (dr.phase === 'playing') {
             if (arrested) {
-              const rpPos = world.windowDuel.getRoofSpectatorPos(botIdx === 0 ? 2 : 3);
+              const rpPos = world.windowDuel.getRoofSpectatorPos(
+                botIdx === 0 ? 2 : 3,
+                bz
+              );
               bx = rpPos.x;
               by = rpPos.y;
               bz = rpPos.z;
@@ -16332,8 +16458,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 else dr.bot1StinkyAmmo += 1;
               }
               const ammo = botIdx === 0 ? dr.bot0StinkyAmmo : dr.bot1StinkyAmmo;
-              // Throw stinky tomato at P1 if close enough on street
-              if (ammo > 0 && !dr.p1Arrested && Math.hypot(player.x - bx, player.z - bz) < 16 && decT <= 0) {
+              // Throw stinky tomato at P1 if within range on street
+              if (ammo > 0 && !dr.p1Arrested && Math.hypot(player.x - bx, player.z - bz) < 26 && decT <= 0) {
                 if (botIdx === 0) dr.bot0StinkyAmmo -= 1;
                 else dr.bot1StinkyAmmo -= 1;
                 byaw = Math.atan2(player.x - bx, player.z - bz);
@@ -16396,7 +16522,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                           if (botIdx === 0) dr.bot0Score += hitW.points;
                           else dr.bot1Score += hitW.points;
                           dr.neighborAlert = Math.min(100, dr.neighborAlert + 10);
-                          world.windowDuel.agitateRandomDogs(2, 4.0);
+                          world.windowDuel.agitateRandomDogs(2, 4.0, bz);
                         }
                       }
                     }
@@ -16500,7 +16626,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         delta,
         t,
         activeSeesawId,
-        player.seesawBoostPhase + player2.seesawBoostPhase
+        player.seesawBoostPhase + player2.seesawBoostPhase,
+        player.z
       );
 
       for (let i = 0; i < shardPool.length; i++) {

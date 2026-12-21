@@ -4,7 +4,7 @@ export const WINDOW_DUEL_ARENA = {
   cx: -520,
   cz: -460,
   width: 44,
-  depth: 86,
+  depth: 860, // 10x longer Mexican colonial street!
   streetHalfWidth: 7.4,
   durationSec: 65,
 } as const;
@@ -120,7 +120,10 @@ export interface WindowDuelArenaSystem {
   tomatoes: StreetStinkyTomato[];
   dogs: RooftopDogActor[];
   getSpawnPos: (slot: number) => { x: number; y: number; z: number; yaw: number };
-  getRoofSpectatorPos: (slot: number) => { x: number; y: number; z: number; yaw: number };
+  getRoofSpectatorPos: (
+    slot: number,
+    nearZ?: number
+  ) => { x: number; y: number; z: number; yaw: number };
   isInBounds: (x: number, z: number) => boolean;
   collidesAt: (x: number, y: number, z: number, radius: number) => boolean;
   sampleFloorAt: (x: number, y: number, z: number) => number | null;
@@ -134,10 +137,15 @@ export interface WindowDuelArenaSystem {
   breakWindowByIndex: (index: number) => StreetBreakableWindow | null;
   collectNearestTomato: (x: number, y: number, z: number, radius?: number) => boolean;
   petNearestDog: (x: number, y: number, z: number, radius?: number) => RooftopDogActor | null;
-  agitateRandomDogs: (count?: number, duration?: number) => void;
-  setPoliceVisual: (phase: PolicePhase, elapsed: number, focusX?: number, focusZ?: number) => void;
+  agitateRandomDogs: (count?: number, duration?: number, nearZ?: number) => void;
+  setPoliceVisual: (
+    phase: PolicePhase,
+    elapsed: number,
+    focusX?: number,
+    focusZ?: number
+  ) => void;
   repairAll: () => void;
-  update: (elapsed: number, dt: number) => void;
+  update: (elapsed: number, dt: number, focusZ?: number) => void;
   dispose: () => void;
 }
 
@@ -331,7 +339,7 @@ function createCobblestoneTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(5, 16);
+  tex.repeat.set(5, 160);
   tex.needsUpdate = true;
   return tex;
 }
@@ -357,7 +365,125 @@ function createSidewalkStoneTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(3, 18);
+  tex.repeat.set(3, 180);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Rich warm Mexican house interior wall backdrop (Talavera tiles, bookshelf, art, lamp glow, sofa/rug). */
+function createInteriorRoomTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  // Warm illuminated plaster interior wall gradient
+  const wallGrad = ctx.createLinearGradient(0, 0, 0, 256);
+  wallGrad.addColorStop(0, '#5b3922');
+  wallGrad.addColorStop(0.25, '#e8a864');
+  wallGrad.addColorStop(0.68, '#d48244');
+  wallGrad.addColorStop(1, '#6f3e1e');
+  ctx.fillStyle = wallGrad;
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Warm radial lamp pools aligned with Left Window (x~128), Center Foyer (x~256), Right Window (x~384)
+  [128, 256, 384].forEach((lx) => {
+    const g = ctx.createRadialGradient(lx, 75, 10, lx, 110, 125);
+    g.addColorStop(0, 'rgba(255, 244, 194, 0.85)');
+    g.addColorStop(0.55, 'rgba(255, 198, 108, 0.38)');
+    g.addColorStop(1, 'rgba(90, 42, 16, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(lx - 130, 0, 260, 230);
+  });
+
+  // Lower Talavera decorative tile dado
+  ctx.fillStyle = '#1e4e79';
+  ctx.fillRect(0, 178, 512, 10);
+  for (let tx = 0; tx < 512; tx += 16) {
+    ctx.fillStyle = tx % 32 === 0 ? '#facc15' : '#fef3c7';
+    ctx.fillRect(tx + 3, 180, 10, 6);
+  }
+  ctx.fillStyle = '#9a4e2a';
+  ctx.fillRect(0, 188, 512, 68);
+
+  // Warm wooden bookcase & colorful books on left side (visible through left window)
+  ctx.fillStyle = '#4a2914';
+  ctx.fillRect(42, 74, 72, 114);
+  for (let shelf = 0; shelf < 3; shelf++) {
+    const sy = 84 + shelf * 32;
+    ctx.fillStyle = '#2d180a';
+    ctx.fillRect(48, sy, 60, 22);
+    const bookColors = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#ec4899'];
+    for (let b = 0; b < 6; b++) {
+      ctx.fillStyle = bookColors[(b + shelf) % bookColors.length];
+      ctx.fillRect(52 + b * 9, sy + 4, 7, 18);
+    }
+  }
+
+  // Framed Mexican folk painting + cozy armchair under left window
+  ctx.fillStyle = '#78350f';
+  ctx.fillRect(136, 62, 54, 42);
+  ctx.fillStyle = '#0ea5e9';
+  ctx.fillRect(142, 68, 42, 30);
+  ctx.fillStyle = '#fbbf24';
+  ctx.beginPath();
+  ctx.arc(163, 81, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#15803d';
+  ctx.fillRect(142, 88, 42, 10);
+
+  // Cozy warm sofa / table silhouette
+  ctx.fillStyle = '#b91c1c';
+  ctx.beginPath();
+  ctx.roundRect(122, 148, 86, 42, 8);
+  ctx.fill();
+  ctx.fillStyle = '#fca5a5';
+  ctx.fillRect(132, 154, 24, 16);
+  ctx.fillRect(172, 154, 24, 16);
+
+  // Center Foyer Archway & hanging lantern halo (seen through upper door glass)
+  ctx.fillStyle = '#3b1f0e';
+  ctx.fillRect(222, 26, 68, 178);
+  const hallGlow = ctx.createRadialGradient(256, 70, 6, 256, 95, 65);
+  hallGlow.addColorStop(0, '#fff7cc');
+  hallGlow.addColorStop(0.6, '#fb923c');
+  hallGlow.addColorStop(1, '#451a03');
+  ctx.fillStyle = hallGlow;
+  ctx.fillRect(228, 32, 56, 166);
+  // Wall mirror in hallway
+  ctx.fillStyle = '#bae6fd';
+  ctx.beginPath();
+  ctx.ellipse(256, 96, 14, 22, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Right side kitchen/dining shelves, plates, and warm TV/fireplace glow
+  ctx.fillStyle = '#3f2210';
+  ctx.fillRect(322, 62, 66, 48);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(328, 68, 54, 36);
+  // Dining table & vase with bright marigolds
+  ctx.fillStyle = '#5c3016';
+  ctx.fillRect(318, 156, 134, 12);
+  ctx.fillRect(334, 168, 10, 42);
+  ctx.fillRect(426, 168, 10, 42);
+  ctx.fillStyle = '#ea580c';
+  ctx.fillRect(378, 134, 18, 22);
+  ctx.fillStyle = '#facc15';
+  ctx.beginPath();
+  ctx.arc(387, 128, 12, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Hanging ornate wall clock & indoor potted cactus on far right
+  ctx.fillStyle = '#fef3c7';
+  ctx.beginPath();
+  ctx.arc(440, 82, 16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#78350f';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
@@ -401,7 +527,7 @@ function createMexicanBannerSprite(): THREE.CanvasTexture {
   ctx.fillStyle = '#fef3c7';
   ctx.font = 'bold 38px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('🇲🇽 CALLE ROMPEVENTANAS 🇲🇽', 256, 56);
+  ctx.fillText('🇲🇽 GRAN AVENIDA ROMPEVENTANAS 🇲🇽', 256, 56);
   ctx.fillStyle = '#fde047';
   ctx.font = 'bold 22px system-ui, sans-serif';
   ctx.fillText('¡Cuidado con la Policía y los Perritos del Techo!', 256, 98);
@@ -409,6 +535,50 @@ function createMexicanBannerSprite(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
+}
+
+function makeFacadeGeometry(
+  spanZ: number,
+  height: number,
+  thick: number,
+  twoStory: boolean
+): THREE.ExtrudeGeometry {
+  const hz = spanZ / 2;
+  const shape = new THREE.Shape();
+  shape.moveTo(-hz, 0);
+  shape.lineTo(hz, 0);
+  shape.lineTo(hz, height);
+  shape.lineTo(-hz, height);
+  shape.closePath();
+
+  const addHoleRect = (x0: number, x1: number, y0: number, y1: number) => {
+    const hole = new THREE.Path();
+    hole.moveTo(x0, y0);
+    hole.lineTo(x0, y1);
+    hole.lineTo(x1, y1);
+    hole.lineTo(x1, y0);
+    hole.closePath();
+    shape.holes.push(hole);
+  };
+
+  // 1st-floor window holes (world y=2.15 => local v=1.93; size 2.3 x 1.98)
+  addHoleRect(-5.15, -2.85, 0.94, 2.92);
+  addHoleRect(2.85, 5.15, 0.94, 2.92);
+
+  // Upper foyer glass cutout inside the doorway so warm interior hallway peeks through
+  addHoleRect(-0.56, 0.56, 1.56, 2.52);
+
+  if (twoStory) {
+    // 2nd-floor window holes (world y=6.2 => local v=5.98; size 2.1 x 1.78)
+    addHoleRect(-4.75, -2.65, 5.09, 6.87);
+    addHoleRect(2.65, 4.75, 5.09, 6.87);
+  }
+
+  return new THREE.ExtrudeGeometry(shape, {
+    depth: thick,
+    bevelEnabled: false,
+    steps: 1,
+  });
 }
 
 export function buildWindowDuelArena({
@@ -446,16 +616,17 @@ export function buildWindowDuelArena({
   const tomatoes: StreetStinkyTomato[] = [];
   const dogs: RooftopDogActor[] = [];
 
-  // 1. Stone Cobblestone Street + Sidewalks + End Barriers
+  // 1. Stone Cobblestone Street + Sidewalks + End Barriers (860m long!)
   const cobbleTex = tt(createCobblestoneTexture());
   cobbleTex.anisotropy = Math.min(8, maxAnisotropy);
   const cobbleMat = tm(new THREE.MeshStandardMaterial({ map: cobbleTex, roughness: 0.88 }));
   const sidewalkTex = tt(createSidewalkStoneTexture());
+  sidewalkTex.anisotropy = Math.min(8, maxAnisotropy);
   const sidewalkMat = tm(new THREE.MeshStandardMaterial({ map: sidewalkTex, roughness: 0.82 }));
   const curbMat = tm(new THREE.MeshStandardMaterial({ color: 0x9b8c7c, roughness: 0.85 }));
 
   const road = new THREE.Mesh(
-    tg(new THREE.PlaneGeometry(streetHalfWidth * 2 + 1.2, depth + 8)),
+    tg(new THREE.PlaneGeometry(streetHalfWidth * 2 + 1.2, depth + 12)),
     cobbleMat
   );
   road.rotation.x = -Math.PI / 2;
@@ -467,14 +638,14 @@ export function buildWindowDuelArena({
   const sideW = halfW - streetHalfWidth + 1.2;
   [-1, 1].forEach((side) => {
     const sw = new THREE.Mesh(
-      tg(new THREE.BoxGeometry(sideW, 0.22, depth + 8)),
+      tg(new THREE.BoxGeometry(sideW, 0.22, depth + 12)),
       sidewalkMat
     );
     const sx = cx + side * (streetHalfWidth + sideW / 2 - 0.2);
     sw.position.set(sx, 0.11, cz);
     sw.receiveShadow = true;
     const curb = new THREE.Mesh(
-      tg(new THREE.BoxGeometry(0.45, 0.26, depth + 8)),
+      tg(new THREE.BoxGeometry(0.45, 0.26, depth + 12)),
       curbMat
     );
     curb.position.set(cx + side * (streetHalfWidth - 0.1), 0.13, cz);
@@ -489,12 +660,12 @@ export function buildWindowDuelArena({
     });
   });
 
-  // North & South Mexican wrought-iron arches sealing the street arena
+  // North & South Mexican wrought-iron arches sealing the 860m street arena
   const bannerTex = tt(createMexicanBannerSprite());
   const bannerMat = tm(new THREE.MeshBasicMaterial({ map: bannerTex }));
   const stoneGateMat = tm(new THREE.MeshStandardMaterial({ color: 0xb99d7c, roughness: 0.82 }));
   [-1, 1].forEach((endSide) => {
-    const ez = cz + endSide * (halfD - 1.5);
+    const ez = cz + endSide * (halfD - 2.0);
     const pillarL = new THREE.Mesh(tg(new THREE.BoxGeometry(1.5, 6.4, 1.5)), stoneGateMat);
     pillarL.position.set(cx - streetHalfWidth - 0.8, 3.2, ez);
     const pillarR = pillarL.clone();
@@ -512,7 +683,7 @@ export function buildWindowDuelArena({
     group.add(pillarL, pillarR, lintel, lowFence);
   });
 
-  // 2. Mexican Colorful Houses (4 per side, 1 & 2 stories, ALL with doors, windows & walkable roofs!)
+  // 2. 80 Mexican Colorful Houses (40 per side, 1 & 2 stories, recessed illuminated 3D interiors!)
   const housePalette = [
     0xd96441, // Terracotta
     0xd93b7a, // Rosa Mexicano / Bugambilia
@@ -523,8 +694,20 @@ export function buildWindowDuelArena({
     0xf0dbc0, // Crema Colonial
     0x1b9aa0, // Turquesa Colonial
   ];
+  const curtainPalette = [0xfef3c7, 0xf43f5e, 0x0ea5e9, 0xf59e0b, 0x10b981, 0xa855f7];
+
   const doorWoodMat = tm(new THREE.MeshStandardMaterial({ color: 0x5c3419, roughness: 0.72 }));
   const doorTrimMat = tm(new THREE.MeshStandardMaterial({ color: 0x3b2210, roughness: 0.75 }));
+  const doorGlassMat = tm(
+    new THREE.MeshStandardMaterial({
+      color: 0xffebb5,
+      emissive: 0xffc663,
+      emissiveIntensity: 0.75,
+      transparent: true,
+      opacity: 0.62,
+      roughness: 0.15,
+    })
+  );
   const frameWoodMat = tm(new THREE.MeshStandardMaterial({ color: 0x61381c, roughness: 0.65 }));
   const stairStoneMat = tm(new THREE.MeshStandardMaterial({ color: 0xb6a28c, roughness: 0.82 }));
   const ironRailMat = tm(new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.65, roughness: 0.35 }));
@@ -534,7 +717,82 @@ export function buildWindowDuelArena({
   const flowerLeavesMat = tm(new THREE.MeshStandardMaterial({ color: 0x2f8f46, roughness: 0.7 }));
   const flowerPinkMat = tm(new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.55 }));
 
+  const instancedWallMat = tm(
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 })
+  );
+  const interiorWallTex = tt(createInteriorRoomTexture());
+  interiorWallTex.anisotropy = Math.min(8, maxAnisotropy);
+  const interiorWallMat = tm(
+    new THREE.MeshStandardMaterial({
+      map: interiorWallTex,
+      emissive: 0xffd28a,
+      emissiveMap: interiorWallTex,
+      emissiveIntensity: 0.72,
+      roughness: 0.88,
+    })
+  );
+  const interiorSideMat = tm(
+    new THREE.MeshStandardMaterial({
+      color: 0x6e3f21,
+      emissive: 0x43200a,
+      emissiveIntensity: 0.45,
+      roughness: 0.9,
+    })
+  );
+  const curtainMat = tm(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0x3b2412,
+      emissiveIntensity: 0.25,
+      roughness: 0.92,
+    })
+  );
+  const lampShadeMat = tm(
+    new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.45,
+      roughness: 0.45,
+    })
+  );
+  const lampBulbMat = tm(
+    new THREE.MeshBasicMaterial({
+      color: 0xfff3b0,
+    })
+  );
+  const furnitureMat = tm(
+    new THREE.MeshStandardMaterial({
+      color: 0x4a2915,
+      emissive: 0x2a1408,
+      emissiveIntensity: 0.3,
+      roughness: 0.78,
+    })
+  );
+  const warmGlowMat = tm(
+    new THREE.MeshBasicMaterial({
+      color: 0xffd678,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    })
+  );
+
+  // Shared translucent glass materials (only 4 materials for all 240 windows!)
   const glassTints = [0x8fe6ff, 0xa5f3fc, 0xbae6fd, 0xfde68a];
+  const glassMats = glassTints.map((tint) =>
+    tm(
+      new THREE.MeshStandardMaterial({
+        color: tint,
+        emissive: tint,
+        emissiveIntensity: 0.12,
+        transparent: true,
+        opacity: 0.38,
+        roughness: 0.08,
+        metalness: 0.22,
+        depthWrite: false,
+      })
+    )
+  );
   const breakStyles: WindowBreakStyle[] = [
     'starburst',
     'cascade',
@@ -542,6 +800,37 @@ export function buildWindowDuelArena({
     'spiral_blast',
   ];
 
+  // Shared geometries for breakable window panes & crossbars
+  const glassGeo1 = tg(new THREE.BoxGeometry(2.24, 1.92, 0.06));
+  const glassGeo2 = tg(new THREE.BoxGeometry(2.04, 1.72, 0.06));
+  const mullionVGeo1 = tg(new THREE.BoxGeometry(0.06, 1.92, 0.09));
+  const mullionHGeo1 = tg(new THREE.BoxGeometry(2.24, 0.06, 0.09));
+  const mullionVGeo2 = tg(new THREE.BoxGeometry(0.06, 1.72, 0.09));
+  const mullionHGeo2 = tg(new THREE.BoxGeometry(2.04, 0.06, 0.09));
+
+  const houseCountPerSide = 40;
+  const totalHouses = houseCountPerSide * 2; // 80 houses
+  const houseStepZ = 20.8;
+  const bodyDepth = 15.0;
+  const houseW = 10.6;
+  const facadeThick = 0.34;
+  const recessDepth = 1.45;
+  const backCoreW = houseW - facadeThick - recessDepth; // 8.81m structural core
+  const zFirst = -((houseCountPerSide - 1) * houseStepZ) / 2;
+
+  interface HouseBuildRecord {
+    houseIdx: number;
+    sideIdx: number;
+    isTwoStory: boolean;
+    houseCenterX: number;
+    frontWallX: number;
+    facingSign: number;
+    hz: number;
+    houseH: number;
+    roofY: number;
+    colorHex: number;
+  }
+  const houses: HouseBuildRecord[] = [];
   const roofSpecs: Array<{
     x: number;
     y: number;
@@ -550,9 +839,26 @@ export function buildWindowDuelArena({
     hasDog: boolean;
   }> = [];
 
-  const houseCountPerSide = 4;
-  const houseSpanZ = 17.5;
-  const zStarts = [-26.5, -8.8, 8.8, 26.5];
+  // Collect window positions & build individual lightweight breakable glass/mullions
+  const frameInstances: Array<{
+    wx: number;
+    wy: number;
+    wz: number;
+    yaw: number;
+    floor: 1 | 2;
+  }> = [];
+  const curtainInstances: Array<{
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    h: number;
+    col: number;
+  }> = [];
+  const lampInstances: Array<{ x: number; y: number; z: number }> = [];
+  const furnitureInstances: Array<{ x: number; y: number; z: number; yaw: number }> = [];
+  const stairInstances: Array<{ x: number; y: number; z: number; w: number; h: number; d: number }> =
+    [];
 
   const addDestructibleWindow = (
     houseIdx: number,
@@ -560,52 +866,54 @@ export function buildWindowDuelArena({
     wx: number,
     wy: number,
     wz: number,
-    facingSign: number
+    facingSign: number,
+    curtainHex: number
   ) => {
     const idx = windows.length;
-    const tint = glassTints[idx % glassTints.length];
+    const tintIdx = idx % glassTints.length;
+    const tint = glassTints[tintIdx];
     const breakStyle = breakStyles[idx % breakStyles.length];
+    const yaw = facingSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+
     const fg = new THREE.Group();
     fg.position.set(wx, wy, wz);
-    fg.rotation.y = facingSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+    fg.rotation.y = yaw;
 
-    const wW = floor === 2 ? 2.15 : 2.35;
-    const wH = floor === 2 ? 1.85 : 2.05;
-
-    // Outer colonial wood frame (4 bars)
-    const topBar = new THREE.Mesh(tg(new THREE.BoxGeometry(wW + 0.24, 0.16, 0.22)), frameWoodMat);
-    topBar.position.set(0, wH / 2 + 0.04, 0);
-    const botSill = new THREE.Mesh(tg(new THREE.BoxGeometry(wW + 0.36, 0.2, 0.34)), stairStoneMat);
-    botSill.position.set(0, -wH / 2 - 0.05, 0.06);
-    const leftBar = new THREE.Mesh(tg(new THREE.BoxGeometry(0.15, wH, 0.22)), frameWoodMat);
-    leftBar.position.set(-wW / 2 - 0.04, 0, 0);
-    const rightBar = leftBar.clone();
-    rightBar.position.set(wW / 2 + 0.04, 0, 0);
-    fg.add(topBar, botSill, leftBar, rightBar);
-
-    // Translucent glass pane
-    const glassMat = tm(
-      new THREE.MeshStandardMaterial({
-        color: tint,
-        emissive: tint,
-        emissiveIntensity: 0.24,
-        transparent: true,
-        opacity: 0.78,
-        roughness: 0.12,
-        metalness: 0.25,
-      })
-    );
-    const glassMesh = new THREE.Mesh(tg(new THREE.BoxGeometry(wW - 0.06, wH - 0.06, 0.07)), glassMat);
+    const glassMesh = new THREE.Mesh(floor === 2 ? glassGeo2 : glassGeo1, glassMats[tintIdx]);
     fg.add(glassMesh);
 
-    // Mullions (window crossbars)
     const mullionsGroup = new THREE.Group();
-    const vBar = new THREE.Mesh(tg(new THREE.BoxGeometry(0.06, wH - 0.06, 0.1)), frameWoodMat);
-    const hBar = new THREE.Mesh(tg(new THREE.BoxGeometry(wW - 0.06, 0.06, 0.1)), frameWoodMat);
+    const vBar = new THREE.Mesh(floor === 2 ? mullionVGeo2 : mullionVGeo1, frameWoodMat);
+    const hBar = new THREE.Mesh(floor === 2 ? mullionHGeo2 : mullionHGeo1, frameWoodMat);
     mullionsGroup.add(vBar, hBar);
     fg.add(mullionsGroup);
 
     group.add(fg);
+
+    frameInstances.push({ wx, wy, wz, yaw, floor });
+
+    // 3D Interior Curtains flanking left & right inside the window recess
+    const curtX = wx - facingSign * 0.42;
+    const curtH = floor === 2 ? 1.72 : 1.92;
+    curtainInstances.push(
+      { x: curtX, y: wy, z: wz - (floor === 2 ? 0.88 : 0.96), yaw, h: curtH, col: curtainHex },
+      { x: curtX, y: wy, z: wz + (floor === 2 ? 0.88 : 0.96), yaw, h: curtH, col: curtainHex }
+    );
+
+    // 3D Hanging Pendant Lamp glowing warmly inside the room
+    lampInstances.push({
+      x: wx - facingSign * 0.86,
+      y: wy + (floor === 2 ? 0.48 : 0.56),
+      z: wz,
+    });
+
+    // 3D Interior Table / Plant / Sofa silhouette inside the room for parallax depth
+    furnitureInstances.push({
+      x: wx - facingSign * 1.15,
+      y: wy - (floor === 2 ? 0.58 : 0.72),
+      z: wz + (idx % 2 === 0 ? 0.25 : -0.25),
+      yaw,
+    });
 
     windows.push({
       index: idx,
@@ -628,59 +936,43 @@ export function buildWindowDuelArena({
 
   let houseIdx = 0;
   [-1, 1].forEach((side, sideIdx) => {
-    const facingSign = -side; // West houses face East (+1), East houses face West (-1)
-    const houseW = 10.6;
+    const facingSign = -side;
     const houseCenterX = cx + side * (streetHalfWidth + 3.2 + houseW / 2);
     const frontWallX = houseCenterX + facingSign * (houseW / 2);
 
     for (let i = 0; i < houseCountPerSide; i++) {
-      const hz = cz + zStarts[i];
-      const isTwoStory = (i + sideIdx) % 2 === 0 || i === 1;
+      const hz = cz + zFirst + i * houseStepZ;
+      const isTwoStory = (i + sideIdx) % 2 === 0 || i % 3 === 1;
       const houseH = isTwoStory ? 8.2 : 4.6;
+      const roofY = 0.22 + houseH;
       const colorHex = housePalette[(houseIdx * 3 + sideIdx) % housePalette.length];
-      const wallMat = tm(new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.85 }));
+      const curtainHex = curtainPalette[(houseIdx + sideIdx * 2) % curtainPalette.length];
 
-      // Main house mass
-      const body = new THREE.Mesh(
-        tg(new THREE.BoxGeometry(houseW, houseH, houseSpanZ - 2.6)),
-        wallMat
-      );
-      body.position.set(houseCenterX, 0.22 + houseH / 2, hz);
-      body.castShadow = true;
-      body.receiveShadow = true;
-      group.add(body);
+      houses.push({
+        houseIdx,
+        sideIdx,
+        isTwoStory,
+        houseCenterX,
+        frontWallX,
+        facingSign,
+        hz,
+        houseH,
+        roofY,
+        colorHex,
+      });
 
       const hMinX = houseCenterX - houseW / 2;
       const hMaxX = houseCenterX + houseW / 2;
-      const hMinZ = hz - (houseSpanZ - 2.6) / 2;
-      const hMaxZ = hz + (houseSpanZ - 2.6) / 2;
+      const hMinZ = hz - bodyDepth / 2;
+      const hMaxZ = hz + bodyDepth / 2;
       solidBoxes.push({
         minX: hMinX,
         maxX: hMaxX,
         minY: 0.2,
-        maxY: 0.22 + houseH,
+        maxY: roofY,
         minZ: hMinZ,
         maxZ: hMaxZ,
       });
-
-      // Walkable Mexican tiled rooftop ("azotea")
-      const roofY = 0.22 + houseH;
-      const roofDeck = new THREE.Mesh(
-        tg(new THREE.BoxGeometry(houseW - 0.15, 0.18, houseSpanZ - 2.75)),
-        terraceTileMat
-      );
-      roofDeck.position.set(houseCenterX, roofY + 0.04, hz);
-      roofDeck.receiveShadow = true;
-      group.add(roofDeck);
-
-      // Low Mexican pretil parapet on back and sides
-      const parapetFront = new THREE.Mesh(
-        tg(new THREE.BoxGeometry(0.28, 0.55, houseSpanZ - 2.6)),
-        parapetMat
-      );
-      parapetFront.position.set(frontWallX - facingSign * 0.14, roofY + 0.35, hz);
-      group.add(parapetFront);
-
       walkSurfaces.push({
         minX: hMinX - 0.2,
         maxX: hMaxX + 0.2,
@@ -689,52 +981,31 @@ export function buildWindowDuelArena({
         getY: () => roofY + 0.13,
       });
 
-      // Wooden colonial Door on every house (center)
-      const doorFrame = new THREE.Mesh(
-        tg(new THREE.BoxGeometry(0.22, 2.75, 1.8)),
-        doorTrimMat
-      );
-      doorFrame.position.set(frontWallX + facingSign * 0.05, 1.6, hz);
-      const doorPanel = new THREE.Mesh(
-        tg(new THREE.BoxGeometry(0.24, 2.55, 1.52)),
-        doorWoodMat
-      );
-      doorPanel.position.set(frontWallX + facingSign * 0.08, 1.5, hz);
-      group.add(doorFrame, doorPanel);
-
-      // Colonial flower pots flanking the door
-      [-1.5, 1.5].forEach((pzOff) => {
-        const pot = new THREE.Mesh(tg(new THREE.CylinderGeometry(0.26, 0.18, 0.42, 8)), potClayMat);
-        pot.position.set(frontWallX + facingSign * 0.45, 0.43, hz + pzOff);
-        const bush = new THREE.Mesh(tg(new THREE.SphereGeometry(0.32, 7, 6)), flowerLeavesMat);
-        bush.position.set(frontWallX + facingSign * 0.45, 0.72, hz + pzOff);
-        const bloom = new THREE.Mesh(tg(new THREE.SphereGeometry(0.14, 6, 5)), flowerPinkMat);
-        bloom.position.set(frontWallX + facingSign * 0.52, 0.92, hz + pzOff);
-        group.add(pot, bush, bloom);
-      });
-
       // 2 Breakable Ground-Floor Windows flanking the door (always reachable!)
-      addDestructibleWindow(houseIdx, 1, frontWallX + facingSign * 0.08, 2.15, hz - 4.0, facingSign);
-      addDestructibleWindow(houseIdx, 1, frontWallX + facingSign * 0.08, 2.15, hz + 4.0, facingSign);
+      addDestructibleWindow(
+        houseIdx,
+        1,
+        frontWallX - facingSign * 0.12,
+        2.15,
+        hz - 4.0,
+        facingSign,
+        curtainHex
+      );
+      addDestructibleWindow(
+        houseIdx,
+        1,
+        frontWallX - facingSign * 0.12,
+        2.15,
+        hz + 4.0,
+        facingSign,
+        curtainHex
+      );
 
-      // 2nd Floor Windows + Balcony + Exterior Stone Stairs on every 2-story house!
       if (isTwoStory) {
-        // Walkable upper balcony ledge so players can walk along 2nd-floor windows & up to the roof!
         const balcY = 4.65;
         const balcW = 2.0;
-        const balcD = houseSpanZ - 3.0;
+        const balcD = bodyDepth - 0.4;
         const balcX = frontWallX + facingSign * (balcW / 2);
-        const balcMesh = new THREE.Mesh(
-          tg(new THREE.BoxGeometry(balcW, 0.24, balcD)),
-          parapetMat
-        );
-        balcMesh.position.set(balcX, balcY, hz);
-        const railFront = new THREE.Mesh(
-          tg(new THREE.BoxGeometry(0.08, 0.72, balcD)),
-          ironRailMat
-        );
-        railFront.position.set(frontWallX + facingSign * (balcW - 0.08), balcY + 0.45, hz);
-        group.add(balcMesh, railFront);
 
         walkSurfaces.push({
           minX: balcX - balcW / 2,
@@ -745,24 +1016,35 @@ export function buildWindowDuelArena({
         });
 
         // 2nd-floor breakable windows (bonus 2 pts!)
-        addDestructibleWindow(houseIdx, 2, frontWallX + facingSign * 0.08, 6.2, hz - 3.7, facingSign);
-        addDestructibleWindow(houseIdx, 2, frontWallX + facingSign * 0.08, 6.2, hz + 3.7, facingSign);
+        addDestructibleWindow(
+          houseIdx,
+          2,
+          frontWallX - facingSign * 0.12,
+          6.2,
+          hz - 3.7,
+          facingSign,
+          curtainHex
+        );
+        addDestructibleWindow(
+          houseIdx,
+          2,
+          frontWallX - facingSign * 0.12,
+          6.2,
+          hz + 3.7,
+          facingSign,
+          curtainHex
+        );
 
-        // Exterior ramp/staircase connecting sidewalk (0.22m) -> 2nd-floor balcony (4.77m) -> rooftop (8.55m)
+        // Exterior staircase connecting sidewalk (0.22m) -> 2nd-floor balcony (4.77m) -> rooftop (8.55m)
         const sX = frontWallX + facingSign * 1.1;
         const lowerRampZ0 = hz + balcD / 2 + 0.2;
-        const lowerRampZ1 = lowerRampZ0 + 5.4;
-        const stepCount = 10;
+        const lowerRampZ1 = lowerRampZ0 + 5.1;
+        const stepCount = 9;
         for (let s = 0; s < stepCount; s++) {
           const frac = (s + 0.5) / stepCount;
           const sy = 0.22 + frac * (balcY + 0.12 - 0.22);
           const sz = THREE.MathUtils.lerp(lowerRampZ1, lowerRampZ0, frac);
-          const stepMesh = new THREE.Mesh(
-            tg(new THREE.BoxGeometry(1.5, 0.38, 0.62)),
-            stairStoneMat
-          );
-          stepMesh.position.set(sX, sy - 0.15, sz);
-          group.add(stepMesh);
+          stairInstances.push({ x: sX, y: sy - 0.15, z: sz, w: 1.5, h: 0.38, d: 0.62 });
         }
         walkSurfaces.push({
           minX: sX - 0.85,
@@ -779,21 +1061,15 @@ export function buildWindowDuelArena({
           },
         });
 
-        // Upper ramp along back side of balcony up to rooftop
         const upperZ0 = hz - balcD / 2;
         const upperZ1 = hz + balcD / 2 - 2.0;
         const roofRampX = frontWallX + facingSign * 0.85;
-        const uSteps = 8;
+        const uSteps = 7;
         for (let s = 0; s < uSteps; s++) {
           const frac = (s + 0.5) / uSteps;
           const sy = balcY + 0.12 + frac * (roofY + 0.13 - (balcY + 0.12));
           const sz = THREE.MathUtils.lerp(upperZ1, upperZ0, frac);
-          const uMesh = new THREE.Mesh(
-            tg(new THREE.BoxGeometry(1.2, 0.34, 0.65)),
-            stairStoneMat
-          );
-          uMesh.position.set(roofRampX, sy - 0.15, sz);
-          group.add(uMesh);
+          stairInstances.push({ x: roofRampX, y: sy - 0.15, z: sz, w: 1.2, h: 0.34, d: 0.65 });
         }
         walkSurfaces.push({
           minX: roofRampX - 0.7,
@@ -816,106 +1092,518 @@ export function buildWindowDuelArena({
         y: roofY + 0.14,
         z: hz,
         facingSign,
-        hasDog: i === 0 || i === 2,
+        hasDog: i % 5 === 1, // 8 dogs per side = 16 dogs spaced cleanly along 860m!
       });
 
       houseIdx++;
     }
   });
 
-  // 3. Festive Mexican Papel Picado Banners overhead across the street
-  const picadoColors = [0xff2e7a, 0x22c55e, 0xfacc15, 0x06b6d4, 0xf97316, 0xa855f7];
-  const picadoMats = picadoColors.map((col) =>
-    tm(new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide }))
-  );
-  const ropeMat = tm(new THREE.MeshBasicMaterial({ color: 0xfef3c7 }));
-  const picadoGroups: THREE.Group[] = [];
-  [-28, -14, 0, 14, 28].forEach((pz, rowIdx) => {
-    const pg = new THREE.Group();
-    const yBase = 8.9 + (rowIdx % 2) * 0.7;
-    const stringMesh = new THREE.Mesh(
-      tg(new THREE.CylinderGeometry(0.03, 0.03, streetHalfWidth * 2 + 7, 6)),
-      ropeMat
-    );
-    stringMesh.rotation.z = Math.PI / 2;
-    stringMesh.position.set(cx, yBase, cz + pz);
-    pg.add(stringMesh);
+  // --- InstancedMesh Batch Creation (blazingly fast draw calls across 80 houses!) ---
+  const dummy = new THREE.Object3D();
+  const tmpColor = new THREE.Color();
+  const twoStoryHouses = houses.filter((h) => h.isTwoStory);
+  const oneStoryHouses = houses.filter((h) => !h.isTwoStory);
 
-    const flags = 13;
-    for (let f = 0; f < flags; f++) {
-      const fx = cx - streetHalfWidth - 2.6 + (f / (flags - 1)) * (streetHalfWidth * 2 + 5.2);
-      const sag = Math.sin((f / (flags - 1)) * Math.PI) * 0.65;
-      const flag = new THREE.Mesh(
-        tg(new THREE.PlaneGeometry(0.95, 0.72)),
-        picadoMats[(f + rowIdx) % picadoMats.length]
-      );
-      flag.position.set(fx, yBase - 0.36 - sag, cz + pz);
-      flag.name = 'PicadoFlag';
-      pg.add(flag);
+  // A. Rear structural masses + interior side seal piers + facades with true architectural window holes
+  const rearBodyIM = new THREE.InstancedMesh(
+    tg(new THREE.BoxGeometry(backCoreW, 1, bodyDepth)),
+    instancedWallMat,
+    totalHouses
+  );
+  rearBodyIM.castShadow = true;
+  rearBodyIM.receiveShadow = true;
+  houses.forEach((h, idx) => {
+    const coreCenterX = h.frontWallX - h.facingSign * (facadeThick + recessDepth + backCoreW / 2);
+    dummy.position.set(coreCenterX, 0.22 + h.houseH / 2, h.hz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, h.houseH, 1);
+    dummy.updateMatrix();
+    rearBodyIM.setMatrixAt(idx, dummy.matrix);
+    rearBodyIM.setColorAt(idx, tmpColor.setHex(h.colorHex));
+  });
+  rearBodyIM.instanceMatrix.needsUpdate = true;
+  if (rearBodyIM.instanceColor) rearBodyIM.instanceColor.needsUpdate = true;
+  rearBodyIM.computeBoundingSphere();
+  group.add(rearBodyIM);
+
+  // Seal the left & right side ends of the 1.45m recessed interior alcove so no gaps show at oblique angles
+  const sideWingIM = new THREE.InstancedMesh(
+    tg(new THREE.BoxGeometry(recessDepth + 0.08, 1, 0.36)),
+    interiorSideMat,
+    totalHouses * 2
+  );
+  let swIdx = 0;
+  houses.forEach((h) => {
+    const wingX = h.frontWallX - h.facingSign * (facadeThick + recessDepth / 2);
+    [-1, 1].forEach((endS) => {
+      dummy.position.set(wingX, 0.22 + h.houseH / 2, h.hz + endS * (bodyDepth / 2 - 0.18));
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, h.houseH, 1);
+      dummy.updateMatrix();
+      sideWingIM.setMatrixAt(swIdx++, dummy.matrix);
+    });
+  });
+  sideWingIM.instanceMatrix.needsUpdate = true;
+  sideWingIM.computeBoundingSphere();
+  group.add(sideWingIM);
+
+  // 1-Story & 2-Story Extruded Facades with real rectangular window & door-glass cutouts!
+  const buildFacadeInstanced = (list: HouseBuildRecord[], twoStory: boolean) => {
+    if (list.length === 0) return;
+    const fGeo = tg(makeFacadeGeometry(bodyDepth, twoStory ? 8.2 : 4.6, facadeThick, twoStory));
+    const fIM = new THREE.InstancedMesh(fGeo, instancedWallMat, list.length);
+    fIM.castShadow = true;
+    fIM.receiveShadow = true;
+    list.forEach((h, idx) => {
+      dummy.position.set(h.frontWallX - h.facingSign * facadeThick, 0.22, h.hz);
+      dummy.rotation.set(0, h.facingSign > 0 ? Math.PI / 2 : -Math.PI / 2, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      fIM.setMatrixAt(idx, dummy.matrix);
+      fIM.setColorAt(idx, tmpColor.setHex(h.colorHex));
+    });
+    fIM.instanceMatrix.needsUpdate = true;
+    if (fIM.instanceColor) fIM.instanceColor.needsUpdate = true;
+    fIM.computeBoundingSphere();
+    group.add(fIM);
+  };
+  buildFacadeInstanced(oneStoryHouses, false);
+  buildFacadeInstanced(twoStoryHouses, true);
+
+  // B. Interior Illuminated Room Backdrops (1st floor on all 80 houses + 2nd floor on 40 houses)
+  const roomDropRecords: Array<{ x: number; y: number; z: number; yaw: number }> = [];
+  houses.forEach((h) => {
+    const yaw = h.facingSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+    const rx = h.frontWallX - h.facingSign * (facadeThick + recessDepth - 0.08);
+    roomDropRecords.push({ x: rx, y: 2.32, z: h.hz, yaw });
+    if (h.isTwoStory) {
+      roomDropRecords.push({ x: rx, y: 6.25, z: h.hz, yaw });
     }
-    group.add(pg);
-    picadoGroups.push(pg);
+  });
+  const roomBackdropIM = new THREE.InstancedMesh(
+    tg(new THREE.PlaneGeometry(bodyDepth - 0.6, 3.85)),
+    interiorWallMat,
+    roomDropRecords.length
+  );
+  roomDropRecords.forEach((rd, idx) => {
+    dummy.position.set(rd.x, rd.y, rd.z);
+    dummy.rotation.set(0, rd.yaw, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    roomBackdropIM.setMatrixAt(idx, dummy.matrix);
+  });
+  roomBackdropIM.instanceMatrix.needsUpdate = true;
+  roomBackdropIM.computeBoundingSphere();
+  group.add(roomBackdropIM);
+
+  // Animated warm indoor window glow planes (subtle living-room warmth inside each house!)
+  const warmGlowPlanes: Array<{ x: number; y: number; z: number; yaw: number }> = [];
+  windows.forEach((w, idx) => {
+    if (idx % 2 === 0) {
+      warmGlowPlanes.push({
+        x: w.x - w.normalX * 0.95,
+        y: w.y,
+        z: w.z,
+        yaw: w.normalX > 0 ? Math.PI / 2 : -Math.PI / 2,
+      });
+    }
+  });
+  const warmGlowIM = new THREE.InstancedMesh(
+    tg(new THREE.PlaneGeometry(1.9, 1.6)),
+    warmGlowMat,
+    warmGlowPlanes.length
+  );
+  warmGlowPlanes.forEach((gp, idx) => {
+    dummy.position.set(gp.x, gp.y, gp.z);
+    dummy.rotation.set(0, gp.yaw, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    warmGlowIM.setMatrixAt(idx, dummy.matrix);
+  });
+  warmGlowIM.instanceMatrix.needsUpdate = true;
+  warmGlowIM.computeBoundingSphere();
+  group.add(warmGlowIM);
+
+  // C. Interior 3D Curtains, Pendant Lamps & Furniture Silhouettes
+  const curtainIM = new THREE.InstancedMesh(
+    tg(new THREE.BoxGeometry(0.42, 1, 0.14)),
+    curtainMat,
+    curtainInstances.length
+  );
+  curtainInstances.forEach((ci, idx) => {
+    dummy.position.set(ci.x, ci.y, ci.z);
+    dummy.rotation.set(0, ci.yaw, 0);
+    dummy.scale.set(1, ci.h, 1);
+    dummy.updateMatrix();
+    curtainIM.setMatrixAt(idx, dummy.matrix);
+    curtainIM.setColorAt(idx, tmpColor.setHex(ci.col));
+  });
+  curtainIM.instanceMatrix.needsUpdate = true;
+  if (curtainIM.instanceColor) curtainIM.instanceColor.needsUpdate = true;
+  curtainIM.computeBoundingSphere();
+  group.add(curtainIM);
+
+  const lampShadeIM = new THREE.InstancedMesh(
+    tg(new THREE.ConeGeometry(0.28, 0.24, 8)),
+    lampShadeMat,
+    lampInstances.length
+  );
+  const lampBulbIM = new THREE.InstancedMesh(
+    tg(new THREE.SphereGeometry(0.12, 7, 6)),
+    lampBulbMat,
+    lampInstances.length
+  );
+  lampInstances.forEach((li, idx) => {
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.position.set(li.x, li.y, li.z);
+    dummy.updateMatrix();
+    lampShadeIM.setMatrixAt(idx, dummy.matrix);
+    dummy.position.set(li.x, li.y - 0.12, li.z);
+    dummy.updateMatrix();
+    lampBulbIM.setMatrixAt(idx, dummy.matrix);
+  });
+  lampShadeIM.instanceMatrix.needsUpdate = true;
+  lampBulbIM.instanceMatrix.needsUpdate = true;
+  lampShadeIM.computeBoundingSphere();
+  lampBulbIM.computeBoundingSphere();
+  group.add(lampShadeIM, lampBulbIM);
+
+  const furnIM = new THREE.InstancedMesh(
+    tg(new THREE.BoxGeometry(1.1, 0.68, 0.55)),
+    furnitureMat,
+    furnitureInstances.length
+  );
+  furnitureInstances.forEach((fi, idx) => {
+    dummy.position.set(fi.x, fi.y, fi.z);
+    dummy.rotation.set(0, fi.yaw, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    furnIM.setMatrixAt(idx, dummy.matrix);
+  });
+  furnIM.instanceMatrix.needsUpdate = true;
+  furnIM.computeBoundingSphere();
+  group.add(furnIM);
+
+  // D. Rooftops, Parapets, Doors (with glowing upper glass!), Flower Pots, Balconies & Stairs
+  const roofDeckIM = new THREE.InstancedMesh(
+    tg(new THREE.BoxGeometry(houseW - 0.15, 0.18, bodyDepth - 0.15)),
+    terraceTileMat,
+    totalHouses
+  );
+  const parapetIM = new THREE.InstancedMesh(
+    tg(new THREE.BoxGeometry(0.28, 0.55, bodyDepth)),
+    parapetMat,
+    totalHouses
+  );
+  const doorFrameIM = new THREE.InstancedMesh(
+    tg(new THREE.BoxGeometry(0.24, 2.75, 1.56)),
+    doorTrimMat,
+    totalHouses
+  );
+  const doorLowerWoodIM = new THREE.InstancedMesh(
+    tg(new THREE.BoxGeometry(0.22, 1.54, 1.24)),
+    doorWoodMat,
+    totalHouses
+  );
+  const doorUpperGlassIM = new THREE.InstancedMesh(
+    tg(new THREE.BoxGeometry(0.1, 1.05, 1.18)),
+    doorGlassMat,
+    totalHouses
+  );
+  const potIM = new THREE.InstancedMesh(
+    tg(new THREE.CylinderGeometry(0.26, 0.18, 0.42, 8)),
+    potClayMat,
+    totalHouses * 2
+  );
+  const bushIM = new THREE.InstancedMesh(
+    tg(new THREE.SphereGeometry(0.32, 7, 6)),
+    flowerLeavesMat,
+    totalHouses * 2
+  );
+  const bloomIM = new THREE.InstancedMesh(
+    tg(new THREE.SphereGeometry(0.14, 6, 5)),
+    flowerPinkMat,
+    totalHouses * 2
+  );
+
+  houses.forEach((h, idx) => {
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+
+    dummy.position.set(h.houseCenterX, h.roofY + 0.04, h.hz);
+    dummy.updateMatrix();
+    roofDeckIM.setMatrixAt(idx, dummy.matrix);
+
+    dummy.position.set(h.frontWallX - h.facingSign * 0.14, h.roofY + 0.35, h.hz);
+    dummy.updateMatrix();
+    parapetIM.setMatrixAt(idx, dummy.matrix);
+
+    dummy.position.set(h.frontWallX + h.facingSign * 0.03, 1.6, h.hz);
+    dummy.updateMatrix();
+    doorFrameIM.setMatrixAt(idx, dummy.matrix);
+
+    dummy.position.set(h.frontWallX + h.facingSign * 0.06, 0.99, h.hz);
+    dummy.updateMatrix();
+    doorLowerWoodIM.setMatrixAt(idx, dummy.matrix);
+
+    dummy.position.set(h.frontWallX - h.facingSign * 0.06, 2.26, h.hz);
+    dummy.updateMatrix();
+    doorUpperGlassIM.setMatrixAt(idx, dummy.matrix);
+
+    [-1.4, 1.4].forEach((pzOff, pi) => {
+      const pid = idx * 2 + pi;
+      dummy.position.set(h.frontWallX + h.facingSign * 0.45, 0.43, h.hz + pzOff);
+      dummy.updateMatrix();
+      potIM.setMatrixAt(pid, dummy.matrix);
+
+      dummy.position.set(h.frontWallX + h.facingSign * 0.45, 0.72, h.hz + pzOff);
+      dummy.updateMatrix();
+      bushIM.setMatrixAt(pid, dummy.matrix);
+
+      dummy.position.set(h.frontWallX + h.facingSign * 0.52, 0.92, h.hz + pzOff);
+      dummy.updateMatrix();
+      bloomIM.setMatrixAt(pid, dummy.matrix);
+    });
+  });
+  [
+    roofDeckIM,
+    parapetIM,
+    doorFrameIM,
+    doorLowerWoodIM,
+    doorUpperGlassIM,
+    potIM,
+    bushIM,
+    bloomIM,
+  ].forEach((im) => {
+    im.instanceMatrix.needsUpdate = true;
+    im.computeBoundingSphere();
+    group.add(im);
   });
 
-  // 4. Rooftop Dogs ("perritos en el techo") peeking down & ready to be petted by spectators!
+  // Balconies & Iron Rails for 2-story houses
+  if (twoStoryHouses.length > 0) {
+    const balcY = 4.65;
+    const balcW = 2.0;
+    const balcD = bodyDepth - 0.4;
+    const balcIM = new THREE.InstancedMesh(
+      tg(new THREE.BoxGeometry(balcW, 0.24, balcD)),
+      parapetMat,
+      twoStoryHouses.length
+    );
+    const railIM = new THREE.InstancedMesh(
+      tg(new THREE.BoxGeometry(0.08, 0.72, balcD)),
+      ironRailMat,
+      twoStoryHouses.length
+    );
+    twoStoryHouses.forEach((h, idx) => {
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(h.frontWallX + h.facingSign * (balcW / 2), balcY, h.hz);
+      dummy.updateMatrix();
+      balcIM.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(h.frontWallX + h.facingSign * (balcW - 0.08), balcY + 0.45, h.hz);
+      dummy.updateMatrix();
+      railIM.setMatrixAt(idx, dummy.matrix);
+    });
+    balcIM.instanceMatrix.needsUpdate = true;
+    railIM.instanceMatrix.needsUpdate = true;
+    balcIM.computeBoundingSphere();
+    railIM.computeBoundingSphere();
+    group.add(balcIM, railIM);
+  }
+
+  // Stair Steps
+  if (stairInstances.length > 0) {
+    const stairIM = new THREE.InstancedMesh(
+      tg(new THREE.BoxGeometry(1, 1, 1)),
+      stairStoneMat,
+      stairInstances.length
+    );
+    stairInstances.forEach((st, idx) => {
+      dummy.position.set(st.x, st.y, st.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(st.w, st.h, st.d);
+      dummy.updateMatrix();
+      stairIM.setMatrixAt(idx, dummy.matrix);
+    });
+    stairIM.instanceMatrix.needsUpdate = true;
+    stairIM.computeBoundingSphere();
+    group.add(stairIM);
+  }
+
+  // Window Wooden Outer Frames & Stone Sills (Instanced!)
+  const makeWindowFrameGeo = (wW: number, wH: number) => {
+    const hw = wW / 2 + 0.12;
+    const hh = wH / 2 + 0.12;
+    const iw = wW / 2 - 0.02;
+    const ih = wH / 2 - 0.02;
+    const s = new THREE.Shape();
+    s.moveTo(-hw, -hh);
+    s.lineTo(hw, -hh);
+    s.lineTo(hw, hh);
+    s.lineTo(-hw, hh);
+    s.closePath();
+    const hole = new THREE.Path();
+    hole.moveTo(-iw, -ih);
+    hole.lineTo(-iw, ih);
+    hole.lineTo(iw, ih);
+    hole.lineTo(iw, -ih);
+    hole.closePath();
+    s.holes.push(hole);
+    const geo = new THREE.ExtrudeGeometry(s, { depth: 0.24, bevelEnabled: false });
+    geo.translate(0, 0, -0.12);
+    return geo;
+  };
+  const frames1 = frameInstances.filter((f) => f.floor === 1);
+  const frames2 = frameInstances.filter((f) => f.floor === 2);
+  const buildFrameIM = (list: typeof frameInstances, wW: number, wH: number) => {
+    if (list.length === 0) return;
+    const fIM = new THREE.InstancedMesh(
+      tg(makeWindowFrameGeo(wW, wH)),
+      frameWoodMat,
+      list.length
+    );
+    const sIM = new THREE.InstancedMesh(
+      tg(new THREE.BoxGeometry(wW + 0.36, 0.2, 0.36)),
+      stairStoneMat,
+      list.length
+    );
+    list.forEach((f, idx) => {
+      dummy.position.set(f.wx, f.wy, f.wz);
+      dummy.rotation.set(0, f.yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      fIM.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(f.wx, f.wy - wH / 2 - 0.06, f.wz);
+      dummy.updateMatrix();
+      sIM.setMatrixAt(idx, dummy.matrix);
+    });
+    fIM.instanceMatrix.needsUpdate = true;
+    sIM.instanceMatrix.needsUpdate = true;
+    fIM.computeBoundingSphere();
+    sIM.computeBoundingSphere();
+    group.add(fIM, sIM);
+  };
+  buildFrameIM(frames1, 2.3, 1.98);
+  buildFrameIM(frames2, 2.1, 1.78);
+
+  // 3. Festive Mexican Papel Picado Banners overhead across the 860m street (Instanced!)
+  const picadoColors = [0xff2e7a, 0x22c55e, 0xfacc15, 0x06b6d4, 0xf97316, 0xa855f7];
+  const ropeMat = tm(new THREE.MeshBasicMaterial({ color: 0xfef3c7 }));
+  const flagMat = tm(new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+  const picadoRowCount = 31; // Every ~27m along 860m!
+  const flagsPerRow = 13;
+  const ropeIM = new THREE.InstancedMesh(
+    tg(new THREE.CylinderGeometry(0.03, 0.03, streetHalfWidth * 2 + 7, 5)),
+    ropeMat,
+    picadoRowCount
+  );
+  const flagIM = new THREE.InstancedMesh(
+    tg(new THREE.PlaneGeometry(0.95, 0.72)),
+    flagMat,
+    picadoRowCount * flagsPerRow
+  );
+  const flagBaseData: Array<{ x: number; y: number; z: number; phase: number }> = [];
+
+  for (let rowIdx = 0; rowIdx < picadoRowCount; rowIdx++) {
+    const pz = -405 + rowIdx * 27;
+    const yBase = 8.9 + (rowIdx % 2) * 0.7;
+    dummy.position.set(cx, yBase, cz + pz);
+    dummy.rotation.set(0, 0, Math.PI / 2);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    ropeIM.setMatrixAt(rowIdx, dummy.matrix);
+
+    for (let f = 0; f < flagsPerRow; f++) {
+      const fx =
+        cx - streetHalfWidth - 2.6 + (f / (flagsPerRow - 1)) * (streetHalfWidth * 2 + 5.2);
+      const sag = Math.sin((f / (flagsPerRow - 1)) * Math.PI) * 0.65;
+      const fy = yBase - 0.36 - sag;
+      const fz = cz + pz;
+      const idx = rowIdx * flagsPerRow + f;
+      dummy.position.set(fx, fy, fz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      flagIM.setMatrixAt(idx, dummy.matrix);
+      flagIM.setColorAt(idx, tmpColor.setHex(picadoColors[(f + rowIdx) % picadoColors.length]));
+      flagBaseData.push({ x: fx, y: fy, z: fz, phase: f * 0.6 + rowIdx });
+    }
+  }
+  ropeIM.instanceMatrix.needsUpdate = true;
+  flagIM.instanceMatrix.needsUpdate = true;
+  if (flagIM.instanceColor) flagIM.instanceColor.needsUpdate = true;
+  ropeIM.computeBoundingSphere();
+  flagIM.computeBoundingSphere();
+  group.add(ropeIM, flagIM);
+
+  // 4. Rooftop Dogs ("perritos en el techo") distributed along the 860m street
   const dogFurColors = [0xd99b52, 0xf3e5ab, 0x7c4a24, 0x475569];
   const dogSpotMat = tm(new THREE.MeshStandardMaterial({ color: 0x261a10, roughness: 0.78 }));
   const dogCollarMat = tm(new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.45 }));
+  const dogFurMats = dogFurColors.map((cHex) =>
+    tm(new THREE.MeshStandardMaterial({ color: cHex, roughness: 0.75 }))
+  );
+  const sharedDogBodyGeo = tg(new THREE.BoxGeometry(0.58, 0.46, 0.86));
+  const sharedDogLegGeo = tg(new THREE.CylinderGeometry(0.08, 0.07, 0.34, 6));
+  const sharedDogCollarGeo = tg(new THREE.TorusGeometry(0.22, 0.045, 6, 12));
+  const sharedDogHeadGeo = tg(new THREE.BoxGeometry(0.46, 0.42, 0.46));
+  const sharedDogSnoutGeo = tg(new THREE.BoxGeometry(0.28, 0.2, 0.26));
+  const sharedDogNoseGeo = tg(new THREE.SphereGeometry(0.06, 6, 5));
+  const sharedDogEyeGeo = tg(new THREE.SphereGeometry(0.05, 6, 5));
+  const sharedDogEarGeo = tg(new THREE.ConeGeometry(0.11, 0.26, 5));
+  const sharedDogTailGeo = tg(new THREE.CylinderGeometry(0.05, 0.07, 0.42, 6));
+
   roofSpecs
     .filter((r) => r.hasDog)
-    .slice(0, 4)
     .forEach((spec, idx) => {
       const dRoot = new THREE.Group();
-      const furMat = tm(
-        new THREE.MeshStandardMaterial({
-          color: dogFurColors[idx % dogFurColors.length],
-          roughness: 0.75,
-        })
-      );
-      const body = new THREE.Mesh(tg(new THREE.BoxGeometry(0.58, 0.46, 0.86)), furMat);
+      const furMat = dogFurMats[idx % dogFurMats.length];
+      const body = new THREE.Mesh(sharedDogBodyGeo, furMat);
       body.position.set(0, 0.42, 0);
       dRoot.add(body);
 
-      const legGeo = tg(new THREE.CylinderGeometry(0.08, 0.07, 0.34, 6));
       [
         [-0.18, 0.17, 0.28],
         [0.18, 0.17, 0.28],
         [-0.18, 0.17, -0.28],
         [0.18, 0.17, -0.28],
       ].forEach(([lx, ly, lz]) => {
-        const leg = new THREE.Mesh(legGeo, furMat);
+        const leg = new THREE.Mesh(sharedDogLegGeo, furMat);
         leg.position.set(lx, ly, lz);
         dRoot.add(leg);
       });
 
-      const collar = new THREE.Mesh(tg(new THREE.TorusGeometry(0.22, 0.045, 6, 12)), dogCollarMat);
+      const collar = new THREE.Mesh(sharedDogCollarGeo, dogCollarMat);
       collar.position.set(0, 0.62, 0.36);
       collar.rotation.x = Math.PI / 2 - 0.35;
       dRoot.add(collar);
 
       const headGrp = new THREE.Group();
       headGrp.position.set(0, 0.78, 0.42);
-      const cranium = new THREE.Mesh(tg(new THREE.BoxGeometry(0.46, 0.42, 0.46)), furMat);
-      const snout = new THREE.Mesh(tg(new THREE.BoxGeometry(0.28, 0.2, 0.26)), furMat);
+      const cranium = new THREE.Mesh(sharedDogHeadGeo, furMat);
+      const snout = new THREE.Mesh(sharedDogSnoutGeo, furMat);
       snout.position.set(0, -0.08, 0.28);
-      const nose = new THREE.Mesh(tg(new THREE.SphereGeometry(0.06, 6, 5)), dogSpotMat);
+      const nose = new THREE.Mesh(sharedDogNoseGeo, dogSpotMat);
       nose.position.set(0, -0.02, 0.41);
-      const eyeGeo = tg(new THREE.SphereGeometry(0.05, 6, 5));
-      const eyeL = new THREE.Mesh(eyeGeo, dogSpotMat);
+      const eyeL = new THREE.Mesh(sharedDogEyeGeo, dogSpotMat);
       eyeL.position.set(-0.13, 0.07, 0.23);
       const eyeR = eyeL.clone();
       eyeR.position.set(0.13, 0.07, 0.23);
-      const earGeo = tg(new THREE.ConeGeometry(0.11, 0.26, 5));
-      const earL = new THREE.Mesh(earGeo, dogSpotMat);
+      const earL = new THREE.Mesh(sharedDogEarGeo, dogSpotMat);
       earL.position.set(-0.16, 0.27, -0.04);
       earL.rotation.z = 0.22;
-      const earR = new THREE.Mesh(earGeo, dogSpotMat);
+      const earR = new THREE.Mesh(sharedDogEarGeo, dogSpotMat);
       earR.position.set(0.16, 0.27, -0.04);
       earR.rotation.z = -0.22;
       headGrp.add(cranium, snout, nose, eyeL, eyeR, earL, earR);
       dRoot.add(headGrp);
 
-      const tail = new THREE.Mesh(tg(new THREE.CylinderGeometry(0.05, 0.07, 0.42, 6)), furMat);
+      const tail = new THREE.Mesh(sharedDogTailGeo, furMat);
       tail.position.set(0, 0.64, -0.44);
       tail.rotation.x = -0.7;
       dRoot.add(tail);
@@ -945,7 +1633,7 @@ export function buildWindowDuelArena({
       });
     });
 
-  // 5. Stinky Green Tomatoes ("tomates apestosos") scattered randomly down the cobblestone street
+  // 5. Stinky Green Tomatoes ("tomates apestosos") — reduced by 50% (5 total instead of 10!)
   const stinkBodyMat = tm(
     new THREE.MeshStandardMaterial({
       color: 0x65a30d,
@@ -963,20 +1651,24 @@ export function buildWindowDuelArena({
       side: THREE.DoubleSide,
     })
   );
-  const stinkBaseZs = [-33, -24, -17, -9, -2, 6, 13, 21, 29, 35];
+  const sharedTomatoOrbGeo = tg(new THREE.SphereGeometry(0.38, 11, 9));
+  const sharedTomatoSplatGeo = tg(new THREE.SphereGeometry(0.16, 7, 6));
+  const sharedTomatoRingGeo = tg(new THREE.TorusGeometry(0.56, 0.045, 6, 18));
+
+  const stinkBaseZs = [-130, -56, 6, 64, 138]; // 50% fewer tomatoes than the original 10!
   stinkBaseZs.forEach((zOff, idx) => {
     const sx = cx + ((idx % 2 === 0 ? -1 : 1) * (1.8 + ((idx * 1.37) % 3.6)));
     const sz = cz + zOff;
     const tGrp = new THREE.Group();
     tGrp.position.set(sx, 0.55, sz);
 
-    const orb = new THREE.Mesh(tg(new THREE.SphereGeometry(0.38, 11, 9)), stinkBodyMat);
+    const orb = new THREE.Mesh(sharedTomatoOrbGeo, stinkBodyMat);
     orb.scale.set(1.1, 0.9, 1.1);
-    const splat1 = new THREE.Mesh(tg(new THREE.SphereGeometry(0.16, 7, 6)), stinkSplotchMat);
+    const splat1 = new THREE.Mesh(sharedTomatoSplatGeo, stinkSplotchMat);
     splat1.position.set(0.24, 0.14, 0.16);
     const splat2 = splat1.clone();
     splat2.position.set(-0.22, -0.1, -0.18);
-    const ringMesh = new THREE.Mesh(tg(new THREE.TorusGeometry(0.56, 0.045, 6, 18)), stinkRingMat);
+    const ringMesh = new THREE.Mesh(sharedTomatoRingGeo, stinkRingMat);
     ringMesh.rotation.x = Math.PI / 2;
     ringMesh.position.y = -0.35;
     tGrp.add(orb, splat1, splat2, ringMesh);
@@ -1043,17 +1735,16 @@ export function buildWindowDuelArena({
     policeCar.add(w);
   });
 
-  const sirenRedLight = new THREE.PointLight(0xff2244, 0, 32, 1.4);
+  const sirenRedLight = new THREE.PointLight(0xff2244, 0, 38, 1.4);
   sirenRedLight.position.set(-0.6, 2.6, -0.1);
-  const sirenBlueLight = new THREE.PointLight(0x2277ff, 0, 32, 1.4);
+  const sirenBlueLight = new THREE.PointLight(0x2277ff, 0, 38, 1.4);
   sirenBlueLight.position.set(0.6, 2.6, -0.1);
 
   policeCar.add(chassis, doorStripeL, cabin, lightBar, sirenRedLight, sirenBlueLight);
-  policeCar.position.set(cx, 0, cz + halfD - 6);
+  policeCar.position.set(cx, 0, cz + 28);
   policeCar.visible = false;
   group.add(policeCar);
 
-  // 3D Police Officer walking & checking the street
   const policeOfficer = new THREE.Group();
   const uniMat = tm(new THREE.MeshStandardMaterial({ color: 0x172554, roughness: 0.65 }));
   const skinMat = tm(new THREE.MeshStandardMaterial({ color: 0xf4c7a1, roughness: 0.55 }));
@@ -1081,15 +1772,15 @@ export function buildWindowDuelArena({
   policeOfficer.visible = false;
   group.add(policeOfficer);
 
-  // Warm colonial ambient lighting inside street arena
-  const streetGlowA = new THREE.PointLight(0xffe7b8, 0.9, 65, 1.2);
-  streetGlowA.position.set(cx, 12, cz - 18);
-  const streetGlowB = new THREE.PointLight(0xffe7b8, 0.9, 65, 1.2);
-  streetGlowB.position.set(cx, 12, cz + 18);
+  // Warm colonial lighting tracks the active player along the 860m street
+  const streetGlowA = new THREE.PointLight(0xffe7b8, 0.95, 75, 1.15);
+  streetGlowA.position.set(cx, 12, cz - 24);
+  const streetGlowB = new THREE.PointLight(0xffe7b8, 0.95, 75, 1.15);
+  streetGlowB.position.set(cx, 12, cz + 24);
   group.add(streetGlowA, streetGlowB);
 
   const isInBounds = (x: number, z: number) =>
-    Math.abs(x - cx) <= halfW && Math.abs(z - cz) <= halfD - 2.2;
+    Math.abs(x - cx) <= halfW && Math.abs(z - cz) <= halfD - 2.6;
 
   const collidesAt = (x: number, y: number, z: number, radius: number): boolean => {
     if (!isInBounds(x, z)) return true;
@@ -1135,10 +1826,22 @@ export function buildWindowDuelArena({
     return { x: cx + pick[0], y: 0.02, z: cz + pick[1], yaw: pick[2] };
   };
 
-  const getRoofSpectatorPos = (slot: number) => {
-    const targetDog = dogs[slot % Math.max(1, dogs.length)];
+  const getRoofSpectatorPos = (slot: number, nearZ?: number) => {
+    let targetDog: RooftopDogActor | undefined;
+    if (typeof nearZ === 'number' && dogs.length > 0) {
+      let bestDist = Infinity;
+      for (let i = 0; i < dogs.length; i++) {
+        const d = Math.abs(dogs[i].z - nearZ);
+        if (d < bestDist) {
+          bestDist = d;
+          targetDog = dogs[i];
+        }
+      }
+    } else {
+      targetDog = dogs[slot % Math.max(1, dogs.length)];
+    }
     if (!targetDog) {
-      return { x: cx - 12, y: 8.6, z: cz, yaw: Math.PI / 2 };
+      return { x: cx - 12, y: 8.6, z: nearZ ?? cz, yaw: Math.PI / 2 };
     }
     const inward = targetDog.yaw > 0 ? -1.4 : 1.4;
     return {
@@ -1163,8 +1866,9 @@ export function buildWindowDuelArena({
     for (let i = 0; i < windows.length; i++) {
       const w = windows[i];
       if (w.broken) continue;
-      const dx = w.x - x;
       const dz = w.z - z;
+      if (Math.abs(dz) > maxDist) continue;
+      const dx = w.x - x;
       const dist = Math.hypot(dx, dz);
       if (dist > maxDist) continue;
       if (Math.abs(w.y - (y + 1.25)) > 3.2) continue;
@@ -1209,7 +1913,7 @@ export function buildWindowDuelArena({
     return false;
   };
 
-  const petNearestDog = (x: number, y: number, z: number, radius = 5.5): RooftopDogActor | null => {
+  const petNearestDog = (x: number, y: number, z: number, radius = 6.5): RooftopDogActor | null => {
     let best: RooftopDogActor | null = null;
     let bestD = Infinity;
     for (let i = 0; i < dogs.length; i++) {
@@ -1221,7 +1925,6 @@ export function buildWindowDuelArena({
       }
     }
     if (!best && dogs.length > 0 && y > 3.5) {
-      // If spectating on a rooftop, always find closest roof dog smoothly
       for (let i = 0; i < dogs.length; i++) {
         const d = dogs[i];
         const dist = Math.hypot(x - d.x, z - d.z);
@@ -1238,7 +1941,18 @@ export function buildWindowDuelArena({
     return best;
   };
 
-  const agitateRandomDogs = (count = 2, duration = 4.2) => {
+  const agitateRandomDogs = (count = 2, duration = 4.2, nearZ?: number) => {
+    if (dogs.length === 0) return;
+    if (typeof nearZ === 'number') {
+      const sorted = dogs
+        .slice()
+        .sort((a, b) => Math.abs(a.z - nearZ) - Math.abs(b.z - nearZ));
+      for (let i = 0; i < Math.min(count, sorted.length); i++) {
+        sorted[i].agitationTimer = Math.max(sorted[i].agitationTimer, duration);
+        sorted[i].barkBubbleTimer = Math.max(sorted[i].barkBubbleTimer, 2.0);
+      }
+      return;
+    }
     for (let i = 0; i < Math.min(count, dogs.length); i++) {
       const pick = dogs[(Math.floor(Math.random() * dogs.length) + i) % dogs.length];
       pick.agitationTimer = Math.max(pick.agitationTimer, duration);
@@ -1259,6 +1973,11 @@ export function buildWindowDuelArena({
       sirenBlueLight.intensity = 0;
       return;
     }
+    const anchorZ = THREE.MathUtils.clamp(
+      focusZ ?? cz,
+      cz - halfD + 36,
+      cz + halfD - 36
+    );
     policeCar.visible = true;
     const flash = Math.sin(elapsed * 16) >= 0;
     beaconRedMat.emissiveIntensity = flash ? 2.4 : 0.15;
@@ -1267,34 +1986,37 @@ export function buildWindowDuelArena({
     sirenBlueLight.intensity = flash ? 0.2 : 5.2;
 
     if (phase === 'warning') {
-      const approachZ = cz + 26 + Math.sin(elapsed * 2.4) * 5;
+      const approachZ = anchorZ + 28 + Math.sin(elapsed * 2.4) * 5;
       policeCar.position.set(cx, 0.02, approachZ);
       policeCar.rotation.y = Math.PI;
       policeOfficer.visible = false;
       return;
     }
 
-    // Active patrol!
-    policeCar.position.set(cx, 0.02, cz + Math.sin(elapsed * 0.7) * 6);
+    // Active patrol right along the player's current block of the 860m street!
+    policeCar.position.set(cx, 0.02, anchorZ + 6 + Math.sin(elapsed * 0.7) * 6);
     policeCar.rotation.y = Math.PI;
     policeOfficer.visible = true;
     if (typeof focusX === 'number' && typeof focusZ === 'number') {
-      policeOfficer.position.set(
-        THREE.MathUtils.lerp(policeOfficer.position.x, focusX, 0.08),
-        0.02,
-        THREE.MathUtils.lerp(policeOfficer.position.z, focusZ, 0.08)
-      );
+      if (Math.abs(policeOfficer.position.z - focusZ) > 48) {
+        policeOfficer.position.set(cx + 2.5, 0.02, anchorZ + 12);
+      } else {
+        policeOfficer.position.set(
+          THREE.MathUtils.lerp(policeOfficer.position.x, focusX, 0.05),
+          0.02,
+          THREE.MathUtils.lerp(policeOfficer.position.z, focusZ, 0.05)
+        );
+      }
       policeOfficer.rotation.y = Math.atan2(
         focusX - policeOfficer.position.x,
         focusZ - policeOfficer.position.z
       );
     } else {
-      const patrolZ = cz + Math.sin(elapsed * 1.15) * 18;
+      const patrolZ = anchorZ + Math.sin(elapsed * 1.15) * 18;
       const patrolX = cx + Math.cos(elapsed * 0.85) * 2.4;
       policeOfficer.position.set(patrolX, 0.02, patrolZ);
       policeOfficer.rotation.y = Math.sin(elapsed * 2.2) * 1.3;
     }
-    // Officer walk stride
     const stride = Math.sin(elapsed * 9);
     legL.rotation.x = stride * 0.45;
     legR.rotation.x = -stride * 0.45;
@@ -1316,6 +2038,7 @@ export function buildWindowDuelArena({
       tItem.available = true;
       tItem.respawnTimer = 0;
       tItem.x = cx + (Math.random() - 0.5) * (streetHalfWidth * 1.5);
+      tItem.z = cz + stinkBaseZs[i % stinkBaseZs.length];
       tItem.group.position.set(tItem.x, 0.55, tItem.z);
       tItem.group.visible = true;
     }
@@ -1327,7 +2050,11 @@ export function buildWindowDuelArena({
     setPoliceVisual('clear', 0);
   };
 
-  const update = (elapsed: number, dt: number) => {
+  const update = (elapsed: number, dt: number, focusZ?: number) => {
+    const fz = focusZ ?? cz;
+    streetGlowA.position.z = fz - 26;
+    streetGlowB.position.z = fz + 26;
+
     // 1. Shake broken window frames briefly
     for (let i = 0; i < windows.length; i++) {
       const w = windows[i];
@@ -1338,18 +2065,24 @@ export function buildWindowDuelArena({
       }
     }
 
-    // 2. Sway overhead papel picado
-    for (let i = 0; i < picadoGroups.length; i++) {
-      const pg = picadoGroups[i];
-      for (let c = 0; c < pg.children.length; c++) {
-        const child = pg.children[c];
-        if (child.name === 'PicadoFlag') {
-          child.rotation.x = Math.sin(elapsed * 3.2 + c * 0.6 + i) * 0.28;
-        }
-      }
+    // 2. Sway visible overhead papel picado flags smoothly (single InstancedMesh update!)
+    let flagsDirty = false;
+    for (let i = 0; i < flagBaseData.length; i++) {
+      const fd = flagBaseData[i];
+      if (Math.abs(fd.z - fz) > 150) continue;
+      dummy.position.set(fd.x, fd.y, fd.z);
+      dummy.rotation.set(Math.sin(elapsed * 3.2 + fd.phase) * 0.28, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      flagIM.setMatrixAt(i, dummy.matrix);
+      flagsDirty = true;
     }
+    if (flagsDirty) flagIM.instanceMatrix.needsUpdate = true;
 
-    // 3. Spin & respawn stinky green tomatoes on random cobblestone spots
+    // 2b. Subtle living-room indoor lamp shimmer ("casas con vida")
+    warmGlowMat.opacity = 0.23 + Math.sin(elapsed * 4.2) * 0.05;
+
+    // 3. Spin & respawn the 5 stinky green tomatoes near the active street corridor
     for (let i = 0; i < tomatoes.length; i++) {
       const tmItem = tomatoes[i];
       if (!tmItem.available) {
@@ -1357,7 +2090,11 @@ export function buildWindowDuelArena({
         if (tmItem.respawnTimer <= 0) {
           tmItem.available = true;
           tmItem.x = cx + (Math.random() - 0.5) * (streetHalfWidth * 1.5);
-          tmItem.z = cz + (Math.random() - 0.5) * (depth - 14);
+          tmItem.z = THREE.MathUtils.clamp(
+            fz + (Math.random() - 0.5) * 160,
+            cz - halfD + 14,
+            cz + halfD - 14
+          );
           tmItem.group.position.set(tmItem.x, 0.55, tmItem.z);
           tmItem.group.visible = true;
         }
@@ -1378,7 +2115,9 @@ export function buildWindowDuelArena({
       const bounceAmp = excited ? 0.26 : 0.06;
       d.root.position.y = d.y + Math.abs(Math.sin(elapsed * bounceFreq + i)) * bounceAmp;
       d.tail.rotation.z = Math.sin(elapsed * (excited ? 22 : 8) + i) * 0.55;
-      d.head.rotation.x = excited ? Math.sin(elapsed * 14 + i) * 0.24 : 0.15 + Math.sin(elapsed * 2 + i) * 0.08;
+      d.head.rotation.x = excited
+        ? Math.sin(elapsed * 14 + i) * 0.24
+        : 0.15 + Math.sin(elapsed * 2 + i) * 0.08;
       d.barkSprite.visible = d.barkBubbleTimer > 0 || excited;
     }
   };
