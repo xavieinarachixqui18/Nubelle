@@ -118,6 +118,11 @@ import { retroAudio, triggerAndroidHaptic } from '../utils/retroAudio';
 import { ClassroomMinigamesModal } from './ClassroomMinigames';
 import { MultiplayerModal } from './MultiplayerModal';
 import { RESOLUTION_OPTIONS, ResolutionTarget } from './RetroModals';
+import {
+  StreetFighter2D,
+  type FightActionPayload,
+  type FightSyncPayload,
+} from './StreetFighter2D';
 
 type PowerUpId = 'highJump' | 'superSpeed' | 'tinyMode';
 type ShopItemId = NubelleAccessoryId | 'speedBoost' | PowerUpId;
@@ -1933,6 +1938,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     fromId: string;
     fromName: string;
   } | null>(null);
+  const [incomingFightInvite, setIncomingFightInvite] = useState<{
+    fromId: string;
+    fromName: string;
+    stage: KartTrackTheme;
+  } | null>(null);
+  const [streetFightSession, setStreetFightSession] = useState<{
+    p2Character: CharacterId;
+    p2Name: string;
+    stage: KartTrackTheme;
+    isOnline: boolean;
+    localIsP1: boolean;
+  } | null>(null);
+  const fightRemoteStateRef = useRef<FightSyncPayload | null>(null);
+  const fightRemoteActionQueueRef = useRef<FightActionPayload[]>([]);
+  const fightAutoInvitedRef = useRef(false);
   const [kartTrackBreakModal, setKartTrackBreakModal] = useState<{
     trackWinnerName: string;
     finishedTrack: KartTrackTheme;
@@ -3175,6 +3195,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         isSolo: !isLocalSplit,
         opponentName: isLocalSplit ? sessionConfig.p2Name : 'Equipo IA',
       };
+    } else if (sessionConfig.gameMode === 'street_fight' && !isOnline) {
+      setStreetFightSession({
+        p2Character: sessionConfig.p2Character || 'perrito',
+        p2Name: isLocalSplit ? sessionConfig.p2Name : 'Rival IA',
+        stage:
+          selectedRaceThemeRef.current && selectedRaceThemeRef.current !== 'random'
+            ? selectedRaceThemeRef.current
+            : 'volcano',
+        isOnline: false,
+        localIsP1: true,
+      });
     }
 
     tagRef.current = {
@@ -5379,6 +5410,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 equilibrionRef.current.autoInvitedOnline = true;
                 onlineClient?.sendEquilibrionInvite(firstOpp.id);
                 showToast(`🌋 Invitación de Equilibrion enviada a ${firstOpp.name}`);
+              } else if (
+                sessionConfig.gameMode === 'street_fight' &&
+                !fightAutoInvitedRef.current
+              ) {
+                fightAutoInvitedRef.current = true;
+                onlineClient?.sendFightInvite(
+                  firstOpp.id,
+                  selectedRaceThemeRef.current && selectedRaceThemeRef.current !== 'random'
+                    ? selectedRaceThemeRef.current
+                    : 'volcano'
+                );
+                showToast(`🥊 Reto de Lucha 32-Bit enviado a ${firstOpp.name}`);
               }
             }
           },
@@ -5458,6 +5501,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               equilibrionRef.current.autoInvitedOnline = true;
               onlineClient?.sendEquilibrionInvite(rp.id);
               showToast(`🌋 Invitación de Equilibrion enviada a ${rp.name}`);
+            } else if (
+              sessionConfig.gameMode === 'street_fight' &&
+              !fightAutoInvitedRef.current
+            ) {
+              fightAutoInvitedRef.current = true;
+              onlineClient?.sendFightInvite(
+                rp.id,
+                selectedRaceThemeRef.current && selectedRaceThemeRef.current !== 'random'
+                  ? selectedRaceThemeRef.current
+                  : 'volcano'
+              );
+              showToast(`🥊 Reto de Lucha 32-Bit enviado a ${rp.name}`);
             }
           },
           onPlayerState: (rp) => {
@@ -5912,7 +5967,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             const oppId = isChallenger ? payload.opponentId : payload.challengerId;
             const oppName = isChallenger ? payload.opponentName : payload.challengerName;
             const starts = world.jumpRope.getStartPositions();
-            const myPos = isChallenger ? starts.p1 : starts.p2;
+            const participantIds = [payload.challengerId, payload.opponentId]
+              .filter(Boolean)
+              .sort();
+            const mySlotIdx = Math.max(0, participantIds.indexOf(selfId)) % starts.slots.length;
+            const myPos = starts.slots[mySlotIdx];
             player.sittingOn = null;
             player.preSitPos = null;
             player.slideAnim = null;
@@ -5955,9 +6014,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               survivedSec: 0,
               opponentName: oppName,
             });
-            camState.yaw = 0.68;
-            camState.pitch = 0.2;
-            camState.distance = 17.6;
+            camState.yaw = 0.08;
+            camState.pitch = 0.13;
+            camState.distance = 22.0;
             retroAudio.playCountdownBeep(
               false,
               settingsRef.current.sfxEnabled,
@@ -6013,7 +6072,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             const myWins = payload.scores?.[selfId] ?? (payload.winnerId === selfId ? jrCur.p1Wins + 1 : jrCur.p1Wins);
             const oppWins = payload.scores?.[oppId] ?? (payload.winnerId !== selfId ? jrCur.p2Wins + 1 : jrCur.p2Wins);
             const starts = world.jumpRope.getStartPositions();
-            const myPos = jrCur.localIsP1 ? starts.p1 : starts.p2;
+            const myPos = jrCur.localIsP1 ? starts.slots[0] : starts.slots[1];
             player.x = myPos.x;
             player.z = myPos.z;
             player.y = 0;
@@ -6258,6 +6317,48 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           },
           onEquilibrionDeclined: (payload) => {
             showToast(`${payload.fromName} rechazó Equilibrion`);
+          },
+          onFightInvite: (payload) => {
+            setIncomingFightInvite({
+              fromId: payload.fromId,
+              fromName: payload.fromName,
+              stage: (payload.stage as KartTrackTheme) || 'volcano',
+            });
+            retroAudio.playDuelStart(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
+          },
+          onFightDeclined: (payload) => {
+            showToast(`${payload.fromName} rechazó Lucha 32-Bit`);
+          },
+          onFightStart: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const localIsP1 = payload.challengerId === selfId;
+            setIncomingFightInvite(null);
+            fightRemoteStateRef.current = null;
+            fightRemoteActionQueueRef.current = [];
+            setStreetFightSession({
+              p2Character: localIsP1 ? payload.opponentChar : payload.challengerChar,
+              p2Name: localIsP1 ? payload.opponentName : payload.challengerName,
+              stage: (payload.stage as KartTrackTheme) || 'volcano',
+              isOnline: true,
+              localIsP1,
+            });
+            showToast(`🥊 ¡Duelo 32-Bit iniciado vs ${localIsP1 ? payload.opponentName : payload.challengerName}!`);
+          },
+          onFightState: (payload) => {
+            fightRemoteStateRef.current = payload.state as unknown as FightSyncPayload;
+          },
+          onFightAction: (payload) => {
+            fightRemoteActionQueueRef.current.push(
+              payload.action as unknown as FightActionPayload
+            );
+          },
+          onFightEnded: (payload) => {
+            setStreetFightSession(null);
+            showToast(`🥊 ${payload.byName} salió de Lucha 32-Bit`);
           },
           onEquilibrionStart: (payload) => {
             const selfId = onlineClient?.selfId || '';
@@ -11069,9 +11170,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           survivedSec: 0,
           opponentName: info.opponentName,
         });
-        camState.yaw = 0.68;
-        camState.pitch = 0.2;
-        camState.distance = 17.6;
+        camState.yaw = 0.08;
+        camState.pitch = 0.13;
+        camState.distance = 22.0;
         retroAudio.playCountdownBeep(
           false,
           settingsRef.current.sfxEnabled,
@@ -13370,10 +13471,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       // Dark-Forest, Day Cycle, Weather & Minigame Atmosphere Transitions
       const ropeDarkness = jumpRopeRef.current.active
         ? Math.min(
-            1,
-            (jumpRopeRef.current.phase === 'countdown' ? 0.24 : 0.34) +
-              jumpRopeRef.current.survivedSec * 0.055 +
-              Math.max(0, jumpRopeRef.current.level - 1) * 0.14
+            0.72,
+            (jumpRopeRef.current.phase === 'countdown' ? 0.16 : 0.24) +
+              jumpRopeRef.current.survivedSec * 0.032 +
+              Math.max(0, jumpRopeRef.current.level - 1) * 0.09
           )
         : 0;
       const inDarkForest =
@@ -13656,7 +13757,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             : inKartNight
               ? 0.34
               : inDarkForest
-                ? THREE.MathUtils.lerp(0.28, 0.032, ropeDarkness)
+                ? THREE.MathUtils.lerp(0.36, 0.16, ropeDarkness)
                 : inSunsetSoccer
                   ? 0.78
                   : baseHemiInt * weatherDim,
@@ -13672,7 +13773,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             : inKartNight
               ? 0.28
               : inDarkForest
-                ? THREE.MathUtils.lerp(0.22, 0.015, ropeDarkness)
+                ? THREE.MathUtils.lerp(0.26, 0.09, ropeDarkness)
                 : inSunsetSoccer
                   ? 1.55
                   : baseSunInt * weatherDim,
@@ -13747,7 +13848,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         jr.laughTimer = Math.max(0, jr.laughTimer - delta);
       }
       if (jr.active) {
-        // Optional 2nd Smart Bot (gray Alfa-5) jumping alongside Robotina & players in Salta la Cuerda!
+        // Optional 2nd Smart Bot (gray Alfa-5) placed on its OWN separated slot (slot 2) in Salta la Cuerda!
         const alfaBot = parkBots[1];
         const showAlfaInRope = parkBotCountRef.current >= 2;
         if (alfaBot) {
@@ -13756,10 +13857,26 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             const ropeLow = Math.max(0, Math.sin(jr.ropeAngle - Math.PI * 0.5));
             const hopY = jr.phase === 'playing' ? Math.pow(ropeLow, 1.8) * 1.45 : 0;
             const jrStarts = world.jumpRope.getStartPositions();
-            alfaBot.rig.root.position.set(jrStarts.p2.x + 2.6, hopY, jrStarts.p2.z);
-            alfaBot.rig.root.rotation.y = jrStarts.p2.yaw;
+            const alfaSlot = jrStarts.slots[2];
+            alfaBot.rig.root.position.set(alfaSlot.x, hopY, alfaSlot.z);
+            alfaBot.rig.root.rotation.y = alfaSlot.yaw;
             alfaBot.rig.leftArmGroup.rotation.x = -0.35 - hopY * 0.4;
             alfaBot.rig.rightArmGroup.rotation.x = -0.35 - hopY * 0.4;
+          }
+        }
+        // Prevent P1 and P2/Robotina from ever overlapping on the same X/Z spot
+        if (isLocalSplit || soloAiActiveRef.current) {
+          const dpx = player2.x - player.x;
+          const dpz = player2.z - player.z;
+          const dist = Math.hypot(dpx, dpz);
+          if (dist < 1.55) {
+            const nx = dist > 0.01 ? dpx / dist : 1;
+            const nz = dist > 0.01 ? dpz / dist : 0;
+            const push = (1.55 - dist) * 0.5;
+            player.x -= nx * push;
+            player.z -= nz * push;
+            player2.x += nx * push;
+            player2.z += nz * push;
           }
         }
         if (parkBotCountRef.current >= 1 && jr.phase === 'playing') {
@@ -19577,7 +19694,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       | 'mini_scream'
       | 'tag'
       | 'parkour'
-      | 'equilibrion',
+      | 'equilibrion'
+      | 'street_fight',
     screamRoleOverride?: 'survivor' | 'scream'
   ) => {
     if (lockedClassRoom) {
@@ -19600,7 +19718,29 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           ? '🤖 Robotina (Bot)'
           : 'Solo';
 
-    if (id === 'parkour') {
+    if (id === 'street_fight') {
+      const stageChoice: KartTrackTheme =
+        selectedRaceThemeRef.current && selectedRaceThemeRef.current !== 'random'
+          ? selectedRaceThemeRef.current
+          : 'volcano';
+      if (sessionConfig.mode === 'online' && onlineClientRef.current) {
+        const snap = onlineClientRef.current.getSnapshotForGame();
+        const firstRemote = snap.players.find((p) => p.id !== snap.selfId);
+        if (firstRemote) {
+          onlineClientRef.current.sendFightInvite(firstRemote.id, stageChoice);
+          showToast(`🥊 Reto de Lucha 32-Bit enviado a ${firstRemote.name}...`);
+          return;
+        }
+      }
+      setStreetFightSession({
+        p2Character: sessionConfig.p2Character || 'perrito',
+        p2Name: oppName === 'Solo' ? 'Rival IA' : oppName,
+        stage: stageChoice,
+        isOnline: false,
+        localIsP1: true,
+      });
+      return;
+    } else if (id === 'parkour') {
       teleportQueueRef.current = {
         x: RAINBOW_PARKOUR_ARENA.startX,
         z: RAINBOW_PARKOUR_ARENA.startZ,
@@ -25160,6 +25300,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               >
                 🌋⛓️ Equilibrion · Volcán y Cadena (vs IA)
               </button>
+              <button
+                type="button"
+                onClick={() => launchSoloMinigame('street_fight')}
+                className="w-full min-h-[42px] px-3 bg-[#1e0d36] hover:bg-[#311659] border-2 border-[#ffe04d] font-pixel text-xs text-[#ffe66d]"
+              >
+                🥊 Lucha 32-Bit (Street Fighter vs IA)
+              </button>
               <div className="p-2 bg-[#1c1324] border-2 border-[#e0243c] space-y-1.5">
                 <div className="grid grid-cols-2 gap-1">
                   <button
@@ -25358,6 +25505,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                       ['tag', '🌈 Las Traes'],
                       ['floor_lava', '🔥 Piso es Lava'],
                       ['tomato_soccer', '🍅 Fútbol Tomate'],
+                      ['street_fight', '🥊 Lucha 32-Bit'],
                     ] as Array<[MultiplayerGameId, string]>
                   ).map(([gid, label]) => (
                     <button
@@ -25512,6 +25660,90 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Incoming Online Lucha 32-Bit Invite */}
+      {incomingFightInvite && !streetFightSession && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-40 w-[90%] max-w-[340px] bg-[#1a0d30] border-2 border-[#ffe04d] shadow-[4px_4px_0_rgba(0,0,0,0.65)] p-3 space-y-2">
+          <p className="font-pixel text-xs text-[#ffe04d] text-center">
+            🥊 ¡{incomingFightInvite.fromName} te reta a Lucha 32-Bit!
+          </p>
+          <p className="font-body text-[11px] text-[#e6dbff] text-center">
+            Combos x3, agarre anime, energía esférica única y poder Ultra.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendFightResponse(
+                  incomingFightInvite.fromId,
+                  true,
+                  incomingFightInvite.stage
+                );
+                setIncomingFightInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+            >
+              Aceptar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendFightResponse(
+                  incomingFightInvite.fromId,
+                  false,
+                  incomingFightInvite.stage
+                );
+                setIncomingFightInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#47162a] hover:bg-[#66203c] border-2 border-[#ff4d7d] font-pixel text-xs text-white"
+            >
+              Rechazar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 32-Bit Street Fighter-Style 2D Fighting Game Overlay */}
+      {streetFightSession && (
+        <StreetFighter2D
+          p1Character={sessionConfig.p1Character}
+          p1Name={sessionConfig.p1Name}
+          p2Character={streetFightSession.p2Character}
+          p2Name={streetFightSession.p2Name}
+          initialStage={streetFightSession.stage}
+          isOnline={streetFightSession.isOnline}
+          localIsP1={streetFightSession.localIsP1}
+          sfxEnabled={sfxEnabled}
+          volume={volume}
+          onSendState={(state) =>
+            onlineClientRef.current?.sendFightState(
+              state as unknown as Record<string, unknown>
+            )
+          }
+          onSendAction={(action) =>
+            onlineClientRef.current?.sendFightAction(
+              action as unknown as Record<string, unknown>
+            )
+          }
+          remoteStateRef={fightRemoteStateRef}
+          remoteActionQueueRef={fightRemoteActionQueueRef}
+          onWinReward={() => {
+            setEconomy((prev) => ({
+              ...prev,
+              coins: prev.coins + 120,
+              rewardCookies: (prev.rewardCookies || 0) + 1,
+            }));
+            retroAudio.playSuccess(sfxEnabled, volume);
+            showToast('🏆 ¡Ganaste +120 monedas y 1 galleta por tu victoria en Lucha 32-Bit!');
+          }}
+          onClose={() => {
+            if (streetFightSession.isOnline) {
+              onlineClientRef.current?.sendFightStop();
+            }
+            setStreetFightSession(null);
+          }}
+        />
       )}
 
       {/* Multiplayer Mode & Character Switcher Modal */}

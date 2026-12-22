@@ -483,6 +483,11 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                     title: '🍅 Fútbol Tomate 2v2 (Cancha 2x)',
                     desc: 'Cancha el doble de grande al atardecer con balón de tomate y bots porteros. ¡Todos los jugadores conducen el balón y a los 6 goles activan Ultimate!',
                   },
+                  {
+                    id: 'street_fight' as MultiplayerGameId,
+                    title: '🥊 Lucha 32-Bit (Estilo Street Fighter)',
+                    desc: 'Combate 2D en escenarios de carreras con combos x3, agarre anime, energía esférica única (tomate, perrito, Zordon, platillo volador) y poder Ultra.',
+                  },
                 ].map((g) => (
                   <div key={g.id} className="space-y-1.5">
                     <button

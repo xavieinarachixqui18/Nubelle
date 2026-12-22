@@ -143,6 +143,7 @@ const GAME_MODE_LABELS: Record<string, string> = {
   tag: 'Las Traes',
   parkour: 'Parkour Arcoíris',
   tomato_soccer: 'Fútbol Tomate 2v2',
+  street_fight: 'Lucha 32-Bit',
 };
 
 export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({

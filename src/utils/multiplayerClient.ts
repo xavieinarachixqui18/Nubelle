@@ -20,7 +20,8 @@ export type MultiplayerGameId =
   | 'tag'
   | 'parkour'
   | 'tomato_soccer'
-  | 'equilibrion';
+  | 'equilibrion'
+  | 'street_fight';
 
 export interface GameSessionConfig {
   mode: MultiplayerMode;
@@ -248,6 +249,20 @@ export interface OnlineClientCallbacks {
     standings: Array<{ id: string; name: string; progressPct: number; falls: number }>;
   }) => void;
   onEquilibrionEnded?: (payload: { byName: string }) => void;
+  onFightInvite?: (payload: { fromId: string; fromName: string; stage: string }) => void;
+  onFightDeclined?: (payload: { fromId: string; fromName: string }) => void;
+  onFightStart?: (payload: {
+    challengerId: string;
+    challengerName: string;
+    challengerChar: CharacterId;
+    opponentId: string;
+    opponentName: string;
+    opponentChar: CharacterId;
+    stage: string;
+  }) => void;
+  onFightState?: (payload: { fromId: string; state: Record<string, unknown> }) => void;
+  onFightAction?: (payload: { fromId: string; action: Record<string, unknown> }) => void;
+  onFightEnded?: (payload: { byName: string }) => void;
   onLavaInvite?: (payload: { fromId: string; fromName: string }) => void;
   onLavaStart?: (payload: {
     challengerId: string;
@@ -2170,7 +2185,9 @@ export class OnlineRoomClient {
         kind === 'rabbit:stop' ||
         kind === 'mini:response' ||
         kind === 'mini:stomp' ||
-        kind === 'mini:stop');
+        kind === 'mini:stop' ||
+        kind === 'fight:response' ||
+        kind === 'fight:stop');
 
     if (targetUid && targetUid !== this.selfId && !isHostCoordinatorCommand) {
       return;
@@ -2799,6 +2816,36 @@ export class OnlineRoomClient {
       if (kind === 'equilibrion:stop' && this.equilibrionMatch?.active) {
         this.stopEquilibrionTimers();
         this.emitEvent('equilibrion:ended', { byName: senderName });
+        return;
+      }
+      if (kind === 'fight:response') {
+        const challengerId = String(msg.targetId || '');
+        const accepted = Boolean(msg.accepted);
+        if (accepted && challengerId) {
+          const challengerChar =
+            challengerId === this.selfId
+              ? this.lastCharacter
+              : this.knownPlayers.get(challengerId)?.character || 'nubelle';
+          const oppChar =
+            senderUid === this.selfId
+              ? this.lastCharacter
+              : this.knownPlayers.get(senderUid)?.character || 'perrito';
+          this.emitEvent('fight:start', {
+            challengerId,
+            challengerName: this.getPlayerName(challengerId),
+            challengerChar: normalizeCharacterId(challengerChar),
+            opponentId: senderUid,
+            opponentName: senderName,
+            opponentChar: normalizeCharacterId(oppChar),
+            stage: String(msg.stage || 'volcano'),
+          });
+        } else if (challengerId) {
+          this.emitEvent('fight:declined', { fromId: senderUid, fromName: senderName }, challengerId);
+        }
+        return;
+      }
+      if (kind === 'fight:stop') {
+        this.emitEvent('fight:ended', { byName: senderName });
         return;
       }
       if (kind === 'rabbit:stop' && this.rabbitMatch?.active) {
@@ -3553,6 +3600,41 @@ export class OnlineRoomClient {
       });
     } else if (kind === 'equilibrion:ended') {
       this.callbacks.onEquilibrionEnded?.({
+        byName: String(msg.byName || senderName),
+      });
+    } else if (kind === 'fight:invite' && fromOther) {
+      this.callbacks.onFightInvite?.({
+        fromId: senderUid,
+        fromName: senderName,
+        stage: String(msg.stage || 'volcano'),
+      });
+    } else if (kind === 'fight:declined' && fromOther) {
+      this.callbacks.onFightDeclined?.({
+        fromId: String(msg.fromId || senderUid),
+        fromName: String(msg.fromName || senderName),
+      });
+    } else if (kind === 'fight:start') {
+      this.callbacks.onFightStart?.({
+        challengerId: String(msg.challengerId || ''),
+        challengerName: String(msg.challengerName || 'Jugador'),
+        challengerChar: normalizeCharacterId(msg.challengerChar),
+        opponentId: String(msg.opponentId || ''),
+        opponentName: String(msg.opponentName || 'Jugador'),
+        opponentChar: normalizeCharacterId(msg.opponentChar),
+        stage: String(msg.stage || 'volcano'),
+      });
+    } else if (kind === 'fight:state' && fromOther) {
+      this.callbacks.onFightState?.({
+        fromId: senderUid,
+        state: (msg.state as Record<string, unknown>) || {},
+      });
+    } else if (kind === 'fight:action' && fromOther) {
+      this.callbacks.onFightAction?.({
+        fromId: senderUid,
+        action: (msg.action as Record<string, unknown>) || {},
+      });
+    } else if (kind === 'fight:ended') {
+      this.callbacks.onFightEnded?.({
         byName: String(msg.byName || senderName),
       });
     } else if (kind === 'rabbit:invite' && fromOther) {
@@ -4335,6 +4417,26 @@ export class OnlineRoomClient {
 
   public sendEquilibrionStop() {
     this.emitEvent('equilibrion:stop', {});
+  }
+
+  public sendFightInvite(targetId: string, stage = 'volcano') {
+    this.emitEvent('fight:invite', { stage }, targetId);
+  }
+
+  public sendFightResponse(targetId: string, accepted: boolean, stage = 'volcano') {
+    this.emitEvent('fight:response', { targetId, accepted, stage });
+  }
+
+  public sendFightState(state: Record<string, unknown>) {
+    this.emitEvent('fight:state', { state });
+  }
+
+  public sendFightAction(action: Record<string, unknown>) {
+    this.emitEvent('fight:action', { action });
+  }
+
+  public sendFightStop() {
+    this.emitEvent('fight:stop', {});
   }
 
   public sendRabbitInvite(targetId: string) {
