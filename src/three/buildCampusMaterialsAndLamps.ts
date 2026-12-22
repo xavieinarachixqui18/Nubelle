@@ -318,13 +318,12 @@ export function buildCampusLuminarias(deps: {
   return {
     group,
     updateDayCycle: (cycle: CampusDayCycle, elapsed: number) => {
-      const targetPower =
-        cycle === 'night' ? 1.0 : cycle === 'afternoon' ? 0.36 : 0.0;
-      currentPower += (targetPower - currentPower) * 0.08;
+      const targetPower = cycle === 'night' ? 1.0 : 0.0;
+      currentPower += (targetPower - currentPower) * 0.1;
       const flicker = cycle === 'night' ? 0.96 + Math.sin(elapsed * 5.2) * 0.04 : 1.0;
 
-      bulbMat.emissiveIntensity = 0.06 + currentPower * 1.95 * flicker;
-      poolMat.opacity = currentPower * 0.16 * flicker;
+      bulbMat.emissiveIntensity = currentPower * 2.1 * flicker;
+      poolMat.opacity = currentPower * 0.18 * flicker;
 
       const intensity = currentPower * 22.0 * flicker;
       for (let i = 0; i < lights.length; i++) {

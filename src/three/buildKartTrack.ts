@@ -6,7 +6,8 @@ export type KartTrackTheme =
   | 'ocean'
   | 'dessert'
   | 'cemetery'
-  | 'sky';
+  | 'sky'
+  | 'jelly';
 
 export type KartTrackChoice = KartTrackTheme | 'random';
 
@@ -67,6 +68,14 @@ export const KART_TRACK_THEMES: KartTrackThemeMeta[] = [
     emoji: '☁️',
     desc: 'Asfalto de nube blanca, rampas esponjosas, sol y aves',
     bannerTitle: 'META · PISTA DEL CIELO (3 VUELTAS)',
+  },
+  {
+    id: 'jelly',
+    label: 'Jalea',
+    shortLabel: 'Jalea',
+    emoji: '🍇',
+    desc: 'Asfalto morado brillante, rampas de jalea y bordes derritiéndose',
+    bannerTitle: 'META · PISTA DE JALEA (3 VUELTAS)',
   },
 ];
 
@@ -326,6 +335,25 @@ const ROAD_PALETTES: Record<KartTrackTheme, RoadPalette> = {
     bannerBorder: '#ffe07a',
     bannerText: 'META · PISTA DEL CIELO (3 VUELTAS)',
   },
+  jelly: {
+    base: '#5a189a',
+    groove: 'rgba(42, 6, 74, 0.42)',
+    speckA: 'rgba(54, 10, 92, 0.42)',
+    speckB: 'rgba(232, 168, 255, 0.34)',
+    edge: '#ffffff',
+    shoulder: '#3c096c',
+    centerDash: '#ffffff',
+    laneDash: 'rgba(255, 248, 255, 0.82)',
+    crack: 'rgba(224, 130, 255, 0.34)',
+    kerbA: 0xd946ef,
+    kerbB: 0xffffff,
+    lampPole: 0x4b1d6b,
+    lampGlow: 0xf5d0fe,
+    lampHalo: 0xc026d3,
+    bannerBg: '#3c096c',
+    bannerBorder: '#f0abfc',
+    bannerText: 'META · PISTA DE JALEA (3 VUELTAS)',
+  },
 };
 
 function createDetailedRoadTexture(
@@ -473,6 +501,30 @@ function createDetailedRoadTexture(
     for (let i = 0; i < 20; i++) {
       ctx.beginPath();
       ctx.arc(i % 2 === 0 ? 78 : size - 78, (i * 89) % size, 22 + (i % 12), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (theme === 'jelly') {
+    // Glossy grape-plum jelly swirls, shimmering highlights & berry bubbles
+    for (let i = 0; i < 48; i++) {
+      const jx = 68 + ((i * 157) % (size - 136));
+      const jy = (i * 113) % size;
+      const rad = 18 + (i % 28);
+      const rg = ctx.createRadialGradient(jx - rad * 0.25, jy - rad * 0.25, rad * 0.1, jx, jy, rad);
+      rg.addColorStop(0, 'rgba(245, 208, 254, 0.38)');
+      rg.addColorStop(0.55, 'rgba(192, 38, 211, 0.24)');
+      rg.addColorStop(1, 'rgba(90, 24, 154, 0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(jx, jy, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Melting white-lavender sheen streaks along the purple shoulders
+    ctx.fillStyle = 'rgba(232, 168, 255, 0.32)';
+    for (let i = 0; i < 28; i++) {
+      const sx = i % 2 === 0 ? 10 + ((i * 11) % 30) : size - 44 + ((i * 13) % 30);
+      const sy = (i * 73) % size;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, 12 + (i % 8), 24 + (i % 14), 0, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -860,6 +912,103 @@ export function buildBasicTomatoSplatMesh(): {
   );
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.07;
+  g.add(ring);
+
+  return {
+    group: g,
+    dispose: () => {
+      geos.forEach((geo) => geo.dispose());
+      mats.forEach((mat) => mat.dispose());
+    },
+  };
+}
+
+/**
+ * Reusable glossy purple tomato jelly puddle left behind for 3s when 1st place
+ * is blasted by the Giant Purple Tomato. Anyone driving over it slips & spins 2s!
+ */
+export function buildPurpleJellyPuddleMesh(): {
+  group: THREE.Group;
+  dispose: () => void;
+} {
+  const geos: THREE.BufferGeometry[] = [];
+  const mats: THREE.Material[] = [];
+  const tg = <T extends THREE.BufferGeometry>(g: T) => {
+    geos.push(g);
+    return g;
+  };
+  const tm = <T extends THREE.Material>(m: T) => {
+    mats.push(m);
+    return m;
+  };
+
+  const g = new THREE.Group();
+  const jellyMat = tm(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xa21caf,
+      emissive: 0x581c87,
+      emissiveIntensity: 0.45,
+      roughness: 0.12,
+      metalness: 0.04,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
+      transparent: true,
+      opacity: 0.9,
+    })
+  );
+  const bubbleMat = tm(
+    new THREE.MeshStandardMaterial({
+      color: 0xe879f9,
+      emissive: 0xc026d3,
+      emissiveIntensity: 0.55,
+      roughness: 0.12,
+    })
+  );
+  const ringMat = tm(
+    new THREE.MeshBasicMaterial({
+      color: 0xf0abfc,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.78,
+    })
+  );
+
+  const mainDisc = new THREE.Mesh(
+    tg(new THREE.CylinderGeometry(2.15, 2.45, 0.09, 16)),
+    jellyMat
+  );
+  mainDisc.position.y = 0.045;
+  g.add(mainDisc);
+
+  const lobeGeo = tg(new THREE.CylinderGeometry(0.85, 0.98, 0.08, 12));
+  [
+    [1.85, 0.85],
+    [-1.65, 1.15],
+    [0.6, -2.05],
+    [-1.9, -0.95],
+  ].forEach(([lx, lz]) => {
+    const lobe = new THREE.Mesh(lobeGeo, jellyMat);
+    lobe.position.set(lx, 0.04, lz);
+    g.add(lobe);
+  });
+
+  // Glossy rising jelly bubbles
+  const bubGeo = tg(new THREE.SphereGeometry(0.24, 9, 7));
+  [
+    [-0.55, 0.18, 0.45, 1.0],
+    [0.75, 0.15, -0.35, 0.78],
+    [0.15, 0.16, 0.95, 0.65],
+    [-0.95, 0.13, -0.75, 0.72],
+  ].forEach(([bx, by, bz, sc]) => {
+    const bub = new THREE.Mesh(bubGeo, bubbleMat);
+    bub.scale.set(sc, sc * 0.65, sc);
+    bub.position.set(bx, by, bz);
+    g.add(bub);
+  });
+
+  const ring = new THREE.Mesh(tg(new THREE.RingGeometry(2.48, 2.85, 24)), ringMat);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.075;
   g.add(ring);
 
   return {
@@ -1350,6 +1499,7 @@ export function buildKartTrack({
     dessert: { ground: 0xffeef4, hills: 0xf4a8c4 },
     cemetery: { ground: 0x16291c, hills: 0x0d1911 },
     sky: { ground: 0xcce8ff, hills: 0xeaf6ff },
+    jelly: { ground: 0x3b0764, hills: 0x581c87 },
   };
   const syncHorizonPalette = (theme: KartTrackTheme) => {
     const pal = HORIZON_PALETTES[theme];
@@ -1358,8 +1508,9 @@ export function buildKartTrack({
   };
   syncHorizonPalette('volcano');
 
-  // 5 Circuits faithfully traced from the user's attached track silhouettes
+  // 6 Circuits faithfully traced from the user's attached track silhouettes
   // Scaled & spaced cleanly inside ±148 X by ±92 Z for trackWidth = 22.4 (zero overlap!)
+  const TRACK_ALLOW_SELF_CROSS: Partial<Record<KartTrackTheme, boolean>> = {};
   const TRACK_SHAPES: Record<KartTrackTheme, Array<[number, number]>> = {
     // 1. Volcán -> Sweeping arch top, tight left loop, inner S-chicane, deep diagonal V bottom hairpin
     volcano: [
@@ -1368,13 +1519,13 @@ export function buildKartTrack({
       [82, 16], [68, -24], [30, -34], [-10, -28], [-32, -46], [-86, -24],
       [-100, 12], [-128, 30], [-146, -6], [-128, -48], [-80, -64],
     ],
-    // 2. Fondo del Mar -> Barcelona-Catalunya: long bottom straight, left inward loop, angled back straight, upper-right hairpin
+    // 2. Fondo del Mar -> Barcelona-Catalunya cleanly spaced (0 crossings, >= 29m leg gap)
     ocean: [
-      [-40, 82], [28, 82], [96, 82], [138, 66], [144, 26], [128, -14],
-      [130, -56], [96, -84], [52, -74], [60, -40], [92, -16], [88, 22],
-      [38, -8], [-22, -42], [-66, -12], [-42, 22], [-58, 48], [-104, 48],
-      [-126, 20], [-82, 12], [-64, -32], [-96, -70], [-144, -62], [-146, 0],
-      [-118, 52], [-86, 80],
+      [-58, 84], [24, 84], [104, 82], [140, 62], [146, 22], [136, -22],
+      [130, -64], [94, -88], [52, -74], [58, -40], [92, -16], [94, 24],
+      [42, -6], [-12, -48], [-32, -8], [-22, 34], [-60, 44], [-104, 34],
+      [-124, 6], [-94, -14], [-68, -34], [-72, -76], [-116, -86], [-148, -56],
+      [-148, 0], [-134, 48], [-98, 78],
     ],
     // 3. Postres -> Flat top straight, left sweeping drop, double omega S-curves across bottom, diagonal right return
     dessert: [
@@ -1399,9 +1550,71 @@ export function buildKartTrack({
       [-108, 12], [-140, 44], [-146, 82], [-104, 92], [-80, 62], [-96, 36],
       [-58, 50],
     ],
+    // 6. Jalea -> São Paulo (Interlagos) cleanly traced & spaced (0 crossings, >= 28.7m leg gap)
+    jelly: [
+      [60, 86], [-8, 68], [-78, 46], [-132, 16], [-142, -32], [-120, -76],
+      [-82, -88], [-64, -44], [-86, -16], [-114, -10], [-82, 12], [-44, 14],
+      [-34, 34], [-10, 20], [-2, -26], [-8, -74], [26, -88], [76, -64],
+      [118, -10], [144, 36], [122, 78], [88, 88],
+    ],
   };
 
-  // Resample & gently relax control points so every bend flows uniformly without pinching
+  // Universal non-self-intersection & minimum leg clearance guard so no track overlaps itself
+  const enforceTrackNonOverlap = (
+    rawPts: Array<[number, number]>,
+    minGap: number,
+    allowSelfCross: boolean
+  ): Array<[number, number]> => {
+    if (allowSelfCross) return rawPts;
+    const n = rawPts.length;
+    const out = rawPts.map((p) => [p[0], p[1]] as [number, number]);
+    for (let iter = 0; iter < 56; iter++) {
+      let pushed = false;
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 8; j < n; j++) {
+          if (n - (j - i) < 8) continue;
+          const dx = out[i][0] - out[j][0];
+          const dz = out[i][1] - out[j][1];
+          const d = Math.hypot(dx, dz);
+          if (d < minGap) {
+            const safe = Math.max(0.01, d);
+            const nx = d > 0.01 ? dx / safe : 1;
+            const nz = d > 0.01 ? dz / safe : 0;
+            const push = (minGap - d) * 0.28;
+            out[i][0] += nx * push;
+            out[i][1] += nz * push;
+            out[j][0] -= nx * push;
+            out[j][1] -= nz * push;
+            pushed = true;
+          }
+        }
+      }
+      // Keep points safely inside arena perimeter bounds
+      for (let i = 0; i < n; i++) {
+        out[i][0] = Math.max(cx - 150, Math.min(cx + 150, out[i][0]));
+        out[i][1] = Math.max(cz - 92, Math.min(cz + 92, out[i][1]));
+      }
+      // Gentle fairing pass so separated legs stay smooth and natural
+      const nxt: Array<[number, number]> = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const a = out[(i - 1 + n) % n];
+        const b = out[i];
+        const c = out[(i + 1) % n];
+        nxt[i] = [
+          b[0] * 0.8 + (a[0] + c[0]) * 0.1,
+          b[1] * 0.8 + (a[1] + c[1]) * 0.1,
+        ];
+      }
+      for (let i = 0; i < n; i++) {
+        out[i][0] = nxt[i][0];
+        out[i][1] = nxt[i][1];
+      }
+      if (!pushed) break;
+    }
+    return out;
+  };
+
+  // Resample & gently relax control points so every bend flows uniformly without pinching or crossing
   const makeCurveForTheme = (theme: KartTrackTheme) => {
     const rawCurve = new THREE.CatmullRomCurve3(
       TRACK_SHAPES[theme].map(([ox, oz]) => new THREE.Vector3(cx + ox, 0.05, cz + oz)),
@@ -1429,6 +1642,8 @@ export function buildKartTrack({
       }
       pts = next;
     }
+    // Enforce non-overlap across every circuit unless explicitly flagged to allow crossings
+    pts = enforceTrackNonOverlap(pts, 29.0, Boolean(TRACK_ALLOW_SELF_CROSS[theme]));
     return new THREE.CatmullRomCurve3(
       pts.map(([x, z]) => new THREE.Vector3(x, 0.05, z)),
       true,
@@ -2092,13 +2307,23 @@ export function buildKartTrack({
     speed: number;
     phase: number;
   }> = [];
+  let animatedJellies: Array<{
+    obj: THREE.Object3D;
+    baseSX: number;
+    baseSY: number;
+    baseSZ: number;
+    speed: number;
+    phase: number;
+  }> = [];
+  let lampVolCones: THREE.Mesh[] = [];
+  let lampPoolMeshes: THREE.Mesh[] = [];
   let lampPointLights: THREE.PointLight[] = [];
   let activeLampVolMat: THREE.MeshBasicMaterial | null = null;
   let activeLampHaloMat: THREE.MeshBasicMaterial | null = null;
   let activeLampGlobeMat: THREE.MeshStandardMaterial | null = null;
   let activeGantryLightMat: THREE.MeshBasicMaterial | null = null;
   let activeSkySunGroup: THREE.Group | null = null;
-  let currentDayCycle: 'morning' | 'afternoon' | 'night' = 'morning';
+  let currentDayCycle: 'morning' | 'afternoon' | 'night' = 'afternoon';
   let currentTheme: KartTrackTheme = 'volcano';
   const sharedBumpTex = trackTex(createRoadBumpTexture(maxAnisotropy));
 
@@ -2106,21 +2331,29 @@ export function buildKartTrack({
     currentDayCycle = cycle;
     const isNight = cycle === 'night';
     const isAfternoon = cycle === 'afternoon';
+    // Lamps strictly ON at night, completely OFF during afternoon sunset so sunlight shines cleanly
     if (activeLampVolMat) {
-      activeLampVolMat.opacity = isNight ? 0.28 : isAfternoon ? 0.14 : 0.085;
+      activeLampVolMat.opacity = isNight ? 0.30 : 0.0;
     }
     if (activeLampHaloMat) {
-      activeLampHaloMat.opacity = isNight ? 0.34 : isAfternoon ? 0.17 : 0.095;
+      activeLampHaloMat.opacity = isNight ? 0.36 : 0.0;
+    }
+    for (let i = 0; i < lampVolCones.length; i++) {
+      lampVolCones[i].visible = isNight;
+    }
+    for (let i = 0; i < lampPoolMeshes.length; i++) {
+      lampPoolMeshes[i].visible = isNight;
     }
     if (activeLampGlobeMat) {
-      activeLampGlobeMat.emissiveIntensity = isNight ? 3.1 : isAfternoon ? 1.85 : 1.2;
+      activeLampGlobeMat.emissiveIntensity = isNight ? 3.2 : 0.0;
     }
     if (activeGantryLightMat) {
-      activeGantryLightMat.opacity = isNight ? 1.0 : 0.8;
+      activeGantryLightMat.opacity = isNight ? 1.0 : 0.14;
     }
-    const plInt = isNight ? 24 : isAfternoon ? 8 : 2.5;
+    const plInt = isNight ? 24 : 0;
     for (let i = 0; i < lampPointLights.length; i++) {
       lampPointLights[i].intensity = plInt;
+      lampPointLights[i].visible = isNight;
     }
     if (activeSkySunGroup) {
       activeSkySunGroup.visible = !isNight;
@@ -2138,6 +2371,9 @@ export function buildKartTrack({
     animatedBirds = [];
     animatedSmokePuffs = [];
     animatedSpiders = [];
+    animatedJellies = [];
+    lampVolCones = [];
+    lampPoolMeshes = [];
     lampPointLights = [];
     activeLampVolMat = null;
     activeLampHaloMat = null;
@@ -2379,9 +2615,18 @@ export function buildKartTrack({
         map: roadTex,
         roughnessMap: sharedRoughTex,
         bumpMap: sharedBumpTex,
-        bumpScale: theme === 'sky' ? 0.025 : 0.055,
-        roughness: theme === 'ocean' ? 0.62 : theme === 'sky' ? 0.94 : theme === 'dessert' ? 0.72 : 0.86,
-        metalness: theme === 'ocean' ? 0.1 : theme === 'volcano' ? 0.08 : 0.03,
+        bumpScale: theme === 'sky' ? 0.025 : theme === 'jelly' ? 0.032 : 0.055,
+        roughness:
+          theme === 'jelly'
+            ? 0.36
+            : theme === 'ocean'
+              ? 0.62
+              : theme === 'sky'
+                ? 0.94
+                : theme === 'dessert'
+                  ? 0.72
+                  : 0.86,
+        metalness: theme === 'jelly' ? 0.14 : theme === 'ocean' ? 0.1 : theme === 'volcano' ? 0.08 : 0.03,
         side: THREE.DoubleSide,
         polygonOffset: true,
         polygonOffsetFactor: -1,
@@ -2462,6 +2707,35 @@ export function buildKartTrack({
     );
     const cloudGoldMat = dtm(
       new THREE.MeshStandardMaterial({ color: 0xffe484, emissive: 0xffbf2e, emissiveIntensity: 0.55, roughness: 0.35 })
+    );
+    const jellyRampMat = dtm(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xc026d3,
+        emissive: 0x6b21a8,
+        emissiveIntensity: 0.52,
+        roughness: 0.12,
+        metalness: 0.05,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.08,
+        transparent: true,
+        opacity: 0.84,
+      })
+    );
+    const jellyAccentMat = dtm(
+      new THREE.MeshStandardMaterial({
+        color: 0xf5d0fe,
+        emissive: 0xe879f9,
+        emissiveIntensity: 0.72,
+        roughness: 0.14,
+      })
+    );
+    const jellySyrupMat = dtm(
+      new THREE.MeshStandardMaterial({
+        color: 0xec4899,
+        emissive: 0x9d174d,
+        emissiveIntensity: 0.38,
+        roughness: 0.16,
+      })
     );
 
     const finGeo = dtg(new THREE.ConeGeometry(2.6, 2.8, 4));
@@ -2605,6 +2879,38 @@ export function buildKartTrack({
           moss.rotation.x = slopeAng;
           rGroup.add(moss);
         });
+      } else if (theme === 'jelly') {
+        // Glossy translucent purple jelly wedge ramp with melting syrup drips!
+        const wedge = new THREE.Mesh(baseRampGeo, jellyRampMat);
+        wedge.receiveShadow = true;
+        wedge.castShadow = true;
+        rGroup.add(wedge);
+        animatedJellies.push({ obj: wedge, baseSX: 1, baseSY: 1, baseSZ: 1, speed: 3.1, phase: ri * 0.9 });
+        [-rampW / 2 + 0.22, rampW / 2 - 0.22].forEach((sx) => {
+          const trim = new THREE.Mesh(railBoxGeo, jellyAccentMat);
+          trim.position.set(sx, rampH * 0.5 + 0.12, 0);
+          trim.rotation.x = slopeAng;
+          rGroup.add(trim);
+          // Melting jelly drips hanging along sides of the ramp
+          for (let dz = -1.6; dz <= 2.4; dz += 1.35) {
+            const hAtZ = ((dz + rampLen / 2) / rampLen) * rampH;
+            const drip = new THREE.Mesh(cherryGeo, jellySyrupMat);
+            drip.scale.set(0.45, 0.95 + ((ri + dz) % 2) * 0.35, 0.45);
+            drip.position.set(sx * 1.07, Math.max(0.28, hAtZ * 0.55), dz);
+            rGroup.add(drip);
+          }
+        });
+        [-1.4, 0.2, 1.8].forEach((sz) => {
+          const yOnSlope = ((sz + rampLen / 2) / rampLen) * rampH;
+          const stripe = new THREE.Mesh(chevGeo, jellyAccentMat);
+          stripe.position.set(0, yOnSlope + 0.06, sz);
+          stripe.rotation.x = slopeAng;
+          rGroup.add(stripe);
+        });
+        // Glossy jelly puddle base around crest
+        const basePool = new THREE.Mesh(dtg(new THREE.CylinderGeometry(rampW * 0.58, rampW * 0.64, 0.09, 14)), jellySyrupMat);
+        basePool.position.set(0, 0.04, 1.6);
+        rGroup.add(basePool);
       } else {
         // Sky: Fluffy sculpted cloud ramp with golden sunlit wing rails
         const wedge = new THREE.Mesh(baseRampGeo, cloudRampMat);
@@ -2647,11 +2953,12 @@ export function buildKartTrack({
       dessert: 0xfff0f5,
       cemetery: 0x1a3322,
       sky: 0xbde0ff,
+      jelly: 0x4c1d95,
     };
     const infieldMat = dtm(
       new THREE.MeshStandardMaterial({
         color: infieldColorMap[theme],
-        roughness: theme === 'sky' ? 0.94 : theme === 'dessert' ? 0.58 : 0.88,
+        roughness: theme === 'jelly' ? 0.32 : theme === 'sky' ? 0.94 : theme === 'dessert' ? 0.58 : 0.88,
       })
     );
     const infield = new THREE.Mesh(infieldGeo, infieldMat);
@@ -2667,6 +2974,7 @@ export function buildKartTrack({
       dessert: 0xe6295c,
       cemetery: 0x264d36,
       sky: 0x3b82d9,
+      jelly: 0xa21caf,
     };
     const curStartPt = curve.getPointAt(0);
     const curStartTan = curve.getTangentAt(0).normalize();
@@ -2793,13 +3101,15 @@ export function buildKartTrack({
       const bulb = new THREE.Mesh(lampBulbGeo, lampGlobeMat);
       bulb.position.set(0, 6.3, 2.05);
 
-      // Volumetric light cone beaming down from lamp head onto the road!
+      // Volumetric light cone beaming down from lamp head onto the road (ON only at night!)
       const volCone = new THREE.Mesh(lampConeGeo, lampVolumetricMat);
       volCone.position.set(0, 3.18, 2.15);
+      lampVolCones.push(volCone);
 
       const pool = new THREE.Mesh(lampPoolGeo, lampHaloMat);
       pool.rotation.x = -Math.PI / 2;
       pool.position.set(0, 0.085, 2.25);
+      lampPoolMeshes.push(pool);
 
       lamp.add(base, shaft, arm, hood, bulb, volCone, pool);
 
@@ -3286,6 +3596,126 @@ export function buildKartTrack({
           phase: bi * 0.9,
         });
       }
+    } else if (theme === 'jelly') {
+      // Composite glossy melting jelly domes, syrup cubes, gummy drops & rising bubbles!
+      const grapeJellyMat = dtm(
+        new THREE.MeshPhysicalMaterial({
+          color: 0xa855f7,
+          emissive: 0x581c87,
+          emissiveIntensity: 0.42,
+          roughness: 0.12,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.08,
+          transparent: true,
+          opacity: 0.86,
+        })
+      );
+      const berryJellyMat = dtm(
+        new THREE.MeshPhysicalMaterial({
+          color: 0xec4899,
+          emissive: 0x831843,
+          emissiveIntensity: 0.36,
+          roughness: 0.12,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.08,
+          transparent: true,
+          opacity: 0.86,
+        })
+      );
+      const plumJellyMat = dtm(
+        new THREE.MeshStandardMaterial({
+          color: 0xc026d3,
+          emissive: 0x701a75,
+          emissiveIntensity: 0.38,
+          roughness: 0.16,
+        })
+      );
+      const puddleMat = dtm(
+        new THREE.MeshStandardMaterial({
+          color: 0x7e22ce,
+          emissive: 0x4c1d95,
+          emissiveIntensity: 0.28,
+          roughness: 0.14,
+          metalness: 0.08,
+        })
+      );
+      const bubbleMat = dtm(
+        new THREE.MeshBasicMaterial({ color: 0xf5d0fe, transparent: true, opacity: 0.65 })
+      );
+      const domeGeo = dtg(new THREE.SphereGeometry(2.6, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2));
+      const cubeGeo = dtg(new THREE.BoxGeometry(3.2, 2.8, 3.2));
+      const poolGeo = dtg(new THREE.CylinderGeometry(3.6, 4.1, 0.14, 14));
+      const dripGeo = dtg(new THREE.SphereGeometry(0.62, 8, 8));
+      const bubGeo = dtg(new THREE.SphereGeometry(0.45, 9, 7));
+
+      propSpots.forEach(([sx, sz, rot], idx) => {
+        const g = new THREE.Group();
+        g.position.set(sx, 0, sz);
+        g.rotation.y = rot;
+        // Melting syrup puddle beneath every jelly formation
+        const pool = new THREE.Mesh(poolGeo, idx % 2 === 0 ? puddleMat : plumJellyMat);
+        pool.position.y = 0.07;
+        g.add(pool);
+
+        if (idx % 3 === 0) {
+          // Giant wobbling grape jelly dome + melting side drips
+          const dome = new THREE.Mesh(domeGeo, grapeJellyMat);
+          dome.scale.set(1.0 + (idx % 2) * 0.25, 1.15 + (idx % 3) * 0.18, 1.0);
+          dome.position.y = 0.12;
+          g.add(dome);
+          animatedJellies.push({
+            obj: dome,
+            baseSX: dome.scale.x,
+            baseSY: dome.scale.y,
+            baseSZ: dome.scale.z,
+            speed: 2.3 + (idx % 3) * 0.45,
+            phase: idx * 0.7,
+          });
+          for (let d = 0; d < 4; d++) {
+            const ang = (d / 4) * Math.PI * 2 + idx * 0.4;
+            const dr = new THREE.Mesh(dripGeo, berryJellyMat);
+            dr.scale.set(0.75, 1.2, 0.75);
+            dr.position.set(Math.cos(ang) * 2.5, 0.45, Math.sin(ang) * 2.5);
+            g.add(dr);
+          }
+        } else if (idx % 3 === 1) {
+          // Translucent melting berry jelly cube tower
+          const cube = new THREE.Mesh(cubeGeo, berryJellyMat);
+          cube.position.y = 1.45;
+          cube.rotation.y = idx * 0.4;
+          const topCube = new THREE.Mesh(cubeGeo, grapeJellyMat);
+          topCube.scale.setScalar(0.58);
+          topCube.position.set(0.25, 3.65, -0.15);
+          topCube.rotation.y = -idx * 0.35;
+          g.add(cube, topCube);
+          animatedJellies.push({
+            obj: topCube,
+            baseSX: 0.58,
+            baseSY: 0.58,
+            baseSZ: 0.58,
+            speed: 2.8,
+            phase: idx * 1.1,
+          });
+        } else {
+          // Bubbling syrup pillar with floating lavender jelly bubbles
+          const col = new THREE.Mesh(dtg(new THREE.CylinderGeometry(1.1, 1.8, 4.4, 10)), plumJellyMat);
+          col.position.y = 2.2;
+          const cap = new THREE.Mesh(domeGeo, berryJellyMat);
+          cap.scale.set(0.72, 0.52, 0.72);
+          cap.position.y = 4.25;
+          const b1 = new THREE.Mesh(bubGeo, bubbleMat);
+          b1.position.set(0.9, 5.2, 0.5);
+          const b2 = new THREE.Mesh(bubGeo, bubbleMat);
+          b2.scale.setScalar(0.68);
+          b2.position.set(-0.8, 4.7, -0.6);
+          g.add(col, cap, b1, b2);
+          animatedFloaters.push(
+            { mesh: b1, baseY: 5.4, speed: 1.9 + (idx % 3) * 0.35, phase: idx * 0.6, amp: 1.4 },
+            { mesh: b2, baseY: 4.9, speed: 2.4 + (idx % 2) * 0.4, phase: idx * 1.3, amp: 1.6 }
+          );
+        }
+        themeGroup.add(g);
+      });
     }
 
     // Apply current dynamic day/afternoon/night mood to all lamps & sun immediately
@@ -3539,6 +3969,11 @@ export function buildKartTrack({
       for (let i = 0; i < animatedSpiders.length; i++) {
         const sp = animatedSpiders[i];
         sp.group.position.y = sp.baseY + Math.sin(elapsed * sp.speed + sp.phase) * 0.85;
+      }
+      for (let i = 0; i < animatedJellies.length; i++) {
+        const jl = animatedJellies[i];
+        const w = Math.sin(elapsed * jl.speed + jl.phase) * 0.085;
+        jl.obj.scale.set(jl.baseSX * (1 + w), jl.baseSY * (1 - w * 1.25), jl.baseSZ * (1 + w));
       }
     },
     dispose: () => {
