@@ -268,6 +268,9 @@ export interface KartTrackSystem {
     closestZ: number;
     tangentX: number;
     tangentZ: number;
+    normalX: number;
+    normalY: number;
+    normalZ: number;
     pitch: number;
     bank: number;
     inGap: boolean;
@@ -1870,17 +1873,17 @@ export function buildKartTrack({
       [-34, 34], [-10, 20], [-2, -26], [-8, -74], [26, -88], [76, -64],
       [118, -10], [144, 36], [122, 78], [88, 88],
     ],
-    // 7. Recta Nevada -> Winding switchback from recta_c6cf6b89.jpg chained 3x (alternating Z flip, NEVER closed!)
+    // 7. Recta Nevada -> Long sweeping alpine downhill straights (300m+) spaced well apart between graceful bends!
     snow_recta: (() => {
-      const makeUnit = (xOff: number, zFlip: number): Array<[number, number]> => {
-        const base: Array<[number, number]> = [
-          [0, 30], [42, 46], [84, 22], [118, -28], [156, 26], [188, 66],
-          [226, 22], [250, -58], [294, -58], [312, 34], [352, 54], [392, 12],
-          [432, 28], [468, -20], [500, 0],
-        ];
-        return base.map(([bx, bz]) => [xOff + bx * 0.68 - 520, bz * 1.18 * zFlip]);
-      };
-      return [...makeUnit(0, 1), ...makeUnit(348, -1), ...makeUnit(696, 1)];
+      const base: Array<[number, number]> = [
+        [0, 0], [160, 0], [290, 4], [380, 62],
+        [440, 145], [535, 195], [700, 198], [860, 192],
+        [970, 140], [1025, 45], [1120, -25], [1285, -30],
+        [1455, -26], [1565, 28], [1630, 118], [1740, 165],
+        [1920, 168], [2110, 165], [2230, 110], [2310, 32],
+        [2440, 0], [2620, 0],
+      ];
+      return base.map(([bx, bz]): [number, number] => [bx - 1310, bz - 85]);
     })(),
     // 8. Fuego Lava -> Flowing motorcycle circuit from FUEGOLAVA_f46f0919.jpeg (0 crossings, 34.1m min gap)
     lava_fire: [
@@ -2006,7 +2009,7 @@ export function buildKartTrack({
     }
 
     // Build 3D elevation profile!
-    // snow_recta: dramatic ~40–45° alpine downhill plunges on straights, gentle upward counter-curves in bends!
+    // snow_recta: crisp alpine downhill plunges on long straights with gentle upward crests inside curves!
     let ys: number[] = new Array(pts.length).fill(0.05);
     if (theme === 'snow_recta') {
       const curv: number[] = new Array(pts.length).fill(0);
@@ -2018,23 +2021,34 @@ export function buildKartTrack({
         const la = Math.max(0.001, Math.hypot(ax, az));
         const lb = Math.max(0.001, Math.hypot(bx, bz));
         const dot = Math.max(-1, Math.min(1, (ax * bx + az * bz) / (la * lb)));
-        curv[i] = Math.acos(dot); // radians of bend
+        curv[i] = Math.acos(dot);
       }
-      // Integrate downward slope on straight runs & gentle reverse crest inside curves to contain speed!
+      // Compute smoothed curvature so transitions between downhill straights & curves feel buttery-smooth!
+      const smoothSlope: number[] = new Array(pts.length).fill(-0.28);
+      for (let i = 0; i < pts.length; i++) {
+        let sumC = 0;
+        let cnt = 0;
+        for (let k = -4; k <= 4; k++) {
+          const idx = Math.max(0, Math.min(pts.length - 1, i + k));
+          sumC += curv[idx];
+          cnt++;
+        }
+        const avgC = sumC / Math.max(1, cnt);
+        const bendFactor = Math.min(1, avgC / 0.085);
+        // True readable alpine slopes: straights plunge ~18° (-0.32), curves reverse slightly upward (+0.07) to check speed!
+        smoothSlope[i] = THREE.MathUtils.lerp(-0.32, 0.07, bendFactor);
+      }
+      // Integrate real physical height without squashing angles, shifting finish valley cleanly to Y=0.05!
       const rawY: number[] = [0];
       for (let i = 1; i < pts.length; i++) {
         const segLen = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-        const bendFactor = Math.min(1, curv[i] / 0.22);
-        // Steep ~36-42° visual plunge on straightaways (-0.78 dy/ds), slight upward containment in curves (+0.16)
-        const slope = THREE.MathUtils.lerp(-0.78, 0.16, bendFactor);
-        rawY.push(rawY[i - 1] + slope * segLen);
+        rawY.push(rawY[i - 1] + smoothSlope[i] * segLen);
       }
-      // Normalize to dramatic scenic alpine altitude range [0 .. +260] so valley finishes neatly at Y=0!
-      const minY = rawY[rawY.length - 1];
-      const maxY = rawY[0];
-      const span = Math.max(1, maxY - minY);
-      const targetMaxY = 260;
-      ys = rawY.map((v) => ((v - minY) / span) * targetMaxY + 0.05);
+      let minY = rawY[0];
+      for (let i = 1; i < rawY.length; i++) {
+        if (rawY[i] < minY) minY = rawY[i];
+      }
+      ys = rawY.map((v) => v - minY + 0.05);
     }
 
     return new THREE.CatmullRomCurve3(
@@ -2053,14 +2067,14 @@ export function buildKartTrack({
   // Compute safe banked cross-section angles (curves on snow_recta reverse-tilt upward to contain speed!)
   const computeBankAt = (c: THREE.CatmullRomCurve3, t: number, theme: KartTrackTheme, open: boolean) => {
     if (theme !== 'snow_recta') return 0;
-    const eps = 0.008;
+    const eps = 0.014;
     const t0 = open ? Math.max(0, t - eps) : (t - eps + 1) % 1;
     const t1 = open ? Math.min(1, t + eps) : (t + eps) % 1;
     const a = c.getTangentAt(t0);
     const b = c.getTangentAt(t1);
     const crossY = a.z * b.x - a.x * b.z;
-    // Bank curve opposite centrifugal pull (upward outer berm!) up to ~20°
-    return THREE.MathUtils.clamp(crossY * 1.45, -0.34, 0.34);
+    // Smooth outward-tilted berm bank up to ~15° so bends cradle fast downhill speed cleanly
+    return THREE.MathUtils.clamp(crossY * 1.15, -0.26, 0.26);
   };
 
   // Build smoothed, curvature-clamped 3D road edge offsets so inner turns NEVER fold or z-fight
@@ -2919,8 +2933,8 @@ export function buildKartTrack({
     maxDist = 30
   ): Array<[number, number, number, number]> => {
     const out: Array<[number, number, number, number]> = [];
-    const maxBoundX = activeIsOpen ? 560 : 168;
-    const maxBoundZ = activeIsOpen ? 160 : 103;
+    const maxBoundX = activeIsOpen ? 1600 : 168;
+    const maxBoundZ = activeIsOpen ? 460 : 103;
     for (let i = 0; i < count; i++) {
       const t = activeIsOpen ? 0.02 + (i / count) * 0.96 : (i + 0.5) / count;
       if (isTInGap(t)) continue;
@@ -3166,7 +3180,7 @@ export function buildKartTrack({
     clearTheme();
     currentTheme = theme;
     activeIsOpen = isTrackOpen(theme);
-    SEGMENTS = activeIsOpen ? 920 : 560;
+    SEGMENTS = activeIsOpen ? 1024 : 560;
     staticFenceGroup.visible = !activeIsOpen;
     const pal = ROAD_PALETTES[theme];
     curve = makeCurveForTheme(theme);
@@ -3183,7 +3197,7 @@ export function buildKartTrack({
     // 1. High-Detail Procedural Asphalt Surface (1024px + bump + roughness maps!)
     const roadGeo = dtg(buildRoadGeoFromCurve(curve, theme, activeIsOpen, activeGapStartT, activeGapEndT));
     const roadTex = dtt(createDetailedRoadTexture(theme, maxAnisotropy));
-    roadTex.repeat.set(1, activeIsOpen ? 128 : 48);
+    roadTex.repeat.set(1, activeIsOpen ? 160 : 48);
     activeRoadTex = roadTex;
     const roadMat = dtm(
       new THREE.MeshStandardMaterial({
@@ -3398,11 +3412,15 @@ export function buildKartTrack({
       const rz = rp.z + rtgX * laneOff;
       const rPitch = Math.atan2(rtgRaw.y, rHl);
 
+      const rBank = activeIsOpen ? computeBankAt(curve, rt, theme, true) : 0;
+      const rSurfY = rp.y + 0.06 + (activeIsOpen ? laneOff * Math.sin(rBank) : 0);
+
       const rGroup = new THREE.Group();
-      rGroup.position.set(rx, rp.y + 0.06, rz);
+      rGroup.position.set(rx, rSurfY, rz);
       rGroup.rotation.y = ryaw;
       if (activeIsOpen) {
         rGroup.rotation.x = -rPitch;
+        rGroup.rotation.z = -rBank;
       }
 
       if (theme === 'volcano') {
@@ -3707,12 +3725,12 @@ export function buildKartTrack({
       autumn_jump: 0x5c6b2f,
     };
     if (theme === 'snow_recta') {
-      // Expansive distant snowy valley beneath the 3x downhill mountain run
-      const valleyGeo = dtg(new THREE.PlaneGeometry(1500, 760));
+      // Vast snowy alpine valley beneath the entire 2.9km mountain run
+      const valleyGeo = dtg(new THREE.PlaneGeometry(4200, 1800));
       const valleyMat = dtm(new THREE.MeshStandardMaterial({ color: infieldColorMap.snow_recta, roughness: 0.92 }));
       const valley = new THREE.Mesh(valleyGeo, valleyMat);
       valley.rotation.x = -Math.PI / 2;
-      valley.position.set(0, -32, 0);
+      valley.position.set(0, -65, 0);
       valley.receiveShadow = true;
       themeGroup.add(valley);
     } else if (theme === 'autumn_jump' && activeGapStartT >= 0) {
@@ -4577,51 +4595,145 @@ export function buildKartTrack({
         themeGroup.add(g);
       });
     } else if (theme === 'snow_recta') {
-      // Towering Snowy Mountains, Snow-Dusted Pine Forests & Falling Snowflakes!
-      const snowPropSpots = collectSafePropSpots(72, 18.5, 42);
-      const mtStoneMat = dtm(new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92 }));
-      const snowMat = dtm(new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xdbeafe, emissiveIntensity: 0.14, roughness: 0.72 }));
+      // Continuous Double-Row Snowy Alpine Mountain Ranges, Trackside Snowdrifts & Frosted Pine Forests!
+      const mtStoneMat = dtm(new THREE.MeshStandardMaterial({ color: 0x5f748d, roughness: 0.94 }));
+      const snowMat = dtm(
+        new THREE.MeshStandardMaterial({ color: 0xf8fbff, emissive: 0xdbeafe, emissiveIntensity: 0.16, roughness: 0.72 })
+      );
+      const driftMat = dtm(
+        new THREE.MeshStandardMaterial({ color: 0xf1f7ff, emissive: 0xcce6ff, emissiveIntensity: 0.12, roughness: 0.8 })
+      );
       const trunkMat = dtm(new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.95 }));
       const pineMat = dtm(new THREE.MeshStandardMaterial({ color: 0x165b33, roughness: 0.85 }));
-      const mtGeo = dtg(new THREE.ConeGeometry(13.5, 28, 7));
-      const mtCapGeo = dtg(new THREE.ConeGeometry(6.8, 13.5, 7));
-      const trunkGeo = dtg(new THREE.CylinderGeometry(0.42, 0.58, 3.2, 6));
-      const pineTierGeo = dtg(new THREE.ConeGeometry(2.8, 4.4, 7));
-      const snowCapTierGeo = dtg(new THREE.ConeGeometry(2.15, 2.1, 7));
 
-      snowPropSpots.forEach(([sx, sy, sz, rot], idx) => {
-        const g = new THREE.Group();
-        g.position.set(sx, sy - 0.6, sz);
-        g.rotation.y = rot;
-        if (idx % 3 === 0) {
-          // Massive snowy alpine peak flanking the mountain descent
-          const peakScale = 0.85 + (idx % 4) * 0.25;
-          const baseMt = new THREE.Mesh(mtGeo, mtStoneMat);
-          baseMt.position.y = 12 * peakScale;
-          baseMt.scale.setScalar(peakScale);
-          const cap = new THREE.Mesh(mtCapGeo, snowMat);
-          cap.position.y = 20.6 * peakScale;
-          cap.scale.setScalar(peakScale);
-          g.add(baseMt, cap);
-        } else {
-          // Snow-dusted pine tree
-          const sc = 0.9 + (idx % 3) * 0.24;
-          const tr = new THREE.Mesh(trunkGeo, trunkMat);
-          tr.position.y = 1.6 * sc;
-          tr.scale.setScalar(sc);
-          const t1 = new THREE.Mesh(pineTierGeo, pineMat);
-          t1.position.y = 4.2 * sc;
-          t1.scale.setScalar(sc);
-          const t2 = new THREE.Mesh(pineTierGeo, pineMat);
-          t2.position.y = 6.6 * sc;
-          t2.scale.setScalar(sc * 0.78);
-          const sCap = new THREE.Mesh(snowCapTierGeo, snowMat);
-          sCap.position.y = 8.4 * sc;
-          sCap.scale.setScalar(sc * 0.78);
-          g.add(tr, t1, t2, sCap);
+      // Base geometries for fast instanced mountain walls, drifts, and frosted pines
+      const mtConeGeo = dtg(new THREE.ConeGeometry(1, 1, 7));
+      const mtCapGeo = dtg(new THREE.ConeGeometry(0.56, 0.5, 7));
+      const driftGeo = dtg(new THREE.SphereGeometry(1, 9, 7));
+      const pineTrunkGeo = dtg(new THREE.CylinderGeometry(0.42, 0.62, 3.4, 6));
+      const pineConeGeo = dtg(new THREE.ConeGeometry(3.2, 5.2, 7));
+      const pineCapGeo = dtg(new THREE.ConeGeometry(2.35, 2.35, 7));
+
+      const mtMatrices: THREE.Matrix4[] = [];
+      const capMatrices: THREE.Matrix4[] = [];
+      const driftMatrices: THREE.Matrix4[] = [];
+      const trunkMatrices: THREE.Matrix4[] = [];
+      const pineLowerMatrices: THREE.Matrix4[] = [];
+      const pineUpperMatrices: THREE.Matrix4[] = [];
+      const pineCapMatrices: THREE.Matrix4[] = [];
+
+      const pushPeak = (px: number, py: number, pz: number, rad: number, ht: number, rotY: number) => {
+        // Bury bottom deeply below py so no peak ever floats on steep downhill slopes!
+        _tmpDummy.position.set(px, py + ht * 0.18, pz);
+        _tmpDummy.rotation.set(0, rotY, 0);
+        _tmpDummy.scale.set(rad, ht, rad * (0.85 + Math.abs(Math.sin(rotY)) * 0.35));
+        _tmpDummy.updateMatrix();
+        mtMatrices.push(_tmpDummy.matrix.clone());
+
+        _tmpDummy.position.set(px, py + ht * 0.44, pz);
+        _tmpDummy.scale.set(rad * 0.98, ht * 0.98, rad * 0.98 * (0.85 + Math.abs(Math.sin(rotY)) * 0.35));
+        _tmpDummy.updateMatrix();
+        capMatrices.push(_tmpDummy.matrix.clone());
+      };
+
+      // Walk the entire 2.9km track placing continuous snowy ridges & drifts on BOTH sides!
+      const MT_STEPS = 88;
+      for (let i = 0; i <= MT_STEPS; i++) {
+        const t = 0.005 + (i / MT_STEPS) * 0.99;
+        const p = curve.getPointAt(t);
+        const tg = curve.getTangentAt(t);
+        const hl = Math.max(0.001, Math.hypot(tg.x, tg.z));
+        const tx = tg.x / hl;
+        const tz = tg.z / hl;
+        const nx = -tz;
+        const nz = tx;
+        const bank = computeBankAt(curve, t, theme, true);
+
+        for (const side of [-1, 1] as const) {
+          const seed = Math.sin(i * 12.9898 + side * 78.233) * 43758.5453;
+          const rnd = seed - Math.floor(seed);
+          const edgeBankY = p.y + Math.sin(bank) * halfW * side;
+
+          // 1. Thick snowdrift banks hugging right outside BOTH edges of the road!
+          const driftOff = halfW + 5.8 + rnd * 2.5;
+          _tmpDummy.position.set(p.x + nx * side * driftOff, edgeBankY - 1.4, p.z + nz * side * driftOff);
+          _tmpDummy.rotation.set(0, Math.atan2(tx, tz), 0);
+          _tmpDummy.scale.set(7.5 + rnd * 3.5, 4.6 + rnd * 2.4, 24.0);
+          _tmpDummy.updateMatrix();
+          driftMatrices.push(_tmpDummy.matrix.clone());
+
+          // 2. Inner soaring snow-capped mountain peaks flanking BOTH sides close to the track!
+          const innerOff = halfW + 32 + rnd * 18;
+          const innerRad = 28 + rnd * 18;
+          const innerHt = 68 + rnd * 46;
+          pushPeak(
+            p.x + nx * side * innerOff,
+            p.y - 16,
+            p.z + nz * side * innerOff,
+            innerRad,
+            innerHt,
+            rnd * Math.PI * 2
+          );
+
+          // 3. Outer towering alpine backdrop range every other step for majestic depth!
+          if (i % 2 === 0) {
+            const outerOff = halfW + 84 + rnd * 36;
+            const outerRad = 52 + rnd * 32;
+            const outerHt = 128 + rnd * 78;
+            pushPeak(
+              p.x + nx * side * outerOff,
+              p.y - 36,
+              p.z + nz * side * outerOff,
+              outerRad,
+              outerHt,
+              (rnd + 0.37) * Math.PI * 2
+            );
+          }
+
+          // 4. Frosted pine tree perched along the snowbank shoulder
+          const treeOff = halfW + 13.5 + rnd * 11;
+          const txP = p.x + nx * side * treeOff;
+          const tzP = p.z + nz * side * treeOff;
+          const tyP = edgeBankY - 0.6;
+          const tsc = 0.95 + rnd * 0.6;
+          _tmpDummy.rotation.set(0, rnd * 6.28, 0);
+          _tmpDummy.position.set(txP, tyP + 1.6 * tsc, tzP);
+          _tmpDummy.scale.setScalar(tsc);
+          _tmpDummy.updateMatrix();
+          trunkMatrices.push(_tmpDummy.matrix.clone());
+
+          _tmpDummy.position.set(txP, tyP + 4.4 * tsc, tzP);
+          _tmpDummy.scale.setScalar(tsc);
+          _tmpDummy.updateMatrix();
+          pineLowerMatrices.push(_tmpDummy.matrix.clone());
+
+          _tmpDummy.position.set(txP, tyP + 7.2 * tsc, tzP);
+          _tmpDummy.scale.setScalar(tsc * 0.78);
+          _tmpDummy.updateMatrix();
+          pineUpperMatrices.push(_tmpDummy.matrix.clone());
+
+          _tmpDummy.position.set(txP, tyP + 9.2 * tsc, tzP);
+          _tmpDummy.scale.setScalar(tsc * 0.78);
+          _tmpDummy.updateMatrix();
+          pineCapMatrices.push(_tmpDummy.matrix.clone());
         }
-        themeGroup.add(g);
-      });
+      }
+
+      const addInst = (geo: THREE.BufferGeometry, mat: THREE.Material, mats: THREE.Matrix4[]) => {
+        if (mats.length === 0) return;
+        const im = new THREE.InstancedMesh(geo, mat, mats.length);
+        for (let k = 0; k < mats.length; k++) im.setMatrixAt(k, mats[k]);
+        im.instanceMatrix.needsUpdate = true;
+        im.frustumCulled = false;
+        themeGroup.add(im);
+      };
+      addInst(mtConeGeo, mtStoneMat, mtMatrices);
+      addInst(mtCapGeo, snowMat, capMatrices);
+      addInst(driftGeo, driftMat, driftMatrices);
+      addInst(pineTrunkGeo, trunkMat, trunkMatrices);
+      addInst(pineConeGeo, pineMat, pineLowerMatrices);
+      addInst(pineConeGeo, pineMat, pineUpperMatrices);
+      addInst(pineCapGeo, snowMat, pineCapMatrices);
 
       // Falling Snowflakes (THREE.Points wrapping smoothly around the lead kart!)
       const SNOW_COUNT = 360;
@@ -5110,7 +5222,27 @@ export function buildKartTrack({
           bestIdx = i;
         }
       }
-      return lutPts[bestIdx]?.y ?? 0;
+      const nextIdx = activeIsOpen
+        ? Math.min(LUT_N - 1, bestIdx + 1)
+        : (bestIdx + 1) % LUT_N;
+      const p0 = lutPts[bestIdx];
+      const p1 = lutPts[nextIdx];
+      const sx = p1.x - p0.x;
+      const sz = p1.z - p0.z;
+      const segSq = Math.max(0.0001, sx * sx + sz * sz);
+      const frac = THREE.MathUtils.clamp(((x - p0.x) * sx + (z - p0.z) * sz) / segSq, 0, 1);
+      const cy = THREE.MathUtils.lerp(p0.y, p1.y, frac);
+      if (currentTheme !== 'snow_recta') return cy;
+      const cpx = THREE.MathUtils.lerp(p0.x, p1.x, frac);
+      const cpz = THREE.MathUtils.lerp(p0.z, p1.z, frac);
+      const tx = THREE.MathUtils.lerp(lutTans[bestIdx].x, lutTans[nextIdx].x, frac);
+      const tz = THREE.MathUtils.lerp(lutTans[bestIdx].z, lutTans[nextIdx].z, frac);
+      const thl = Math.max(0.001, Math.hypot(tx, tz));
+      const nx = -tz / thl;
+      const nz = tx / thl;
+      const lat = THREE.MathUtils.clamp((x - cpx) * nx + (z - cpz) * nz, -halfW, halfW);
+      const bank = THREE.MathUtils.lerp(lutBanks[bestIdx] ?? 0, lutBanks[nextIdx] ?? 0, frac);
+      return cy + 0.055 + lat * Math.sin(bank);
     },
     sampleProgressAt: (x: number, z: number) => {
       let bestIdx = 0;
@@ -5124,17 +5256,101 @@ export function buildKartTrack({
           bestIdx = i;
         }
       }
-      const bestT = activeIsOpen ? bestIdx / Math.max(1, LUT_N - 1) : bestIdx / LUT_N;
+      // Continuous projection onto nearest segment [prev, best, next] so surface Y & normal have ZERO steps!
+      const iPrev = activeIsOpen ? Math.max(0, bestIdx - 1) : (bestIdx - 1 + LUT_N) % LUT_N;
+      const iNext = activeIsOpen ? Math.min(LUT_N - 1, bestIdx + 1) : (bestIdx + 1) % LUT_N;
+      const projOnto = (aIdx: number, bIdx: number) => {
+        const a = lutPts[aIdx];
+        const b = lutPts[bIdx];
+        const sx = b.x - a.x;
+        const sz = b.z - a.z;
+        const segSq = Math.max(0.0001, sx * sx + sz * sz);
+        const f = THREE.MathUtils.clamp(((x - a.x) * sx + (z - a.z) * sz) / segSq, 0, 1);
+        const px = a.x + sx * f;
+        const pz = a.z + sz * f;
+        const d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+        return { aIdx, bIdx, f, px, pz, py: THREE.MathUtils.lerp(a.y, b.y, f), d2 };
+      };
+      const prA = projOnto(iPrev, bestIdx);
+      const prB = projOnto(bestIdx, iNext);
+      const best = prA.d2 <= prB.d2 ? prA : prB;
+
+      const tA = activeIsOpen ? best.aIdx / Math.max(1, LUT_N - 1) : best.aIdx / LUT_N;
+      const tB = activeIsOpen ? best.bIdx / Math.max(1, LUT_N - 1) : best.bIdx / LUT_N;
+      const bestT =
+        !activeIsOpen && Math.abs(tB - tA) > 0.5
+          ? tA
+          : THREE.MathUtils.lerp(tA, tB, best.f);
+
+      const txRaw = THREE.MathUtils.lerp(lutTans[best.aIdx].x, lutTans[best.bIdx].x, best.f);
+      const tzRaw = THREE.MathUtils.lerp(lutTans[best.aIdx].z, lutTans[best.bIdx].z, best.f);
+      const thl = Math.max(0.001, Math.hypot(txRaw, tzRaw));
+      const tx = txRaw / thl;
+      const tz = tzRaw / thl;
+      const rnx = -tz;
+      const rnz = tx;
+
+      const pitch = THREE.MathUtils.lerp(
+        lutPitches[best.aIdx] ?? 0,
+        lutPitches[best.bIdx] ?? 0,
+        best.f
+      );
+      const bank = THREE.MathUtils.lerp(
+        lutBanks[best.aIdx] ?? 0,
+        lutBanks[best.bIdx] ?? 0,
+        best.f
+      );
+
+      // Exact banked road height matching buildRoadGeoFromCurve vertex formula!
+      const latSigned = THREE.MathUtils.clamp(
+        (x - best.px) * rnx + (z - best.pz) * rnz,
+        -halfW,
+        halfW
+      );
+      const surfaceY =
+        currentTheme === 'snow_recta'
+          ? best.py + 0.055 + latSigned * Math.sin(bank)
+          : best.py;
+
+      // Exact upward unit normal = R × T (R = banked lateral right vector, T = 3D road tangent)
+      let normX = 0;
+      let normY = 1;
+      let normZ = 0;
+      if (currentTheme === 'snow_recta') {
+        const cosP = Math.cos(pitch);
+        const t3x = tx * cosP;
+        const t3y = Math.sin(pitch);
+        const t3z = tz * cosP;
+        const r3x = rnx;
+        const r3y = Math.sin(bank);
+        const r3z = rnz;
+        const cxN = r3y * t3z - r3z * t3y;
+        const cyN = r3z * t3x - r3x * t3z;
+        const czN = r3x * t3y - r3y * t3x;
+        const nLen = Math.max(0.0001, Math.hypot(cxN, cyN, czN));
+        normX = cxN / nLen;
+        normY = cyN / nLen;
+        normZ = czN / nLen;
+        if (normY < 0) {
+          normX = -normX;
+          normY = -normY;
+          normZ = -normZ;
+        }
+      }
+
       return {
         t: bestT,
-        distToCenter: Math.sqrt(bestDistSq),
-        closestX: lutPts[bestIdx].x,
-        closestY: lutPts[bestIdx].y,
-        closestZ: lutPts[bestIdx].z,
-        tangentX: lutTans[bestIdx].x,
-        tangentZ: lutTans[bestIdx].z,
-        pitch: lutPitches[bestIdx] ?? 0,
-        bank: lutBanks[bestIdx] ?? 0,
+        distToCenter: Math.sqrt(best.d2),
+        closestX: best.px,
+        closestY: surfaceY,
+        closestZ: best.pz,
+        tangentX: tx,
+        tangentZ: tz,
+        normalX: normX,
+        normalY: normY,
+        normalZ: normZ,
+        pitch,
+        bank,
         inGap: isTInGap(bestT),
       };
     },

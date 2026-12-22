@@ -3271,10 +3271,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       48,
       isLocalSplit ? w / 2 / h : w / h,
       0.15,
-      1500
+      2600
     );
     const camera2 = isLocalSplit
-      ? new THREE.PerspectiveCamera(48, w / 2 / h, 0.15, 1500)
+      ? new THREE.PerspectiveCamera(48, w / 2 / h, 0.15, 2600)
       : null;
 
     const renderer = new THREE.WebGLRenderer({
@@ -9624,8 +9624,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         vy: number;
         rampCd: number;
         groundY: number;
+        prevGroundY: number;
         pitch: number;
+        prevPitch: number;
         bank: number;
+        nx: number;
+        ny: number;
+        nz: number;
         cannonFlight: {
           t: number;
           dur: number;
@@ -9649,14 +9654,26 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           vy: 0,
           rampCd: 0,
           groundY: 0,
+          prevGroundY: 0,
           pitch: 0,
+          prevPitch: 0,
           bank: 0,
+          nx: 0,
+          ny: 1,
+          nz: 0,
           cannonFlight: null,
         };
         kartAirMap.set(ks, st);
       }
       return st;
     };
+    const _kartUpVec = new THREE.Vector3(0, 1, 0);
+    const _kartNormVec = new THREE.Vector3(0, 1, 0);
+    const _kartSlopeQuat = new THREE.Quaternion();
+    const _kartYawQuat = new THREE.Quaternion();
+    const _kartSpinQuat = new THREE.Quaternion();
+    const _kartExtraQuat = new THREE.Quaternion();
+    const _kartEulerTmp = new THREE.Euler(0, 0, 0, 'YXZ');
     const snowWindGroup = new THREE.Group();
     const snowWindMat = new THREE.MeshBasicMaterial({
       color: 0xeaf6ff,
@@ -13554,7 +13571,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                         : inKartRace && (raceTheme === 'cemetery' || raceTheme === 'lava_fire')
                           ? 0.0066
                           : inKartRace && raceTheme === 'snow_recta'
-                            ? 0.0014
+                            ? 0.00085
                             : inKartRace
                               ? 0.0044
                             : inParkourOnly
@@ -15700,8 +15717,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             air.cannonFlight = null;
             const idleProg = world.kartTrack.sampleProgressAt(kState.x, kState.z);
             air.groundY = idleProg.closestY;
+            air.prevGroundY = idleProg.closestY;
             air.pitch = idleProg.pitch;
+            air.prevPitch = idleProg.pitch;
             air.bank = idleProg.bank;
+            air.nx = idleProg.normalX;
+            air.ny = idleProg.normalY;
+            air.nz = idleProg.normalZ;
             return;
           }
 
@@ -15858,10 +15880,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           kState.z += Math.cos(kState.yaw) * kState.speed * delta;
 
           const prog = world.kartTrack.sampleProgressAt(kState.x, kState.z);
-          air.groundY = THREE.MathUtils.damp(air.groundY, prog.closestY, 18, delta);
-          air.pitch = THREE.MathUtils.damp(air.pitch, prog.pitch, 9, delta);
-          air.bank = THREE.MathUtils.damp(air.bank, prog.bank, 9, delta);
-          const halfRoad = world.kartTrack.trackWidth * 0.56;
+          const halfRoad = world.kartTrack.isOpenTrack
+            ? world.kartTrack.trackWidth * 0.47
+            : world.kartTrack.trackWidth * 0.56;
           if (prog.distToCenter > halfRoad) {
             const dx = kState.x - prog.closestX;
             const dz = kState.z - prog.closestZ;
@@ -15870,6 +15891,49 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             kState.z = prog.closestZ + (dz / len) * halfRoad;
             kState.speed *= 0.88;
           }
+          // Re-sample exact height & normal after any lateral kerb clamp so wheels NEVER poke outside/below!
+          const exactProg =
+            prog.distToCenter > halfRoad
+              ? world.kartTrack.sampleProgressAt(kState.x, kState.z)
+              : prog;
+
+          // Zero-lag exact surface tracking + natural crest hop when dropping steeply off a mountain crest!
+          const prevY = air.groundY;
+          const prevPitch = air.prevPitch;
+          air.groundY = exactProg.closestY;
+          air.pitch = exactProg.pitch;
+          air.bank = exactProg.bank;
+
+          if (kr.trackTheme === 'snow_recta') {
+            const drop = prevY - exactProg.closestY;
+            const dPitch = exactProg.pitch - prevPitch;
+            if (
+              drop > 0.025 &&
+              dPitch < -0.003 &&
+              air.y <= 0.06 &&
+              air.vy <= 0.1 &&
+              kState.speed > 15 &&
+              air.rampCd <= 0
+            ) {
+              air.y += Math.min(1.2, drop * 0.6);
+              air.vy = Math.max(
+                air.vy,
+                2.6 + Math.min(7.5, -dPitch * kState.speed * 7.5)
+              );
+              air.rampCd = 0.28;
+            }
+          }
+          air.prevGroundY = exactProg.closestY;
+          air.prevPitch = exactProg.pitch;
+
+          // Smooth unit road normal without jitter so kart hugs slopes & banks flush
+          air.nx = THREE.MathUtils.damp(air.nx, exactProg.normalX, 22, delta);
+          air.ny = THREE.MathUtils.damp(air.ny, exactProg.normalY, 22, delta);
+          air.nz = THREE.MathUtils.damp(air.nz, exactProg.normalZ, 22, delta);
+          const nLen = Math.max(0.0001, Math.hypot(air.nx, air.ny, air.nz));
+          air.nx /= nLen;
+          air.ny /= nLen;
+          air.nz /= nLen;
 
           // Track Turbo Boost Pads
           for (let p = 0; p < world.kartTrack.turboPads.length; p++) {
@@ -16458,21 +16522,39 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           driverActor: PlayerRuntime | null
         ) => {
           const air = getKartAir(kState);
-          const worldY = air.groundY + air.y;
           const inRock = Boolean(air.cannonFlight);
+          // Tiny slope-proportional lift ensures wheels & bumpers NEVER clip below tilted asphalt
+          const slopeClearance =
+            !inRock && isSnowTrack ? 0.06 + (1 - air.ny) * 0.24 : 0;
+          const worldY = air.groundY + air.y + slopeClearance;
           activeKartPosList.push({ x: kState.x, y: worldY, z: kState.z, speed: Math.abs(kState.speed) });
 
           rig.root.position.set(kState.x, worldY, kState.z);
-          rig.root.rotation.y = kState.yaw;
-          rig.bodyGroup.rotation.y = kState.spinTimer > 0 ? kState.spinAccum : 0;
-          rig.bodyGroup.rotation.x = inRock
+          rig.root.rotation.set(0, kState.yaw, 0);
+
+          const boostOn = kState.turboTimer > 0 && !inRock;
+          const spinAngle = kState.spinTimer > 0 ? kState.spinAccum : 0;
+          const extraPitch = inRock
             ? 0
-            : air.y > 0.04
-              ? THREE.MathUtils.clamp(-air.vy * 0.032, -0.34, 0.3)
-              : isSnowTrack
-                ? -air.pitch * 0.72
-                : 0;
-          rig.bodyGroup.rotation.z = !inRock && isSnowTrack ? air.bank * 0.75 : 0;
+            : (air.y > 0.08 ? THREE.MathUtils.clamp(-air.vy * 0.028, -0.32, 0.26) : 0) +
+              (boostOn ? -(0.07 + Math.sin(t * 42) * 0.02) : 0);
+
+          if (!inRock && isSnowTrack) {
+            // Exact surface-normal orientation projected into kart yaw-local frame (zero gimbal/sign bugs!)
+            const cy = Math.cos(kState.yaw);
+            const sy = Math.sin(kState.yaw);
+            const nLocalX = air.nx * cy - air.nz * sy;
+            const nLocalY = air.ny;
+            const nLocalZ = air.nx * sy + air.nz * cy;
+            _kartNormVec.set(nLocalX, nLocalY, nLocalZ).normalize();
+            _kartSlopeQuat.setFromUnitVectors(_kartUpVec, _kartNormVec);
+            _kartEulerTmp.set(extraPitch, spinAngle, 0, 'YXZ');
+            _kartExtraQuat.setFromEuler(_kartEulerTmp);
+            rig.bodyGroup.quaternion.copy(_kartSlopeQuat).multiply(_kartExtraQuat);
+          } else {
+            rig.bodyGroup.rotation.set(extraPitch, spinAngle, 0);
+          }
+
           rig.setShield(kState.shieldTimer > 0);
           rig.setMissileMode(kState.missileTimer > 0 && !inRock, t);
           rig.setFireTires(isLavaTrack && !inRock, t);
@@ -16481,7 +16563,6 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           for (let wIdx = 0; wIdx < rig.wheels.length; wIdx++) {
             rig.wheels[wIdx].rotation.x += wheelSpin;
           }
-          const boostOn = kState.turboTimer > 0 && !inRock;
           for (let fIdx = 0; fIdx < rig.exhaustFlames.length; fIdx++) {
             rig.exhaustFlames[fIdx].visible = boostOn;
             if (boostOn) {
@@ -16489,30 +16570,46 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               rig.exhaustFlames[fIdx].scale.set(1.25, pulse, 1.25);
             }
           }
-          if (boostOn) {
-            // Subtle nose-up torque kick while boost smoke & fire stream out behind the kart
-            rig.bodyGroup.rotation.x -= 0.08 + Math.sin(t * 42) * 0.025;
-            if (Math.random() < 0.72) {
-              spawnKartExhaustFx(kState.x, worldY, kState.z, kState.yaw, 2, false);
-            }
+          if (boostOn && Math.random() < 0.72) {
+            spawnKartExhaustFx(kState.x, worldY, kState.z, kState.yaw, 2, false);
           }
           rig.mouthJaw.rotation.x =
             0.08 + Math.abs(Math.sin(t * 6.5 + kState.speed * 0.14)) * 0.24;
 
+          const seatOff = 0.56;
+          const seatX = kState.x + (!inRock && isSnowTrack ? air.nx * seatOff : 0);
+          const seatY = worldY + (!inRock && isSnowTrack ? air.ny * seatOff : seatOff);
+          const seatZ = kState.z + (!inRock && isSnowTrack ? air.nz * seatOff : 0);
+
           if (driverActor) {
-            driverActor.x = kState.x;
-            driverActor.z = kState.z;
-            driverActor.y = 0.55 + worldY;
-            driverActor.yaw = kState.yaw + (kState.spinTimer > 0 ? kState.spinAccum : 0);
+            driverActor.x = seatX;
+            driverActor.z = seatZ;
+            driverActor.y = seatY;
+            driverActor.yaw = kState.yaw + spinAngle;
           }
           if (driverRig) {
-            // Ensure Robotina, P1, and all remote drivers ALWAYS stay visible inside their karts!
+            // Ensure Robotina, P1, and all remote drivers ALWAYS stay snugly seated in tilted karts!
             driverRig.root.visible = kState.missileTimer <= 0 && !inRock;
             driverRig.root.scale.setScalar(0.56);
-            driverRig.root.position.set(kState.x, 0.56 + worldY, kState.z);
-            driverRig.root.rotation.y =
-              kState.yaw + (kState.spinTimer > 0 || (kState.stopTimer ?? 0) > 0 ? kState.spinAccum : 0);
-            driverRig.root.rotation.z = !inRock && isSnowTrack ? air.bank * 0.6 : 0;
+            driverRig.root.position.set(seatX, seatY, seatZ);
+            if (!inRock && isSnowTrack) {
+              _kartYawQuat.setFromAxisAngle(_kartUpVec, kState.yaw);
+              _kartSpinQuat.setFromAxisAngle(
+                _kartUpVec,
+                kState.spinTimer > 0 || (kState.stopTimer ?? 0) > 0 ? kState.spinAccum : 0
+              );
+              driverRig.root.quaternion
+                .copy(_kartYawQuat)
+                .multiply(_kartSlopeQuat)
+                .multiply(_kartSpinQuat);
+            } else {
+              driverRig.root.rotation.set(
+                0,
+                kState.yaw +
+                  (kState.spinTimer > 0 || (kState.stopTimer ?? 0) > 0 ? kState.spinAccum : 0),
+                0
+              );
+            }
             animateCharacterRig(
               driverRig,
               { isMoving: false, isSitting: true, isSliding: false, punchTimer: 0 },
@@ -16529,8 +16626,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         snowWindGroup.visible = showWind;
         if (showWind) {
           const p1Air = getKartAir(kr.p1);
-          snowWindGroup.position.set(kr.p1.x, p1Air.groundY + p1Air.y + 1.25, kr.p1.z);
-          snowWindGroup.rotation.set(-p1Air.pitch * 0.6, kr.p1.yaw, 0);
+          snowWindGroup.position.set(kr.p1.x, p1Air.groundY + p1Air.y + 1.45, kr.p1.z);
+          snowWindGroup.rotation.set(-p1Air.pitch * 0.9, kr.p1.yaw, 0);
           const windSpd = Math.abs(kr.p1.speed) * 1.45;
           for (let wi = 0; wi < snowWindStreaks.length; wi++) {
             const ws = snowWindStreaks[wi];
@@ -16559,10 +16656,31 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             const alfaX = alfaPt.x - alfaTan.z * alfaLane;
             const alfaZ = alfaPt.z + alfaTan.x * alfaLane;
             const alfaYaw = Math.atan2(alfaTan.x, alfaTan.z);
+            const alfaProg = isSnowTrack
+              ? world.kartTrack.sampleProgressAt(alfaX, alfaZ)
+              : null;
+            const alfaY = alfaProg
+              ? alfaProg.closestY + 0.06 + (1 - alfaProg.normalY) * 0.24
+              : alfaPt.y;
             p3KartRig.setHeadlights(useKartLights);
             p3KartRig.setFireTires(isLavaTrack, t);
-            p3KartRig.root.position.set(alfaX, alfaPt.y, alfaZ);
+            p3KartRig.root.position.set(alfaX, alfaY, alfaZ);
             p3KartRig.root.rotation.set(0, alfaYaw, 0);
+            if (alfaProg) {
+              const acy = Math.cos(alfaYaw);
+              const asy = Math.sin(alfaYaw);
+              _kartNormVec
+                .set(
+                  alfaProg.normalX * acy - alfaProg.normalZ * asy,
+                  alfaProg.normalY,
+                  alfaProg.normalX * asy + alfaProg.normalZ * acy
+                )
+                .normalize();
+              _kartSlopeQuat.setFromUnitVectors(_kartUpVec, _kartNormVec);
+              p3KartRig.bodyGroup.quaternion.copy(_kartSlopeQuat);
+            } else {
+              p3KartRig.bodyGroup.rotation.set(0, 0, 0);
+            }
             const alfaWheelStep = (kr.phase === 'racing' ? alfaRaceState.speed : 0) * delta * 1.4;
             for (let wi = 0; wi < p3KartRig.wheels.length; wi++) {
               p3KartRig.wheels[wi].rotation.x += alfaWheelStep;
@@ -16571,8 +16689,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             if (alfaBot) {
               alfaBot.rig.root.visible = true;
               alfaBot.rig.root.scale.setScalar(0.56);
-              alfaBot.rig.root.position.set(alfaX, alfaPt.y + 0.56, alfaZ);
-              alfaBot.rig.root.rotation.set(0, alfaYaw, 0);
+              if (alfaProg) {
+                alfaBot.rig.root.position.set(
+                  alfaX + alfaProg.normalX * 0.56,
+                  alfaY + alfaProg.normalY * 0.56,
+                  alfaZ + alfaProg.normalZ * 0.56
+                );
+                _kartYawQuat.setFromAxisAngle(_kartUpVec, alfaYaw);
+                alfaBot.rig.root.quaternion.copy(_kartYawQuat).multiply(_kartSlopeQuat);
+              } else {
+                alfaBot.rig.root.position.set(alfaX, alfaY + 0.56, alfaZ);
+                alfaBot.rig.root.rotation.set(0, alfaYaw, 0);
+              }
               animateCharacterRig(
                 alfaBot.rig,
                 { isMoving: false, isSitting: true, isSliding: false, punchTimer: 0 },
