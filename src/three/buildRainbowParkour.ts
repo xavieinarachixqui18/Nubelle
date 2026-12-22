@@ -18,6 +18,7 @@ export interface ParkourSurfaceHit {
   platformIndex: number;
   isRotating: boolean;
   carryDx: number;
+  carryDy: number;
   carryDz: number;
   carryYaw: number;
 }
@@ -96,6 +97,7 @@ interface ParkourPlatform {
   rotSpeed: number; // rad/s around Y (0 if static)
   rotPhase: number;
   currentY: number;
+  prevY: number;
   currentAngle: number;
   isCheckpoint: boolean;
   checkpointNumber: number;
@@ -963,6 +965,7 @@ export function buildRainbowParkour(
       rotSpeed,
       rotPhase,
       currentY: baseY,
+      prevY: baseY,
       currentAngle: rotPhase,
       isCheckpoint: isCp,
       checkpointNumber: cpNum,
@@ -1273,6 +1276,7 @@ export function buildRainbowParkour(
 
       for (let i = 0; i < platforms.length; i++) {
         const mp = platforms[i];
+        mp.prevY = mp.currentY;
         mp.currentY =
           mp.baseY + (mp.amp > 0 ? Math.sin(elapsed * mp.bobSpeed + mp.bobPhase) * mp.amp : 0);
         mp.meshGroup.position.y = mp.currentY - mp.thickness / 2;
@@ -1419,6 +1423,7 @@ export function buildRainbowParkour(
           platformIndex: -1,
           isRotating: false,
           carryDx: 0,
+          carryDy: 0,
           carryDz: 0,
           carryYaw: 0,
         };
@@ -1454,11 +1459,13 @@ export function buildRainbowParkour(
           platformIndex: -1,
           isRotating: false,
           carryDx: 0,
+          carryDy: 0,
           carryDz: 0,
           carryYaw: 0,
         };
       }
       let carryDx = 0;
+      const carryDy = best.currentY - best.prevY;
       let carryDz = 0;
       let carryYaw = 0;
       if (best.rotSpeed !== 0 && dt > 0) {
@@ -1480,6 +1487,7 @@ export function buildRainbowParkour(
         platformIndex: best.index,
         isRotating: best.rotSpeed !== 0,
         carryDx,
+        carryDy,
         carryDz,
         carryYaw,
       };

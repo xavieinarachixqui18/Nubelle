@@ -6,6 +6,7 @@ export interface EquilibrionChainHit {
   y: number;
   zone: 'bank' | 'chain' | 'sway' | 'skull' | 'finish';
   swayDx: number;
+  swayDy: number;
   centerX: number;
   isReset3d?: boolean;
 }
@@ -22,6 +23,7 @@ export interface EquilibrionArenaSystem {
   resetPowerUps: () => void;
   setRetroMode: (enabled: boolean) => void;
   getSkullThreatAhead: (z: number) => boolean;
+  getGeyserThreatAhead: (z: number) => boolean;
   dispose: () => void;
 }
 
@@ -292,6 +294,134 @@ function createRetro8BitLavaTexture(
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(14, 14);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Crisp 8-bit synthwave sky stripe texture for the 2D retro backdrop wall. */
+function createRetroSkyTexture(
+  trackTex: <T extends THREE.Texture>(t: T) => T
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.imageSmoothingEnabled = false;
+    const bands = [
+      '#080317',
+      '#0e0526',
+      '#18093b',
+      '#240b4f',
+      '#350e63',
+      '#4f1273',
+      '#73187a',
+      '#9e2273',
+      '#cc335c',
+      '#f25738',
+      '#ff8e2b',
+      '#ffbf3f',
+    ];
+    const bandH = Math.ceil(64 / bands.length);
+    for (let i = 0; i < bands.length; i++) {
+      ctx.fillStyle = bands[i];
+      ctx.fillRect(0, i * bandH, 64, bandH);
+      // 8-bit checker dither row between bands
+      if (i > 0) {
+        ctx.fillStyle = bands[i - 1];
+        for (let x = 0; x < 64; x += 2) {
+          ctx.fillRect(x, i * bandH, 1, 1);
+        }
+      }
+    }
+    // Crisp retro star dots in upper half
+    ctx.fillStyle = '#fff5c2';
+    for (let i = 0; i < 18; i++) {
+      const sx = (i * 19 + 5) % 62;
+      const sy = (i * 11 + 3) % 28;
+      ctx.fillRect(sx, sy, i % 4 === 0 ? 2 : 1, i % 4 === 0 ? 2 : 1);
+    }
+  }
+  const tex = trackTex(new THREE.CanvasTexture(c));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.repeat.set(8, 1);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Crisp 8-bit arrow sign pointing right (+Z) along the 2D retro course. */
+function createRetroArrowTexture(
+  trackTex: <T extends THREE.Texture>(t: T) => T
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 16;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, 32, 16);
+    ctx.fillStyle = '#14062b';
+    ctx.fillRect(0, 2, 32, 12);
+    ctx.fillStyle = '#38f9ff';
+    ctx.fillRect(2, 4, 28, 8);
+    ctx.fillStyle = '#14062b';
+    ctx.fillRect(4, 6, 24, 4);
+    // Double pixel chevron pointing right
+    ctx.fillStyle = '#ffeb3b';
+    const drawChev = (ox: number) => {
+      ctx.fillRect(ox, 4, 2, 2);
+      ctx.fillRect(ox + 2, 6, 2, 4);
+      ctx.fillRect(ox, 10, 2, 2);
+    };
+    drawChev(8);
+    drawChev(14);
+    drawChev(20);
+  }
+  const tex = trackTex(new THREE.CanvasTexture(c));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Pixel-art waterfall texture that scrolls vertically in 8-bit mode. */
+function createRetroWaterfallTexture(
+  trackTex: <T extends THREE.Texture>(t: T) => T
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 32;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = '#c9184a';
+    ctx.fillRect(0, 0, 16, 32);
+    ctx.fillStyle = '#ff5400';
+    ctx.fillRect(2, 0, 12, 32);
+    ctx.fillStyle = '#ffdd33';
+    for (let y = 0; y < 32; y += 6) {
+      ctx.fillRect(4, y, 3, 4);
+      ctx.fillRect(9, (y + 3) % 32, 3, 4);
+    }
+    ctx.fillStyle = '#fff8cc';
+    for (let y = 2; y < 32; y += 10) {
+      ctx.fillRect(6, y, 2, 3);
+    }
+  }
+  const tex = trackTex(new THREE.CanvasTexture(c));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
   tex.needsUpdate = true;
   return tex;
 }
@@ -1164,15 +1294,212 @@ export function buildEquilibrionArena(
     });
   }
 
+  // 10. Rich 8-Bit 2D Side-Scroller Backdrop Layer (on +X side facing camera at actor.x - 22!)
+  const retroBackdropGroup = new THREE.Group();
+  retroBackdropGroup.name = 'EquilibrionRetro2DBackdrop';
+  retroBackdropGroup.visible = false;
+  group.add(retroBackdropGroup);
+
+  const backdropSpanZ = totalChainSpan + 120;
+  const retroSkyTex = createRetroSkyTexture(tTex);
+  const retroSkyWall = new THREE.Mesh(
+    tGeo(new THREE.PlaneGeometry(backdropSpanZ, 68)),
+    tMat(new THREE.MeshBasicMaterial({ map: retroSkyTex, side: THREE.DoubleSide, fog: false }))
+  );
+  retroSkyWall.rotation.y = -Math.PI / 2;
+  retroSkyWall.position.set(cx + 58, 28, cz);
+  retroBackdropGroup.add(retroSkyWall);
+
+  // Giant pixel eclipse moons spaced along the long track so one is always visible
+  const retroMoonGeo = tGeo(new THREE.BoxGeometry(0.6, 12, 12));
+  const retroMoonCoreGeo = tGeo(new THREE.BoxGeometry(0.8, 9.6, 9.6));
+  const retroMoonRingGeo = tGeo(new THREE.BoxGeometry(0.4, 14.5, 14.5));
+  const retroMoonMat = tMat(new THREE.MeshBasicMaterial({ color: 0xffd166, fog: false }));
+  const retroMoonDarkMat = tMat(new THREE.MeshBasicMaterial({ color: 0x240b4f, fog: false }));
+  const retroMoonGlowMat = tMat(
+    new THREE.MeshBasicMaterial({ color: 0xff4d88, transparent: true, opacity: 0.45, fog: false })
+  );
+  for (let mi = 0; mi < 4; mi++) {
+    const mz = cz - chainHalfLen + 45 + mi * (totalChainSpan * 0.28);
+    const moon = new THREE.Group();
+    moon.position.set(cx + 53, 35 + (mi % 2) * 3, mz);
+    const glow = new THREE.Mesh(retroMoonRingGeo, retroMoonGlowMat);
+    const rim = new THREE.Mesh(retroMoonGeo, retroMoonMat);
+    const cut = new THREE.Mesh(retroMoonCoreGeo, retroMoonDarkMat);
+    cut.position.set(-0.2, 0.9, -1.2);
+    moon.add(glow, rim, cut);
+    retroBackdropGroup.add(moon);
+  }
+
+  // Drifting 8-bit pixel clouds
+  const retroCloudBands: Array<{ group: THREE.Group; baseZ: number; speed: number; range: number }> = [];
+  const retroCloudMat = tMat(new THREE.MeshBasicMaterial({ color: 0xff9ec7, fog: false }));
+  const retroCloudHiMat = tMat(new THREE.MeshBasicMaterial({ color: 0xfff0f7, fog: false }));
+  const rCloudWideGeo = tGeo(new THREE.BoxGeometry(0.8, 2.2, 10.5));
+  const rCloudTopGeo = tGeo(new THREE.BoxGeometry(0.9, 1.8, 5.5));
+  for (let ci = 0; ci < 18; ci++) {
+    const cg = new THREE.Group();
+    const baseZ = cz - chainHalfLen - 20 + (ci / 17) * (totalChainSpan + 40);
+    const baseY = 23 + (ci % 4) * 5.2;
+    const w = new THREE.Mesh(rCloudWideGeo, retroCloudMat);
+    const t = new THREE.Mesh(rCloudTopGeo, retroCloudHiMat);
+    t.position.set(-0.2, 1.5, (ci % 2 === 0 ? -1 : 1) * 1.1);
+    cg.add(w, t);
+    cg.position.set(cx + 46 + (ci % 2) * 3, baseY, baseZ);
+    retroBackdropGroup.add(cg);
+    retroCloudBands.push({ group: cg, baseZ, speed: 1.4 + (ci % 3) * 0.45, range: 18 });
+  }
+
+  // Far layered stepped pixel mountain/volcano silhouettes + lava waterfalls
+  const retroFarVolcMat = tMat(new THREE.MeshBasicMaterial({ color: 0x260d4a, fog: false }));
+  const retroMidVolcMat = tMat(new THREE.MeshBasicMaterial({ color: 0x451259, fog: false }));
+  const retroRimGlowMat = tMat(new THREE.MeshBasicMaterial({ color: 0xff5400, fog: false }));
+  const retroWfTex = createRetroWaterfallTexture(tTex);
+  const retroWfMat = tMat(new THREE.MeshBasicMaterial({ map: retroWfTex, fog: false }));
+  const stepWideGeo = tGeo(new THREE.BoxGeometry(2.0, 9.0, 26));
+  const stepMidGeo = tGeo(new THREE.BoxGeometry(2.0, 8.0, 17));
+  const stepTopGeo = tGeo(new THREE.BoxGeometry(2.0, 7.0, 9));
+  const wfGeo = tGeo(new THREE.PlaneGeometry(3.2, 22));
+  const capLavaGeo = tGeo(new THREE.BoxGeometry(2.3, 1.3, 9.4));
+  for (let vi = 0; vi < 14; vi++) {
+    const vz = cz - chainHalfLen - 16 + vi * ((totalChainSpan + 32) / 13);
+    const vg = new THREE.Group();
+    const isTall = vi % 2 === 0;
+    const mat = isTall ? retroFarVolcMat : retroMidVolcMat;
+    const b1 = new THREE.Mesh(stepWideGeo, mat);
+    b1.position.y = 4.5;
+    const b2 = new THREE.Mesh(stepMidGeo, mat);
+    b2.position.y = 12.0;
+    const b3 = new THREE.Mesh(stepTopGeo, mat);
+    b3.position.y = 18.5;
+    const rim = new THREE.Mesh(capLavaGeo, retroRimGlowMat);
+    rim.position.y = 22.0;
+    vg.add(b1, b2, b3, rim);
+    if (vi % 2 === 1) {
+      const wf = new THREE.Mesh(wfGeo, retroWfMat);
+      wf.rotation.y = -Math.PI / 2;
+      wf.position.set(-1.12, 11.2, 0);
+      vg.add(wf);
+    }
+    vg.scale.set(1, isTall ? 1.18 : 0.86, 1.1);
+    vg.position.set(cx + (isTall ? 41 : 34), 0, vz);
+    retroBackdropGroup.add(vg);
+  }
+
+  // Stepped 8-bit castle ruins, glowing arcade arches & directional chevron arrows near +X
+  const retroRuinMat = tMat(new THREE.MeshBasicMaterial({ color: 0x1a0b38, fog: false }));
+  const retroTrimCyanMat = tMat(new THREE.MeshBasicMaterial({ color: 0x38f9ff, fog: false }));
+  const retroTrimGoldMat = tMat(new THREE.MeshBasicMaterial({ color: 0xffd166, fog: false }));
+  const retroArrowTex = createRetroArrowTexture(tTex);
+  const retroArrowMat = tMat(
+    new THREE.MeshBasicMaterial({ map: retroArrowTex, transparent: true, fog: false })
+  );
+  const pillarGeo = tGeo(new THREE.BoxGeometry(1.6, 13.5, 2.2));
+  const lintelGeo = tGeo(new THREE.BoxGeometry(1.8, 1.8, 9.5));
+  const trimStripGeo = tGeo(new THREE.BoxGeometry(2.0, 0.55, 9.7));
+  const arrowSignGeo = tGeo(new THREE.PlaneGeometry(6.8, 3.4));
+  const retroArrowMeshes: THREE.Mesh[] = [];
+  for (let ai = 0; ai < 12; ai++) {
+    const az = cz - chainHalfLen + 12 + ai * (totalChainSpan / 11);
+    const ag = new THREE.Group();
+    const p1 = new THREE.Mesh(pillarGeo, retroRuinMat);
+    p1.position.set(0, 6.75, -3.6);
+    const p2 = new THREE.Mesh(pillarGeo, retroRuinMat);
+    p2.position.set(0, 6.75, 3.6);
+    const top = new THREE.Mesh(lintelGeo, retroRuinMat);
+    top.position.set(0, 14.2, 0);
+    const trim = new THREE.Mesh(trimStripGeo, ai % 2 === 0 ? retroTrimCyanMat : retroTrimGoldMat);
+    trim.position.set(-0.1, 15.25, 0);
+    ag.add(p1, p2, top, trim);
+    ag.position.set(cx + 22, 0, az);
+    retroBackdropGroup.add(ag);
+
+    // Floating neon pixel directional arrow pointing toward finish (+Z)
+    const arrow = new THREE.Mesh(arrowSignGeo, retroArrowMat);
+    arrow.rotation.y = -Math.PI / 2;
+    arrow.position.set(cx + 15.5, 11.2, az + 9);
+    retroBackdropGroup.add(arrow);
+    retroArrowMeshes.push(arrow);
+  }
+
+  // Crisp glowing 8-bit front-edge trims & flickering pixel flame torches synced to main chain segments
+  const retroEdgeTrimRefs: Array<{
+    trim: THREE.Mesh;
+    torchL: THREE.Mesh;
+    torchR: THREE.Mesh;
+    seg: ChainSegmentSpec;
+  }> = [];
+  const rTorchGeo = tGeo(new THREE.BoxGeometry(0.42, 0.72, 0.42));
+  const rTorchMat = tMat(new THREE.MeshBasicMaterial({ color: 0xffef5a, fog: false }));
+  const rEdgeCyanMat = tMat(new THREE.MeshBasicMaterial({ color: 0x52f7ff, fog: false }));
+  const rEdgePinkMat = tMat(new THREE.MeshBasicMaterial({ color: 0xff4df0, fog: false }));
+  const rEdgeGoldMat = tMat(new THREE.MeshBasicMaterial({ color: 0xffd166, fog: false }));
+  chainSegments.forEach((seg) => {
+    if (seg.kind !== 'main') return;
+    const segLen = seg.z1 - seg.z0;
+    const midZ = (seg.z0 + seg.z1) * 0.5;
+    const trimMat = seg.swayZone ? rEdgePinkMat : seg.isSkull ? rEdgeGoldMat : rEdgeCyanMat;
+    const trim = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.28, 0.24, segLen)), trimMat);
+    trim.position.set(cx - 1.48, seg.baseY - 0.14, midZ);
+    retroBackdropGroup.add(trim);
+
+    const torchL = new THREE.Mesh(rTorchGeo, rTorchMat);
+    torchL.position.set(cx - 1.32, seg.baseY + 0.42, seg.z0 + 0.4);
+    const torchR = new THREE.Mesh(rTorchGeo, rTorchMat);
+    torchR.position.set(cx - 1.32, seg.baseY + 0.42, seg.z1 - 0.4);
+    retroBackdropGroup.add(torchL, torchR);
+
+    retroEdgeTrimRefs.push({ trim, torchL, torchR, seg });
+  });
+
+  // Rising chunky 8-bit pixel embers drifting up from the lava lake
+  const retroEmbers: Array<{ mesh: THREE.Mesh; baseX: number; baseZ: number; phase: number; speed: number }> = [];
+  const rEmberGeo = tGeo(new THREE.BoxGeometry(0.45, 0.45, 0.45));
+  const rEmberMatA = tMat(new THREE.MeshBasicMaterial({ color: 0xffbe0b, fog: false }));
+  const rEmberMatB = tMat(new THREE.MeshBasicMaterial({ color: 0xff4d6d, fog: false }));
+  for (let ei = 0; ei < 30; ei++) {
+    const ez = cz - chainHalfLen + (ei / 29) * totalChainSpan;
+    const ex = cx + 6 + (ei % 5) * 4.2;
+    const em = new THREE.Mesh(rEmberGeo, ei % 2 === 0 ? rEmberMatA : rEmberMatB);
+    retroBackdropGroup.add(em);
+    retroEmbers.push({
+      mesh: em,
+      baseX: ex,
+      baseZ: ez,
+      phase: (ei * 0.71) % 10,
+      speed: 2.2 + (ei % 4) * 0.65,
+    });
+  }
+
   let isRetroMode = false;
 
   return {
     group,
     update: (elapsed: number, dt: number) => {
-      // Scroll lava texture (stepped snappy tick in 8-bit mode, smooth flow in 3D!)
+      // Scroll lava texture & animate rich 8-bit backdrop elements when in retro 2D mode
       if (isRetroMode) {
         retroLavaTex.offset.x = Math.floor(elapsed * 2.5) * 0.125;
         retroLavaTex.offset.y = Math.floor(elapsed * 1.8) * 0.125;
+        retroWfTex.offset.y = -(elapsed * 1.65) % 1;
+        for (let i = 0; i < retroCloudBands.length; i++) {
+          const cb = retroCloudBands[i];
+          cb.group.position.z = cb.baseZ + Math.sin(elapsed * 0.22 * cb.speed + i) * cb.range;
+        }
+        for (let i = 0; i < retroArrowMeshes.length; i++) {
+          const am = retroArrowMeshes[i];
+          am.position.y = 11.2 + Math.sin(elapsed * 3.8 + i * 0.8) * 0.42;
+        }
+        for (let i = 0; i < retroEmbers.length; i++) {
+          const em = retroEmbers[i];
+          const cyc = (elapsed * em.speed + em.phase) % 16;
+          em.mesh.position.set(
+            em.baseX + Math.sin(elapsed * 2.4 + em.phase) * 0.9,
+            1.2 + cyc * 1.45,
+            em.baseZ + Math.cos(elapsed * 1.9 + em.phase) * 1.2
+          );
+          const sc = cyc > 12 ? Math.max(0.15, (16 - cyc) / 4) : 1.0;
+          em.mesh.scale.setScalar(sc);
+        }
       } else {
         lavaTex.offset.x = (elapsed * 0.032) % 1;
         lavaTex.offset.y = (elapsed * 0.024) % 1;
@@ -1210,6 +1537,21 @@ export function buildEquilibrionArena(
         const tm = treadMeshes[i];
         tm.mesh.position.x = cx + (tm.seg.swayZone ? tm.seg.swayZone.currentX : 0);
         tm.mesh.position.y = tm.seg.currentY + tm.yOff;
+      }
+      if (isRetroMode) {
+        for (let i = 0; i < retroEdgeTrimRefs.length; i++) {
+          const er = retroEdgeTrimRefs[i];
+          const sx = cx + (er.seg.swayZone ? er.seg.swayZone.currentX : 0);
+          er.trim.position.x = sx - 1.48;
+          er.trim.position.y = er.seg.currentY - 0.12;
+          const flick = 0.78 + Math.sin(elapsed * 16 + i * 1.7) * 0.28;
+          er.torchL.position.x = sx - 1.32;
+          er.torchL.position.y = er.seg.currentY + 0.34;
+          er.torchL.scale.y = flick;
+          er.torchR.position.x = sx - 1.32;
+          er.torchR.position.y = er.seg.currentY + 0.34;
+          er.torchR.scale.y = 0.8 + Math.cos(elapsed * 14 + i * 2.1) * 0.25;
+        }
       }
       if (resetHaloMesh) {
         resetHaloMesh.scale.setScalar(0.9 + Math.sin(elapsed * 5.2) * 0.14);
@@ -1379,11 +1721,11 @@ export function buildEquilibrionArena(
     ): EquilibrionChainHit => {
       // Start bank solid slab
       if (Math.abs(x - cx) <= 8.8 && z >= startBankZ - 5.9 && z <= startBankZ + 5.9) {
-        return { hit: true, y: bankTopY, zone: 'bank', swayDx: 0, centerX: cx };
+        return { hit: true, y: bankTopY, zone: 'bank', swayDx: 0, swayDy: 0, centerX: cx };
       }
       // Finish bank solid slab
       if (Math.abs(x - cx) <= 8.8 && z >= finishBankZ - 5.9 && z <= finishBankZ + 5.9) {
-        return { hit: true, y: bankTopY, zone: 'finish', swayDx: 0, centerX: cx };
+        return { hit: true, y: bankTopY, zone: 'finish', swayDx: 0, swayDy: 0, centerX: cx };
       }
       // Stepped chain segments + short 3D-reset pad + 3 finale swaying balance ropes
       const seg = getChainSegAt(z, Math.min(0.45, footRadius * 0.65));
@@ -1392,17 +1734,19 @@ export function buildEquilibrionArena(
         const halfW = (seg.kind === 'balance_rope' ? 1.25 : 1.65) + footRadius * 0.38;
         if (Math.abs(x - centerX) <= halfW) {
           const swayDx = seg.swayZone ? seg.swayZone.currentX - seg.swayZone.prevX : 0;
+          const swayDy = seg.currentY - seg.prevY;
           return {
             hit: true,
             y: seg.currentY,
             zone: seg.swayZone ? 'sway' : seg.isSkull ? 'skull' : 'chain',
             swayDx,
+            swayDy,
             centerX,
             isReset3d: seg.kind === 'reset3d',
           };
         }
       }
-      return { hit: false, y: 0, zone: 'chain', swayDx: 0, centerX: cx };
+      return { hit: false, y: 0, zone: 'chain', swayDx: 0, swayDy: 0, centerX: cx };
     },
     checkHazardHit: (
       x: number,
@@ -1466,6 +1810,7 @@ export function buildEquilibrionArena(
     setRetroMode: (enabled: boolean) => {
       if (enabled === isRetroMode) return;
       isRetroMode = enabled;
+      retroBackdropGroup.visible = enabled;
       for (let i = 0; i < retroSwapList.length; i++) {
         const entry = retroSwapList[i];
         entry.mesh.material = enabled ? entry.mat8bit : entry.mat3d;
@@ -1476,6 +1821,16 @@ export function buildEquilibrionArena(
         const sk = skulls[i];
         const dz = sk.z - z;
         if (dz > 0.2 && dz < 4.8 && sk.currentY > chainTopY - 2.2 && sk.currentY < chainTopY + 3.8) {
+          return true;
+        }
+      }
+      return false;
+    },
+    getGeyserThreatAhead: (z: number): boolean => {
+      for (let i = 0; i < geysers.length; i++) {
+        const g = geysers[i];
+        const dz = g.z - z;
+        if (dz > 0.2 && dz < 7.2 && (g.erupting || g.column.visible)) {
           return true;
         }
       }

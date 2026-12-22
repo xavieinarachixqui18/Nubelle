@@ -221,6 +221,20 @@ export interface SchoolWorld {
     focusZ?: number
   ) => void;
   updateDayCycleLamps: (cycle: CampusDayCycle, elapsed: number) => void;
+  updateWorldCulling: (
+    camX: number,
+    camZ: number,
+    fwdX: number,
+    fwdZ: number,
+    playerX: number,
+    playerZ: number,
+    cam2X?: number,
+    cam2Z?: number,
+    fwd2X?: number,
+    fwd2Z?: number,
+    player2X?: number,
+    player2Z?: number
+  ) => void;
   dispose: () => void;
 }
 
@@ -2430,6 +2444,115 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     }
   };
 
+  // Directional view-cone & short-radius culling cache for free-roam outside minigames
+  interface WorldCullEntry {
+    obj: THREE.Object3D;
+    x: number;
+    z: number;
+    radius: number;
+    baseVis: boolean;
+  }
+  const isolatedOnlyGroups = new Set<THREE.Object3D>([
+    equilibrion.group,
+    manzanotas.group,
+    windowDuel.group,
+    parkour.group,
+    kartTrack.group,
+    soccerField.group,
+  ]);
+  const cullEntries: WorldCullEntry[] = [];
+  const tmpCullBox = new THREE.Box3();
+  const tmpCullCenter = new THREE.Vector3();
+  const tmpCullSize = new THREE.Vector3();
+  group.updateMatrixWorld(true);
+  for (let i = 0; i < group.children.length; i++) {
+    const ch = group.children[i];
+    if (isolatedOnlyGroups.has(ch) || ch.userData?.alwaysVisible) continue;
+    tmpCullBox.setFromObject(ch);
+    if (tmpCullBox.isEmpty()) continue;
+    tmpCullBox.getCenter(tmpCullCenter);
+    tmpCullBox.getSize(tmpCullSize);
+    const radius = Math.hypot(tmpCullSize.x, tmpCullSize.z) * 0.5;
+    // Skip huge ground planes, campus asphalt base, and outer sky/horizon backdrops
+    if (radius > 95) continue;
+    cullEntries.push({
+      obj: ch,
+      x: tmpCullCenter.x,
+      z: tmpCullCenter.z,
+      radius,
+      baseVis: ch.visible,
+    });
+  }
+  const restoreAllCulled = () => {
+    for (let i = 0; i < cullEntries.length; i++) {
+      const e = cullEntries[i];
+      if (!e.obj.visible && e.baseVis) e.obj.visible = true;
+    }
+  };
+  const isVisibleToCamera = (
+    e: WorldCullEntry,
+    camX: number,
+    camZ: number,
+    fwdX: number,
+    fwdZ: number,
+    pX: number,
+    pZ: number
+  ): boolean => {
+    // Always keep immediate surroundings visible around player or camera
+    const pdx = e.x - pX;
+    const pdz = e.z - pZ;
+    const pNear = 18 + e.radius;
+    if (pdx * pdx + pdz * pdz <= pNear * pNear) return true;
+    const cdx = e.x - camX;
+    const cdz = e.z - camZ;
+    const distSq = cdx * cdx + cdz * cdz;
+    const cNear = 15 + e.radius;
+    if (distSq <= cNear * cNear) return true;
+    // Tight free-roam radius cap (~82m beyond object extent)
+    const maxDist = 82 + e.radius;
+    if (distSq > maxDist * maxDist) return false;
+    // Hide objects strictly behind the camera view cone
+    const dist = Math.sqrt(distSq);
+    if (dist > 0.001) {
+      const dot = (cdx * fwdX + cdz * fwdZ) / dist;
+      const coneTol = -0.18 - Math.min(0.95, (e.radius + 5.5) / dist);
+      if (dot < coneTol) return false;
+    }
+    return true;
+  };
+  const updateWorldCulling = (
+    camX: number,
+    camZ: number,
+    fwdX: number,
+    fwdZ: number,
+    playerX: number,
+    playerZ: number,
+    cam2X?: number,
+    cam2Z?: number,
+    fwd2X?: number,
+    fwd2Z?: number,
+    player2X?: number,
+    player2Z?: number
+  ) => {
+    if (isolatedMode !== 'none') return;
+    const hasCam2 =
+      cam2X !== undefined &&
+      cam2Z !== undefined &&
+      fwd2X !== undefined &&
+      fwd2Z !== undefined &&
+      player2X !== undefined &&
+      player2Z !== undefined;
+    for (let i = 0; i < cullEntries.length; i++) {
+      const e = cullEntries[i];
+      if (!e.baseVis) continue;
+      let vis = isVisibleToCamera(e, camX, camZ, fwdX, fwdZ, playerX, playerZ);
+      if (!vis && hasCam2) {
+        vis = isVisibleToCamera(e, cam2X, cam2Z, fwd2X, fwd2Z, player2X, player2Z);
+      }
+      if (e.obj.visible !== vis) e.obj.visible = vis;
+    }
+  };
+
   type IsolatedWorldMode =
     | 'none'
     | 'race'
@@ -2443,8 +2566,10 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   const savedWorldChildVis = new Map<THREE.Object3D, boolean>();
   const applyIsolatedMode = (next: IsolatedWorldMode) => {
     if (next === isolatedMode) return;
-    // Restore previous visibility first before switching or disabling
-    if (isolatedMode !== 'none') {
+    // Restore culled visibility before snapshotting or switching isolated modes
+    if (isolatedMode === 'none') {
+      restoreAllCulled();
+    } else {
       savedWorldChildVis.forEach((wasVis, ch) => {
         ch.visible = wasVis;
       });
@@ -2598,8 +2723,10 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       if (isolatedMode !== 'none') return;
       campusLuminarias.updateDayCycle(cycle, elapsed);
     },
+    updateWorldCulling,
     dispose: () => {
       kartTrack.dispose();
+      equilibrion.dispose();
       manzanotas.dispose();
       windowDuel.dispose();
       geometries.forEach((g) => g.dispose());

@@ -1928,6 +1928,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     fromName: string;
     trackTheme: KartTrackChoice;
   } | null>(null);
+  const [incomingEquilibrionInvite, setIncomingEquilibrionInvite] = useState<{
+    fromId: string;
+    fromName: string;
+  } | null>(null);
   const [kartTrackBreakModal, setKartTrackBreakModal] = useState<{
     trackWinnerName: string;
     finishedTrack: KartTrackTheme;
@@ -2446,6 +2450,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     falls: number;
     opponentName: string;
     retro2dSec: number;
+    isLocal: boolean;
+    standings: Array<{ id: string; name: string; progressPct: number; falls: number }>;
   }>({
     active: false,
     phase: 'countdown',
@@ -2455,13 +2461,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     falls: 0,
     opponentName: '',
     retro2dSec: 0,
+    isLocal: true,
+    standings: [],
   });
   const [equilibrionWinner, setEquilibrionWinner] = useState<{
     winnerName: string;
     iWon: boolean;
     falls: number;
+    opponentId: string;
     opponentName: string;
     isLocal: boolean;
+    standings: Array<{ id: string; name: string; progressPct: number; falls: number }>;
   } | null>(null);
   const equilibrionRef = useRef<{
     active: boolean;
@@ -2469,22 +2479,57 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     countdown: number;
     falls: number;
     p1Zone: 'bank' | 'chain' | 'sway' | 'skull' | 'finish';
+    opponentId: string;
     opponentName: string;
+    participantIds: string[];
+    participantNames: Record<string, string>;
+    remoteProgress: Record<string, number>;
+    remoteFalls: Record<string, number>;
+    autoInvitedOnline: boolean;
+    netSyncAccum: number;
+    finishSent: boolean;
     isLocal: boolean;
     retro2dTimer: number;
+    bots: Array<{
+      active: boolean;
+      name: string;
+      x: number;
+      y: number;
+      z: number;
+      vy: number;
+      grounded: boolean;
+      yaw: number;
+      falls: number;
+      progressPct: number;
+      speedMult: number;
+      waitTimer: number;
+    }>;
   }>({
     active: false,
     phase: 'idle',
     countdown: 3,
     falls: 0,
     p1Zone: 'bank',
+    opponentId: '',
     opponentName: '',
+    participantIds: [],
+    participantNames: {},
+    remoteProgress: {},
+    remoteFalls: {},
+    autoInvitedOnline: false,
+    netSyncAccum: 0,
+    finishSent: false,
     isLocal: false,
     retro2dTimer: 0,
+    bots: [],
   });
   const equilibrionStartQueueRef = useRef<{
+    opponentId?: string;
     opponentName: string;
     isLocal: boolean;
+    participantIds?: string[];
+    participantNames?: Record<string, string>;
+    countdownSec?: number;
   } | null>(null);
 
   // 6. Las Traes (Estira la mano -> Tocar -> Arcoíris + Acelerar 2s/15s + Manota Jaloncito 1s)
@@ -3042,9 +3087,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       countdown: 3,
       falls: 0,
       p1Zone: 'bank',
+      opponentId: '',
       opponentName: '',
+      participantIds: [],
+      participantNames: {},
+      remoteProgress: {},
+      remoteFalls: {},
+      autoInvitedOnline: false,
+      netSyncAccum: 0,
+      finishSent: false,
       isLocal: isLocalSplit,
       retro2dTimer: 0,
+      bots: [],
     };
     setEquilibrionHud({
       active: false,
@@ -3055,8 +3109,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       falls: 0,
       opponentName: '',
       retro2dSec: 0,
+      isLocal: isLocalSplit,
+      standings: [],
     });
     setEquilibrionWinner(null);
+    setIncomingEquilibrionInvite(null);
 
     if (isLocalSplit && sessionConfig.gameMode === 'manzanotas') {
       manzanotasStartQueueRef.current = { opponentName: sessionConfig.p2Name };
@@ -3097,7 +3154,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         x: RAINBOW_PARKOUR_ARENA.startX,
         z: RAINBOW_PARKOUR_ARENA.startZ,
       };
-    } else if (sessionConfig.gameMode === 'equilibrion') {
+    } else if (sessionConfig.gameMode === 'equilibrion' && !isOnline) {
       equilibrionStartQueueRef.current = {
         opponentName: isLocalSplit ? sessionConfig.p2Name : '🤖 Rival IA',
         isLocal: true,
@@ -3214,9 +3271,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const calcPixelRatioTarget = (vw: number, vh: number) => {
       const shortSide = Math.max(1, Math.min(vw, vh));
       const targetScale = Math.min(720, Math.max(480, resolutionRef.current)) / shortSide;
+      const dprCap = isMobile ? 1.75 : 2.0;
       return isSoftwareGl
         ? Math.min(1, targetScale)
-        : Math.min(window.devicePixelRatio || 1, targetScale);
+        : Math.min(dprCap, window.devicePixelRatio || 1, targetScale);
     };
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -3245,16 +3303,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     sun.position.set(42, 76, 36);
     sun.castShadow = !isSoftwareGl;
     sun.shadow.mapSize.set(isMobile ? 512 : 1024, isMobile ? 512 : 1024);
-    const d = 120;
+    const d = 52;
     sun.shadow.camera.left = -d;
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
     sun.shadow.camera.bottom = -d;
     sun.shadow.camera.near = 2;
-    sun.shadow.camera.far = 260;
+    sun.shadow.camera.far = 220;
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.02;
     scene.add(sun);
+    scene.add(sun.target);
+    let lastShadowHalfExtent = d;
+    let lastShadowAnchorX = 0;
+    let lastShadowAnchorZ = 0;
 
     // Dynamic lighting used during Equilibrion 8-bit 2D power-up mode
     const retroDynamicLight = new THREE.PointLight(0xff5a1f, 0, 52, 1.35);
@@ -5259,6 +5321,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     ? `🍅 Invitación de Fútbol 2v2 enviada a ${payload.players.length} jugadores`
                     : `🍅 Invitación de Fútbol Tomate 2v2 enviada a ${firstOpp.name}`
                 );
+              } else if (
+                sessionConfig.gameMode === 'equilibrion' &&
+                !equilibrionRef.current.active &&
+                !equilibrionRef.current.autoInvitedOnline
+              ) {
+                equilibrionRef.current.autoInvitedOnline = true;
+                onlineClient?.sendEquilibrionInvite(firstOpp.id);
+                showToast(`🌋 Invitación de Equilibrion enviada a ${firstOpp.name}`);
               }
             }
           },
@@ -5330,6 +5400,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               tomatoSoccerRef.current.autoInvitedOnline = true;
               onlineClient?.sendSoccerInvite(rp.id);
               showToast(`🍅 Invitación de Fútbol Tomate 2v2 enviada a ${rp.name}`);
+            } else if (
+              sessionConfig.gameMode === 'equilibrion' &&
+              !equilibrionRef.current.active &&
+              !equilibrionRef.current.autoInvitedOnline
+            ) {
+              equilibrionRef.current.autoInvitedOnline = true;
+              onlineClient?.sendEquilibrionInvite(rp.id);
+              showToast(`🌋 Invitación de Equilibrion enviada a ${rp.name}`);
             }
           },
           onPlayerState: (rp) => {
@@ -6041,10 +6119,23 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   z: RAINBOW_PARKOUR_ARENA.startZ,
                 };
               } else if (g === 'equilibrion') {
-                equilibrionStartQueueRef.current = {
-                  opponentName: payload.fromName,
-                  isLocal: true,
-                };
+                if (onlineClientRef.current && payload.fromId === onlineClientRef.current.selfId) {
+                  const firstRemote = Array.from(remotePlayers.keys())[0];
+                  if (firstRemote) {
+                    onlineClientRef.current.sendEquilibrionInvite(firstRemote);
+                    showToast('🌋 Reto de Equilibrion enviado a la sala...');
+                  } else {
+                    equilibrionStartQueueRef.current = {
+                      opponentName: payload.fromName,
+                      isLocal: true,
+                    };
+                  }
+                } else {
+                  equilibrionStartQueueRef.current = {
+                    opponentName: payload.fromName,
+                    isLocal: true,
+                  };
+                }
               } else if (g === 'jump_rope') {
                 ropeStartQueueRef.current = { opponentName: payload.fromName };
               } else if (g === 'kart_race') {
@@ -6103,6 +6194,103 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           },
           onRaceDeclined: (payload) => {
             showToast(`${payload.fromName} rechazó la Carrera de Bocas`);
+          },
+          onEquilibrionInvite: (payload) => {
+            setIncomingEquilibrionInvite({
+              fromId: payload.fromId,
+              fromName: payload.fromName,
+            });
+            retroAudio.playDuelStart(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
+          },
+          onEquilibrionDeclined: (payload) => {
+            showToast(`${payload.fromName} rechazó Equilibrion`);
+          },
+          onEquilibrionStart: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const isChallenger = payload.challengerId === selfId;
+            const oppId = isChallenger ? payload.opponentId : payload.challengerId;
+            const oppName = isChallenger ? payload.opponentName : payload.challengerName;
+            setEquilibrionWinner(null);
+            setTalkModalTarget(null);
+            setIncomingEquilibrionInvite(null);
+            equilibrionStartQueueRef.current = {
+              opponentId: oppId,
+              opponentName: oppName,
+              isLocal: false,
+              participantIds: payload.participantIds,
+              participantNames: payload.participantNames,
+              countdownSec: payload.countdownSec,
+            };
+          },
+          onEquilibrionGo: () => {
+            if (equilibrionRef.current.active && equilibrionRef.current.phase === 'countdown') {
+              equilibrionRef.current.phase = 'playing';
+              equilibrionRef.current.countdown = 0;
+              retroAudio.playCountdownBeep(
+                true,
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast('⛓️ ¡Equilibrion iniciado! Cruza hasta la corona del volcán');
+            }
+          },
+          onEquilibrionProgress: (payload) => {
+            const eq = equilibrionRef.current;
+            if (!eq.active) return;
+            eq.remoteProgress[payload.playerId] = payload.progressPct;
+            eq.remoteFalls[payload.playerId] = payload.falls;
+            if (payload.playerName) {
+              eq.participantNames[payload.playerId] = payload.playerName;
+            }
+          },
+          onEquilibrionWin: (payload) => {
+            const eq = equilibrionRef.current;
+            const selfId = onlineClient?.selfId || '';
+            const iWon = payload.winnerId === selfId;
+            eq.active = false;
+            eq.phase = 'idle';
+            eq.retro2dTimer = 0;
+            world.equilibrion.setRetroMode(false);
+            setEquilibrionHud((prev) => ({ ...prev, active: false, retro2dSec: 0 }));
+            setEquilibrionWinner({
+              winnerName: payload.winnerName,
+              iWon,
+              falls: iWon ? eq.falls : payload.falls,
+              opponentId: eq.opponentId,
+              opponentName: eq.opponentName,
+              isLocal: false,
+              standings: payload.standings,
+            });
+            if (iWon) {
+              setEconomy((prev) => ({
+                ...prev,
+                coins: prev.coins + 100,
+                rewardCookies: (prev.rewardCookies || 0) + 1,
+              }));
+              retroAudio.playSuccess(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast('🏆 ¡Ganaste Equilibrion online! +100 monedas y +1 galleta');
+            } else {
+              retroAudio.playFail(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast(`🌋 ¡${payload.winnerName} cruzó Equilibrion primero!`);
+            }
+          },
+          onEquilibrionEnded: (payload) => {
+            equilibrionRef.current.active = false;
+            equilibrionRef.current.phase = 'idle';
+            equilibrionRef.current.retro2dTimer = 0;
+            world.equilibrion.setRetroMode(false);
+            setEquilibrionHud((prev) => ({ ...prev, active: false, retro2dSec: 0 }));
+            showToast(`${payload.byName} cerró la partida de Equilibrion`);
           },
           onRaceStart: (payload) => {
             const selfId = onlineClient?.selfId || '';
@@ -8724,7 +8912,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             : -6
           : groundHeightAt(actor.x, actor.z);
         const pkHit = inEquilibrion
-          ? { hit: false, y: 0, platformIndex: -1, isRotating: false, carryDx: 0, carryDz: 0, carryYaw: 0 }
+          ? { hit: false, y: 0, platformIndex: -1, isRotating: false, carryDx: 0, carryDy: 0, carryDz: 0, carryYaw: 0 }
           : world.parkour.sampleSurfaceAt(
               actor.x,
               actor.y,
@@ -8735,6 +8923,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             );
         const supportY = pkHit.hit && pkHit.y >= floorY ? pkHit.y : floorY;
         const inParkourZone = !inEquilibrion && world.parkour.isInCourseBounds(actor.x, actor.z);
+
+        // Apply physical carry when standing on moving/swaying/bobbing Equilibrion chain segments
+        if (
+          inEquilibrion &&
+          eqHit?.hit &&
+          actor.grounded &&
+          actor.y <= eqHit.y + 0.58 &&
+          !actor.sittingOn &&
+          !actor.lyingOn
+        ) {
+          actor.x += eqHit.swayDx;
+          actor.y += eqHit.swayDy;
+        }
+
         if (inEquilibrion && isP1 && eqHit) {
           equilibrionRef.current.p1Zone = eqHit.zone;
           // Dead-center the player only during the 2D retro chain; 3D mode allows full steering!
@@ -8755,18 +8957,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }
         }
 
-        // Apply physical carry when standing on a rotating parkour platform
+        // Apply physical carry when standing on a moving or rotating Rainbow Parkour platform
         if (
           pkHit.hit &&
-          pkHit.isRotating &&
           actor.grounded &&
-          actor.y <= pkHit.y + 0.3 &&
+          actor.y <= pkHit.y + 0.48 &&
           !actor.sittingOn &&
           !actor.lyingOn
         ) {
-          actor.x += pkHit.carryDx;
-          actor.z += pkHit.carryDz;
-          actor.yaw += pkHit.carryYaw;
+          actor.y += pkHit.carryDy;
+          if (pkHit.isRotating) {
+            actor.x += pkHit.carryDx;
+            actor.z += pkHit.carryDz;
+            actor.yaw += pkHit.carryYaw;
+          }
         }
 
         // Crisp jump buffering & short coyote time for responsive Parkour jumping
@@ -8834,12 +9038,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             actor.grounded = false;
           }
 
-          // Exact falling: drop immediately past the edge, while smoothly riding rising/falling Equilibrion platforms!
+          // Exact falling: drop immediately past the edge, while smoothly riding rising/falling platforms!
           const stepDownTol =
             actor.grounded && inEquilibrion && eqHit?.hit
-              ? 0.44
+              ? 0.68
               : actor.grounded && pkHit.hit
-                ? 0.34
+                ? 0.68
                 : actor.grounded
                   ? 0.18
                   : 0.02;
@@ -9048,6 +9252,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     let lastQActive = false;
     let lastQCol = -1;
     let lastQDist = -1;
+    let lastEqHudKey = '';
+    const _cullFwd1 = new THREE.Vector3();
+    const _cullFwd2 = new THREE.Vector3();
     const activeFaded = new Set<FadeOccluder>();
 
     const updateCameraFollow = (
@@ -11280,26 +11487,67 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
         world.equilibrion.resetPowerUps();
         world.equilibrion.setRetroMode(false);
+        const eqBotCount = info.isLocal
+          ? isLocalSplit
+            ? Math.min(2, parkBotCountRef.current)
+            : soloAiActiveRef.current
+              ? Math.min(2, Math.max(1, parkBotCountRef.current))
+              : 0
+          : Math.min(2, parkBotCountRef.current);
+        const initBots = parkBots.slice(0, eqBotCount).map((b, bi) => ({
+          active: true,
+          name: b.name,
+          x: startPos.x + (bi === 0 ? 1.6 : -1.6),
+          y: startPos.y,
+          z: startPos.z,
+          vy: 0,
+          grounded: true,
+          yaw: 0,
+          falls: 0,
+          progressPct: 0,
+          speedMult: bi === 0 ? 0.92 : 0.84,
+          waitTimer: 0,
+        }));
+        parkBots.forEach((b, bi) => {
+          const ab = initBots[bi];
+          b.rig.root.visible = Boolean(ab);
+          if (ab) {
+            b.rig.root.position.set(ab.x, ab.y, ab.z);
+            b.rig.root.rotation.set(0, 0, 0);
+          }
+        });
         equilibrionRef.current = {
           active: true,
           phase: 'countdown',
-          countdown: 3,
+          countdown: info.countdownSec ?? 3,
           falls: 0,
           p1Zone: 'bank',
+          opponentId: info.opponentId || '',
           opponentName: info.opponentName,
+          participantIds: info.participantIds || [],
+          participantNames: info.participantNames || {},
+          remoteProgress: {},
+          remoteFalls: {},
+          autoInvitedOnline: !info.isLocal,
+          netSyncAccum: 0,
+          finishSent: false,
           isLocal: info.isLocal,
           retro2dTimer: 0,
+          bots: initBots,
         };
+        lastEqHudKey = '';
         setEquilibrionWinner(null);
         setEquilibrionHud({
           active: true,
           phase: 'countdown',
-          countdown: 3,
+          countdown: Math.ceil(info.countdownSec ?? 3),
           zone: 'bank',
           progressPct: 0,
           falls: 0,
           opponentName: info.opponentName,
           retro2dSec: 0,
+          isLocal: info.isLocal,
+          standings: [],
         });
         retroAudio.playCountdownBeep(
           false,
@@ -13087,10 +13335,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     ? 220
                     : inParkourOnly
                       ? 240
-                      : 360;
-        camera.far = targetFar;
-        camera.updateProjectionMatrix();
-        if (camera2) {
+                      : 118;
+        if (Math.abs(camera.far - targetFar) > 0.5) {
+          camera.far = targetFar;
+          camera.updateProjectionMatrix();
+        }
+        if (camera2 && Math.abs(camera2.far - targetFar) > 0.5) {
           camera2.far = targetFar;
           camera2.updateProjectionMatrix();
         }
@@ -13155,8 +13405,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               : dc.weather === 'snow'
                 ? 0.0044
                 : dc.cycle === 'night'
-                  ? 0.0058
-                  : 0.0022;
+                  ? 0.0095
+                  : 0.0072;
         const targetFog = inWindowDuelOnly
           ? 0.0038
           : inLavaOnly
@@ -13215,9 +13465,29 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       const targetSunX = inSunsetSoccer ? 175 : dc.cycle === 'afternoon' ? 115 : dc.cycle === 'night' ? -60 : 42;
       const targetSunY = inSunsetSoccer ? 22 : dc.cycle === 'afternoon' ? 30 : dc.cycle === 'night' ? 48 : 76;
       const targetSunZ = inSunsetSoccer ? -75 : dc.cycle === 'afternoon' ? -45 : dc.cycle === 'night' ? -40 : 36;
-      sun.position.x = THREE.MathUtils.damp(sun.position.x, targetSunX, 2.5, delta);
+      // Quantized player-following shadow anchor (2m step prevents shadow edge shimmer)
+      const qPx = Math.round(player.x * 0.5) * 2;
+      const qPz = Math.round(player.z * 0.5) * 2;
+      const wantShadowExtent =
+        inKartRace || inParkourOnly || inWindowDuelOnly || inEquilibrionOnly ? 105 : 52;
+      if (wantShadowExtent !== lastShadowHalfExtent) {
+        lastShadowHalfExtent = wantShadowExtent;
+        sun.shadow.camera.left = -wantShadowExtent;
+        sun.shadow.camera.right = wantShadowExtent;
+        sun.shadow.camera.top = wantShadowExtent;
+        sun.shadow.camera.bottom = -wantShadowExtent;
+        sun.shadow.camera.updateProjectionMatrix();
+        renderer.shadowMap.needsUpdate = true;
+      }
+      if (qPx !== lastShadowAnchorX || qPz !== lastShadowAnchorZ) {
+        lastShadowAnchorX = qPx;
+        lastShadowAnchorZ = qPz;
+        sun.target.position.set(qPx, 0, qPz);
+        sun.target.updateMatrixWorld();
+      }
+      sun.position.x = THREE.MathUtils.damp(sun.position.x, qPx + targetSunX * 0.65, 3.0, delta);
       sun.position.y = THREE.MathUtils.damp(sun.position.y, targetSunY, 2.5, delta);
-      sun.position.z = THREE.MathUtils.damp(sun.position.z, targetSunZ, 2.5, delta);
+      sun.position.z = THREE.MathUtils.damp(sun.position.z, qPz + targetSunZ * 0.65, 3.0, delta);
 
       const baseHemiInt =
         dc.cycle === 'night' ? 0.34 : dc.cycle === 'afternoon' ? 0.82 : 0.95;
@@ -14591,13 +14861,19 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             );
           }
           if (eq.countdown <= 0) {
-            eq.phase = 'playing';
-            retroAudio.playCountdownBeep(
-              true,
-              settingsRef.current.sfxEnabled,
-              settingsRef.current.volume
-            );
-            showToast('⛓️ ¡Equilibrion iniciado! Cruza hasta la corona del volcán');
+            if (eq.isLocal) {
+              eq.phase = 'playing';
+              retroAudio.playCountdownBeep(
+                true,
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast('⛓️ ¡Equilibrion iniciado! Cruza hasta la corona del volcán');
+            } else {
+              // Wait briefly for server/host go signal, fallback after 0.6s grace
+              eq.countdown = -0.6;
+              eq.phase = 'playing';
+            }
           }
         } else if (eq.phase === 'playing') {
           // Check glowing 8-bit 2D lateral mode power-up on the chain (20s duration)
@@ -14638,49 +14914,226 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   : '🔥 ¡Caíste en la lava! Regresas a la orilla'
             );
           } else if (player.z >= finPos.z - 4.2 && player.y >= finPos.y - 1.4) {
-            eq.active = false;
-            eq.phase = 'idle';
-            eq.retro2dTimer = 0;
-            setEquilibrionHud((prev) => ({ ...prev, active: false, progressPct: 100, retro2dSec: 0 }));
-            setEquilibrionWinner({
-              winnerName: sessionConfig.p1Name,
-              iWon: true,
-              falls: eq.falls,
-              opponentName: eq.opponentName,
-              isLocal: true,
-            });
-            setEconomy((prev) => ({
-              ...prev,
-              coins: prev.coins + 100,
-              rewardCookies: (prev.rewardCookies || 0) + 1,
-            }));
-            retroAudio.playSuccess(
-              settingsRef.current.sfxEnabled,
-              settingsRef.current.volume
-            );
-            showToast('🏆 ¡Ganaste Equilibrion! +100 monedas y +1 galleta');
+            if (!eq.isLocal && onlineClientRef.current) {
+              if (!eq.finishSent) {
+                eq.finishSent = true;
+                onlineClientRef.current.sendEquilibrionProgress(100, eq.falls);
+                onlineClientRef.current.sendEquilibrionFinish(eq.falls);
+              }
+            } else {
+              const standings = [
+                {
+                  id: 'p1',
+                  name: sessionConfig.p1Name,
+                  progressPct: 100,
+                  falls: eq.falls,
+                },
+                ...(isLocalSplit
+                  ? [
+                      {
+                        id: 'p2',
+                        name: sessionConfig.p2Name,
+                        progressPct: Math.round(
+                          THREE.MathUtils.clamp(((player2.z - startPos.z) / (finPos.z - 4.2 - startPos.z)) * 100, 0, 99)
+                        ),
+                        falls: 0,
+                      },
+                    ]
+                  : []),
+                ...eq.bots
+                  .filter((b) => b.active)
+                  .map((b, bi) => ({
+                    id: `bot-${bi}`,
+                    name: `🤖 ${b.name}`,
+                    progressPct: b.progressPct,
+                    falls: b.falls,
+                  })),
+              ].sort((a, b) => b.progressPct - a.progressPct || a.falls - b.falls);
+              eq.active = false;
+              eq.phase = 'idle';
+              eq.retro2dTimer = 0;
+              parkBots.forEach((b) => {
+                b.rig.root.visible = false;
+              });
+              setEquilibrionHud((prev) => ({ ...prev, active: false, progressPct: 100, retro2dSec: 0 }));
+              setEquilibrionWinner({
+                winnerName: sessionConfig.p1Name,
+                iWon: true,
+                falls: eq.falls,
+                opponentId: eq.opponentId,
+                opponentName: eq.opponentName,
+                isLocal: true,
+                standings,
+              });
+              setEconomy((prev) => ({
+                ...prev,
+                coins: prev.coins + 100,
+                rewardCookies: (prev.rewardCookies || 0) + 1,
+              }));
+              retroAudio.playSuccess(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast('🏆 ¡Ganaste Equilibrion! +100 monedas y +1 galleta');
+            }
           } else if (
             eq.isLocal &&
             (isLocalSplit || soloAiActiveRef.current) &&
             player2.z >= finPos.z - 4.2 &&
             player2.y >= finPos.y - 1.4
           ) {
+            const p1PctNow = Math.round(
+              THREE.MathUtils.clamp(((player.z - startPos.z) / (finPos.z - 4.2 - startPos.z)) * 100, 0, 99)
+            );
+            const standings = [
+              { id: 'p2', name: eq.opponentName, progressPct: 100, falls: 0 },
+              { id: 'p1', name: sessionConfig.p1Name, progressPct: p1PctNow, falls: eq.falls },
+              ...eq.bots
+                .filter((b) => b.active)
+                .map((b, bi) => ({
+                  id: `bot-${bi}`,
+                  name: `🤖 ${b.name}`,
+                  progressPct: b.progressPct,
+                  falls: b.falls,
+                })),
+            ].sort((a, b) => b.progressPct - a.progressPct || a.falls - b.falls);
             eq.active = false;
             eq.phase = 'idle';
             eq.retro2dTimer = 0;
+            parkBots.forEach((b) => {
+              b.rig.root.visible = false;
+            });
             setEquilibrionHud((prev) => ({ ...prev, active: false, retro2dSec: 0 }));
             setEquilibrionWinner({
               winnerName: eq.opponentName,
               iWon: false,
               falls: eq.falls,
+              opponentId: eq.opponentId,
               opponentName: eq.opponentName,
               isLocal: true,
+              standings,
             });
             retroAudio.playFail(
               settingsRef.current.sfxEnabled,
               settingsRef.current.volume
             );
             showToast(`🌋 ¡${eq.opponentName} cruzó el volcán primero!`);
+          }
+          // Step up to 2 racing AI bots (Robotina & Alfa-5) on the Equilibrion chain!
+          const spanZ = Math.max(1, finPos.z - 4.2 - startPos.z);
+          for (let bi = 0; bi < eq.bots.length; bi++) {
+            const b = eq.bots[bi];
+            const rigObj = parkBots[bi];
+            if (!rigObj) continue;
+            if (!b.active) {
+              rigObj.rig.root.visible = false;
+              continue;
+            }
+            rigObj.rig.root.visible = true;
+            const curHit = world.equilibrion.sampleSurfaceAt(b.x, b.z, 0.35);
+            if (b.grounded && curHit.hit) {
+              b.x += curHit.swayDx;
+              b.y += curHit.swayDy;
+            }
+            const threatAhead =
+              world.equilibrion.getSkullThreatAhead(b.z) ||
+              world.equilibrion.getGeyserThreatAhead(b.z);
+            const aheadHit = world.equilibrion.sampleSurfaceAt(b.x, b.z + 1.35, 0.3);
+            const farAheadHit = world.equilibrion.sampleSurfaceAt(b.x, b.z + 10.6, 0.6);
+            const wantsWait = threatAhead && !farAheadHit.hit && b.grounded;
+            let moving = false;
+            if (!wantsWait) {
+              const targetX = curHit.hit ? curHit.centerX : farAheadHit.hit ? farAheadHit.centerX : finPos.x;
+              const steerX = THREE.MathUtils.clamp((targetX - b.x) * 4.5, -6.5, 6.5);
+              b.x += steerX * delta;
+              b.z += 9.5 * b.speedMult * delta;
+              b.yaw = Math.atan2(steerX, 9.5);
+              moving = true;
+              if (b.grounded && curHit.hit && !aheadHit.hit) {
+                b.vy = 11.4;
+                b.grounded = false;
+              }
+            }
+            if (!b.grounded || b.y > (curHit.hit ? curHit.y : -6) + 0.68) {
+              b.grounded = false;
+              b.vy -= 21.0 * delta;
+              b.y += b.vy * delta;
+              const postHit = world.equilibrion.sampleSurfaceAt(b.x, b.z, 0.35);
+              if (postHit.hit && b.vy <= 0 && b.y <= postHit.y) {
+                b.y = postHit.y;
+                b.vy = 0;
+                b.grounded = true;
+              }
+            } else if (curHit.hit) {
+              b.y = curHit.y;
+              b.vy = 0;
+              b.grounded = true;
+            }
+            const botHaz = world.equilibrion.checkHazardHit(b.x, b.y, b.z, 0.34);
+            if (botHaz || b.y <= 0.9) {
+              b.falls += 1;
+              b.x = startPos.x + (bi === 0 ? 1.6 : -1.6);
+              b.y = startPos.y;
+              b.z = startPos.z;
+              b.vy = 0;
+              b.grounded = true;
+            }
+            b.progressPct = Math.round(THREE.MathUtils.clamp(((b.z - startPos.z) / spanZ) * 100, 0, 100));
+            rigObj.rig.root.position.set(b.x, b.y, b.z);
+            rigObj.rig.root.rotation.set(0, b.yaw, 0);
+            const stride = moving && b.grounded ? Math.sin(t * 11 + bi * 2.1) * 0.55 : 0;
+            rigObj.rig.leftLegGroup.rotation.x = stride;
+            rigObj.rig.rightLegGroup.rotation.x = -stride;
+            rigObj.rig.leftArmGroup.rotation.x = -stride * 0.85;
+            rigObj.rig.rightArmGroup.rotation.x = stride * 0.85;
+
+            if (eq.active && eq.isLocal && b.z >= finPos.z - 4.2 && b.y >= finPos.y - 1.4) {
+              const p1PctNow = Math.round(
+                THREE.MathUtils.clamp(((player.z - startPos.z) / spanZ) * 100, 0, 99)
+              );
+              const standings = [
+                { id: 'p1', name: sessionConfig.p1Name, progressPct: p1PctNow, falls: eq.falls },
+                ...eq.bots
+                  .filter((bb) => bb.active)
+                  .map((bb, bbi) => ({
+                    id: `bot-${bbi}`,
+                    name: `🤖 ${bb.name}`,
+                    progressPct: bbi === bi ? 100 : bb.progressPct,
+                    falls: bb.falls,
+                  })),
+              ].sort((a, bb) => bb.progressPct - a.progressPct || a.falls - bb.falls);
+              eq.active = false;
+              eq.phase = 'idle';
+              eq.retro2dTimer = 0;
+              parkBots.forEach((pkb) => {
+                pkb.rig.root.visible = false;
+              });
+              setEquilibrionHud((prev) => ({ ...prev, active: false, retro2dSec: 0 }));
+              setEquilibrionWinner({
+                winnerName: `🤖 ${b.name}`,
+                iWon: false,
+                falls: eq.falls,
+                opponentId: eq.opponentId,
+                opponentName: eq.opponentName,
+                isLocal: true,
+                standings,
+              });
+              retroAudio.playFail(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              showToast(`🤖 ¡${b.name} cruzó Equilibrion primero!`);
+              break;
+            }
+          }
+          // Online progress broadcast (~6Hz)
+          if (eq.active && !eq.isLocal && onlineClientRef.current) {
+            eq.netSyncAccum += delta;
+            if (eq.netSyncAccum >= 0.16) {
+              eq.netSyncAccum = 0;
+              const livePct = Math.round(THREE.MathUtils.clamp(((player.z - startPos.z) / spanZ) * 100, 0, 99));
+              onlineClientRef.current.sendEquilibrionProgress(livePct, eq.falls);
+            }
           }
           // Respawn AI / P2 if they fall
           if (eq.active && (isLocalSplit || soloAiActiveRef.current) && player2.y <= 0.9) {
@@ -14691,19 +15144,6 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             player2.grounded = true;
           }
         }
-        const pct = Math.round(
-          THREE.MathUtils.clamp(((player.z - startPos.z) / (finPos.z - 4.2 - startPos.z)) * 100, 0, 100)
-        );
-        setEquilibrionHud({
-          active: eq.active,
-          phase: eq.phase === 'countdown' ? 'countdown' : 'playing',
-          countdown: Math.ceil(eq.countdown),
-          zone: eq.p1Zone,
-          progressPct: pct,
-          falls: eq.falls,
-          opponentName: eq.opponentName,
-          retro2dSec: Math.ceil(eq.retro2dTimer),
-        });
       }
 
       // Sync hybrid 8-bit world (vertical moving pixel platforms + 8-bit caldera) with crisp 3D lava hazards!
@@ -15977,9 +16417,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               findRabbitRef.current.active ||
               floorLavaRef.current.active ||
               miniScreamRef.current.active ||
-              tagRef.current.active);
-          p2Rig.root.visible = soloAiOn;
-          if (soloAiOn) {
+              tagRef.current.active ||
+              equilibrionRef.current.active);
+          p2Rig.root.visible = soloAiOn && !equilibrionRef.current.active;
+          if (soloAiOn && !equilibrionRef.current.active) {
             aiActionTimer = Math.max(0, aiActionTimer - delta);
             let aiMoveX = 0;
             let aiMoveZ = 0;
@@ -17468,6 +17909,47 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       const cam2X = camera2 ? camera2.position.x : camX;
       const cam2Z = camera2 ? camera2.position.z : camZ;
 
+      // Directional view-cone & short-radius culling outside minigames
+      if (
+        !inKartRace &&
+        !inParkourOnly &&
+        !inEquilibrionOnly &&
+        !inScreamOnly &&
+        !inLavaOnly &&
+        !inManzanotasOnly &&
+        !inWindowDuelOnly
+      ) {
+        camera.getWorldDirection(_cullFwd1);
+        const f1Len = Math.hypot(_cullFwd1.x, _cullFwd1.z) || 1;
+        if (isLocalSplit && camera2) {
+          camera2.getWorldDirection(_cullFwd2);
+          const f2Len = Math.hypot(_cullFwd2.x, _cullFwd2.z) || 1;
+          world.updateWorldCulling(
+            camX,
+            camZ,
+            _cullFwd1.x / f1Len,
+            _cullFwd1.z / f1Len,
+            player.x,
+            player.z,
+            cam2X,
+            cam2Z,
+            _cullFwd2.x / f2Len,
+            _cullFwd2.z / f2Len,
+            player2.x,
+            player2.z
+          );
+        } else {
+          world.updateWorldCulling(
+            camX,
+            camZ,
+            _cullFwd1.x / f1Len,
+            _cullFwd1.z / f1Len,
+            player.x,
+            player.z
+          );
+        }
+      }
+
       for (let i = 0; i < world.buildings.length; i++) {
         const b = world.buildings[i];
         const inside1 =
@@ -17649,6 +18131,69 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             tinyMode: puTm,
             cloudFloat: puCf,
           });
+        }
+        // Throttled Equilibrion HUD sync (~10Hz with change check instead of 60fps re-renders!)
+        if (equilibrionRef.current.active) {
+          const eqSync = equilibrionRef.current;
+          const startPosSync = world.equilibrion.getStartPos();
+          const finPosSync = world.equilibrion.getFinishPos();
+          const spanSync = Math.max(1, finPosSync.z - 4.2 - startPosSync.z);
+          const pctSync = Math.round(
+            THREE.MathUtils.clamp(((player.z - startPosSync.z) / spanSync) * 100, 0, 100)
+          );
+          const cdSync = Math.max(0, Math.ceil(eqSync.countdown));
+          const r2dSync = Math.ceil(eqSync.retro2dTimer);
+          const standingsNow: Array<{ id: string; name: string; progressPct: number; falls: number }> = [
+            { id: 'self', name: sessionConfig.p1Name, progressPct: pctSync, falls: eqSync.falls },
+          ];
+          if (eqSync.isLocal && isLocalSplit) {
+            standingsNow.push({
+              id: 'p2',
+              name: sessionConfig.p2Name,
+              progressPct: Math.round(THREE.MathUtils.clamp(((player2.z - startPosSync.z) / spanSync) * 100, 0, 100)),
+              falls: 0,
+            });
+          }
+          if (!eqSync.isLocal) {
+            const selfNetId = onlineClientRef.current?.selfId || '';
+            Object.entries(eqSync.remoteProgress).forEach(([pid, rPct]) => {
+              if (pid === selfNetId) return;
+              standingsNow.push({
+                id: pid,
+                name: eqSync.participantNames[pid] || 'Rival',
+                progressPct: Math.round(rPct),
+                falls: eqSync.remoteFalls[pid] || 0,
+              });
+            });
+          }
+          eqSync.bots.forEach((b, bi) => {
+            if (b.active) {
+              standingsNow.push({
+                id: `bot-${bi}`,
+                name: `🤖 ${b.name}`,
+                progressPct: b.progressPct,
+                falls: b.falls,
+              });
+            }
+          });
+          standingsNow.sort((a, b) => b.progressPct - a.progressPct || a.falls - b.falls);
+          const standingsSig = standingsNow.map((s) => `${s.id}:${s.progressPct}:${s.falls}`).join(',');
+          const nextEqKey = `${eqSync.phase}|${cdSync}|${eqSync.p1Zone}|${pctSync}|${eqSync.falls}|${r2dSync}|${standingsSig}`;
+          if (nextEqKey !== lastEqHudKey) {
+            lastEqHudKey = nextEqKey;
+            setEquilibrionHud({
+              active: eqSync.active,
+              phase: eqSync.phase === 'countdown' ? 'countdown' : 'playing',
+              countdown: cdSync,
+              zone: eqSync.p1Zone,
+              progressPct: pctSync,
+              falls: eqSync.falls,
+              opponentName: eqSync.opponentName,
+              retro2dSec: r2dSync,
+              isLocal: eqSync.isLocal,
+              standings: standingsNow,
+            });
+          }
         }
         const qStatus = world.getPowerUpQuestInfo();
         const qCol = qStatus.active ? qStatus.totalCoins - qStatus.remainingCoins : 0;
@@ -18484,6 +19029,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       };
       showToast('☁️ ¡Llegaste al Parkour Arcoíris 50!');
     } else if (id === 'equilibrion') {
+      if (sessionConfig.mode === 'online' && onlineClientRef.current) {
+        const snap = onlineClientRef.current.getSnapshotForGame();
+        const firstRemote = snap.players.find((p) => p.id !== snap.selfId);
+        if (firstRemote) {
+          onlineClientRef.current.sendEquilibrionInvite(firstRemote.id);
+          showToast(`🌋 Reto de Equilibrion enviado a ${firstRemote.name}...`);
+          return;
+        }
+      }
       equilibrionStartQueueRef.current = { opponentName: oppName, isLocal: true };
     } else if (id === 'tomato_soccer') {
       soccerStartQueueRef.current = {
@@ -18633,6 +19187,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       onlineClientRef.current?.sendRaceInvite(talkModalTarget.id, selectedRaceTheme);
       setTalkModalTarget(null);
       showToast(`🏎️ Invitación de Carrera Bocas enviada a ${talkModalTarget.name}...`);
+    }
+  };
+
+  const handleChallengeEquilibrion = () => {
+    if (!talkModalTarget) return;
+    retroAudio.playClick(sfxEnabled, volume);
+    if (talkModalTarget.isLocal) {
+      equilibrionStartQueueRef.current = {
+        opponentName: talkModalTarget.name,
+        isLocal: true,
+      };
+      setTalkModalTarget(null);
+    } else {
+      onlineClientRef.current?.sendEquilibrionInvite(talkModalTarget.id);
+      setTalkModalTarget(null);
+      showToast(`🌋 Invitación de Equilibrion enviada a ${talkModalTarget.name}...`);
     }
   };
 
@@ -19711,35 +20281,65 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
       {/* Active Equilibrion Scoreboard */}
       {equilibrionHud.active && (
-        <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#290f0c]/95 border-2 border-[#ff9a2e] shadow-[3px_3px_0_rgba(0,0,0,0.6)] flex items-center gap-2 max-w-[95%]">
-          <p className="font-pixel text-[10px] text-[#ffe8b5] whitespace-nowrap">
-            {equilibrionHud.phase === 'countdown'
-              ? `🌋⛓️ ¡Equilibrion! Inicia en ${equilibrionHud.countdown}...`
-              : `⛓️ ${equilibrionHud.progressPct}% · ${
-                  equilibrionHud.retro2dSec > 0
-                    ? `🕹️ 8-BIT 2D: ${equilibrionHud.retro2dSec}s`
-                    : equilibrionHud.zone === 'sway'
-                      ? '⚠️ ¡CADENA TIEMBLA!'
-                      : equilibrionHud.zone === 'skull'
-                        ? '💀 ¡CALAVERAS!'
-                        : '🔥 Volcán'
-                } · Caídas: ${equilibrionHud.falls}`}
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              retroAudio.playBack(sfxEnabled, volume);
-              equilibrionRef.current.active = false;
-              equilibrionRef.current.phase = 'idle';
-              equilibrionRef.current.retro2dTimer = 0;
-              setEquilibrionHud((prev) => ({ ...prev, active: false, retro2dSec: 0 }));
-              showToast('Saliste de Equilibrion');
-            }}
-            aria-label="Salir de Equilibrion"
-            className="w-5 h-5 bg-[#4d1e12] hover:bg-[#702c1a] border border-[#ff9a2e] text-[#ffd8b0] flex items-center justify-center"
-          >
-            <X className="w-3 h-3" />
-          </button>
+        <div
+          className={`absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 border-2 shadow-[3px_3px_0_rgba(0,0,0,0.65)] flex flex-col items-center gap-1 max-w-[95%] ${
+            equilibrionHud.retro2dSec > 0
+              ? 'bg-[#12062b]/95 border-[#38f9ff]'
+              : 'bg-[#290f0c]/95 border-[#ff9a2e]'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <p
+              className={`font-pixel text-[10px] whitespace-nowrap ${
+                equilibrionHud.retro2dSec > 0 ? 'text-[#70f8ff]' : 'text-[#ffe8b5]'
+              }`}
+            >
+              {equilibrionHud.phase === 'countdown'
+                ? `🌋⛓️ ¡Equilibrion! Inicia en ${equilibrionHud.countdown}...`
+                : `⛓️ ${equilibrionHud.progressPct}% · ${
+                    equilibrionHud.retro2dSec > 0
+                      ? `🕹️ 8-BIT 2D: ${equilibrionHud.retro2dSec}s →→`
+                      : equilibrionHud.zone === 'sway'
+                        ? '⚠️ ¡CADENA TIEMBLA!'
+                        : equilibrionHud.zone === 'skull'
+                          ? '💀 ¡CALAVERAS!'
+                          : '🔥 Volcán'
+                  } · Caídas: ${equilibrionHud.falls}`}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.playBack(sfxEnabled, volume);
+                const wasOnline = !equilibrionRef.current.isLocal;
+                equilibrionRef.current.active = false;
+                equilibrionRef.current.phase = 'idle';
+                equilibrionRef.current.retro2dTimer = 0;
+                equilibrionRef.current.bots = [];
+                setEquilibrionHud((prev) => ({ ...prev, active: false, retro2dSec: 0 }));
+                if (wasOnline && sessionConfig.mode === 'online') {
+                  onlineClientRef.current?.sendEquilibrionStop();
+                }
+                showToast('Saliste de Equilibrion');
+              }}
+              aria-label="Salir de Equilibrion"
+              className={`w-5 h-5 border flex items-center justify-center ${
+                equilibrionHud.retro2dSec > 0
+                  ? 'bg-[#240b4f] hover:bg-[#3a127d] border-[#38f9ff] text-[#ffef5a]'
+                  : 'bg-[#4d1e12] hover:bg-[#702c1a] border-[#ff9a2e] text-[#ffd8b0]'
+              }`}
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+          {equilibrionHud.standings.length > 1 && (
+            <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 text-[9px] font-pixel text-[#ffe6c4]">
+              {equilibrionHud.standings.slice(0, 4).map((row, ri) => (
+                <span key={row.id} className={ri === 0 ? 'text-[#ffd84d]' : ''}>
+                  {ri + 1}. {row.name.slice(0, 10)} {row.progressPct}%
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -19981,6 +20581,46 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           </div>
         );
       })()}
+
+      {/* Incoming Online Equilibrion Invite */}
+      {incomingEquilibrionInvite && !equilibrionHud.active && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-[340px] bg-[#2e140e] border-2 border-[#ff9a2e] shadow-[4px_4px_0_rgba(0,0,0,0.55)] p-3 space-y-2">
+          <p className="font-pixel text-xs text-[#ffd87a] text-center">
+            🌋⛓️ ¡{incomingEquilibrionInvite.fromName} te reta a Equilibrion!
+          </p>
+          <p className="font-body text-[11px] text-[#ffe8cc] text-center">
+            Cruza la cadena del volcán primero hasta la corona. ¡Cuidado con la lava, calaveras y el modo 8-bit 2D!
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendEquilibrionResponse(
+                  incomingEquilibrionInvite.fromId,
+                  true
+                );
+                setIncomingEquilibrionInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"
+            >
+              Aceptar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onlineClientRef.current?.sendEquilibrionResponse(
+                  incomingEquilibrionInvite.fromId,
+                  false
+                );
+                setIncomingEquilibrionInvite(null);
+              }}
+              className="flex-1 min-h-[38px] bg-[#4d1e12] hover:bg-[#702c1a] border-2 border-[#ff9a2e] font-pixel text-xs text-[#ffe0bd]"
+            >
+              Rechazar
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Incoming Online Encontrar el Conejo Invite */}
       {incomingRabbitInvite && !findRabbitHud.active && (
@@ -22545,6 +23185,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               </button>
               <button
                 type="button"
+                onClick={handleChallengeEquilibrion}
+                className="w-full min-h-[48px] px-3 py-2 bg-[#2e140e] hover:bg-[#4a2016] border-2 border-[#ff9a2e] font-pixel text-xs text-[#ffe0a8] leading-snug"
+              >
+                🌋⛓️ Equilibrion Multijugador (Volcán 3D / 8-Bit 2D)
+                <span className="block font-body text-[10px] font-semibold text-[#ffc89c] mt-0.5">
+                  Carrera sobre cadenas en movimiento, géiseres de lava y hasta 4 jugadores o bots.
+                </span>
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   if (lockedClassRoom) {
                     showToast('Aprueba la clase primero para salir del salón');
@@ -23212,8 +23862,27 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               🌋 ¡{equilibrionWinner.winnerName} ganó Equilibrion!
             </h3>
             <p className="font-body text-xs text-[#ffe8cc]">
-              Caídas en la lava: <strong>{equilibrionWinner.falls}</strong>
+              Tus caídas en la lava: <strong>{equilibrionWinner.falls}</strong>
             </p>
+            {equilibrionWinner.standings.length > 0 && (
+              <div className="bg-[#1f0d09] border border-[#ff9a2e]/50 p-2 space-y-1 text-left">
+                {equilibrionWinner.standings.slice(0, 4).map((row, ri) => (
+                  <div
+                    key={row.id}
+                    className={`flex items-center justify-between font-pixel text-[10px] ${
+                      ri === 0 ? 'text-[#ffd84d]' : 'text-[#ffe8cc]'
+                    }`}
+                  >
+                    <span>
+                      {ri + 1}. {row.name.slice(0, 14)}
+                    </span>
+                    <span>
+                      {row.progressPct}% · {row.falls}💥
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
             {equilibrionWinner.iWon && (
               <p className="font-body text-xs font-semibold text-[#1c6b3a] bg-[#e8fff0] border border-[#38a162] py-1 px-2">
                 +100 monedas corazón y +1 galleta de premio
@@ -23224,10 +23893,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 type="button"
                 onClick={() => {
                   retroAudio.playClick(sfxEnabled, volume);
-                  equilibrionStartQueueRef.current = {
-                    opponentName: equilibrionWinner.opponentName,
-                    isLocal: true,
-                  };
+                  if (!equilibrionWinner.isLocal && equilibrionWinner.opponentId && onlineClientRef.current) {
+                    onlineClientRef.current.sendEquilibrionInvite(equilibrionWinner.opponentId);
+                    showToast(`🌋 Revancha enviada a ${equilibrionWinner.opponentName}...`);
+                  } else {
+                    equilibrionStartQueueRef.current = {
+                      opponentName: equilibrionWinner.opponentName,
+                      isLocal: true,
+                    };
+                  }
                   setEquilibrionWinner(null);
                 }}
                 className="flex-1 min-h-[40px] bg-[#8ee8ad] hover:bg-[#77df9c] border-2 border-[#38a162] font-pixel text-xs text-[#114a28]"

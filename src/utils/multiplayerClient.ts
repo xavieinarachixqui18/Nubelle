@@ -222,6 +222,32 @@ export interface OnlineClientCallbacks {
     yaw: number;
   }) => void;
   onManzanotasEnded?: (payload: { byName: string }) => void;
+  onEquilibrionInvite?: (payload: { fromId: string; fromName: string }) => void;
+  onEquilibrionDeclined?: (payload: { fromId: string; fromName: string }) => void;
+  onEquilibrionStart?: (payload: {
+    challengerId: string;
+    challengerName: string;
+    opponentId: string;
+    opponentName: string;
+    participantIds: string[];
+    participantNames: Record<string, string>;
+    countdownSec: number;
+  }) => void;
+  onEquilibrionGo?: () => void;
+  onEquilibrionProgress?: (payload: {
+    playerId: string;
+    playerName: string;
+    progressPct: number;
+    falls: number;
+    left?: boolean;
+  }) => void;
+  onEquilibrionWin?: (payload: {
+    winnerId: string;
+    winnerName: string;
+    falls: number;
+    standings: Array<{ id: string; name: string; progressPct: number; falls: number }>;
+  }) => void;
+  onEquilibrionEnded?: (payload: { byName: string }) => void;
   onLavaInvite?: (payload: { fromId: string; fromName: string }) => void;
   onLavaStart?: (payload: {
     challengerId: string;
@@ -770,6 +796,16 @@ export class OnlineRoomClient {
     participants: string[];
     names: Record<string, string>;
     laps: Record<string, number>;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null = null;
+
+  private equilibrionMatch: {
+    active: boolean;
+    phase: 'countdown' | 'playing';
+    participants: string[];
+    names: Record<string, string>;
+    progress: Record<string, number>;
+    falls: Record<string, number>;
     timer: ReturnType<typeof setTimeout> | null;
   } | null = null;
 
@@ -1817,6 +1853,14 @@ export class OnlineRoomClient {
     this.raceMatch = null;
   }
 
+  private stopEquilibrionTimers() {
+    if (this.equilibrionMatch?.timer) {
+      clearTimeout(this.equilibrionMatch.timer);
+      this.equilibrionMatch.timer = null;
+    }
+    this.equilibrionMatch = null;
+  }
+
   private stopMiniTimers() {
     if (this.miniMatch?.timer) {
       clearTimeout(this.miniMatch.timer);
@@ -2117,6 +2161,10 @@ export class OnlineRoomClient {
         kind === 'race:response' ||
         kind === 'race:lap' ||
         kind === 'race:stop' ||
+        kind === 'equilibrion:response' ||
+        kind === 'equilibrion:progress' ||
+        kind === 'equilibrion:finish' ||
+        kind === 'equilibrion:stop' ||
         kind === 'rabbit:response' ||
         kind === 'rabbit:claim' ||
         kind === 'rabbit:stop' ||
@@ -2661,6 +2709,87 @@ export class OnlineRoomClient {
       if (kind === 'race:stop' && this.raceMatch?.active) {
         this.stopRaceTimers();
         this.emitEvent('race:ended', { byName: senderName });
+        return;
+      }
+      if (kind === 'equilibrion:response') {
+        const challengerId = String(msg.targetId || '');
+        const accepted = Boolean(msg.accepted);
+        if (accepted && challengerId) {
+          this.stopEquilibrionTimers();
+          const allIds = Array.from(this.peers.keys());
+          if (!allIds.includes(this.selfId)) allIds.unshift(this.selfId);
+          const participants = allIds.slice(0, 4);
+          if (!participants.includes(challengerId)) participants[0] = challengerId;
+          if (!participants.includes(senderUid) && participants.length < 4) participants.push(senderUid);
+          const names: Record<string, string> = {};
+          const progress: Record<string, number> = {};
+          const falls: Record<string, number> = {};
+          participants.forEach((pid) => {
+            names[pid] = this.getPlayerName(pid);
+            progress[pid] = 0;
+            falls[pid] = 0;
+          });
+          this.equilibrionMatch = {
+            active: true,
+            phase: 'countdown',
+            participants,
+            names,
+            progress,
+            falls,
+            timer: null,
+          };
+          this.emitEvent('equilibrion:start', {
+            challengerId,
+            challengerName: this.getPlayerName(challengerId),
+            opponentId: senderUid,
+            opponentName: senderName,
+            participantIds: participants,
+            participantNames: names,
+            countdownSec: 3,
+          });
+          this.equilibrionMatch.timer = setTimeout(() => {
+            if (!this.equilibrionMatch || !this.equilibrionMatch.active || this.closedByUser) return;
+            this.equilibrionMatch.phase = 'playing';
+            this.emitEvent('equilibrion:go', {});
+          }, 3000);
+        } else if (challengerId) {
+          this.emitEvent('equilibrion:declined', { fromId: senderUid, fromName: senderName }, challengerId);
+        }
+        return;
+      }
+      if (kind === 'equilibrion:progress' && this.equilibrionMatch?.active) {
+        const m = this.equilibrionMatch;
+        const pct = clampNum(Number(msg.progressPct || 0), 0, 100);
+        const fCount = Math.max(0, Math.floor(Number(msg.falls || 0)));
+        m.progress[senderUid] = pct;
+        m.falls[senderUid] = fCount;
+        return;
+      }
+      if (kind === 'equilibrion:finish' && this.equilibrionMatch?.active && this.equilibrionMatch.phase === 'playing') {
+        const m = this.equilibrionMatch;
+        const fCount = Math.max(0, Math.floor(Number(msg.falls ?? m.falls[senderUid] ?? 0)));
+        m.progress[senderUid] = 100;
+        m.falls[senderUid] = fCount;
+        const standings = m.participants
+          .map((pid) => ({
+            id: pid,
+            name: m.names[pid] || this.getPlayerName(pid),
+            progressPct: pid === senderUid ? 100 : Math.round(m.progress[pid] || 0),
+            falls: pid === senderUid ? fCount : m.falls[pid] || 0,
+          }))
+          .sort((a, b) => b.progressPct - a.progressPct || a.falls - b.falls);
+        this.stopEquilibrionTimers();
+        this.emitEvent('equilibrion:win', {
+          winnerId: senderUid,
+          winnerName: senderName,
+          falls: fCount,
+          standings,
+        });
+        return;
+      }
+      if (kind === 'equilibrion:stop' && this.equilibrionMatch?.active) {
+        this.stopEquilibrionTimers();
+        this.emitEvent('equilibrion:ended', { byName: senderName });
         return;
       }
       if (kind === 'rabbit:stop' && this.rabbitMatch?.active) {
@@ -3359,6 +3488,60 @@ export class OnlineRoomClient {
       });
     } else if (kind === 'race:ended') {
       this.callbacks.onRaceEnded?.({
+        byName: String(msg.byName || senderName),
+      });
+    } else if (kind === 'equilibrion:invite' && fromOther) {
+      this.callbacks.onEquilibrionInvite?.({ fromId: senderUid, fromName: senderName });
+    } else if (kind === 'equilibrion:declined' && fromOther) {
+      this.callbacks.onEquilibrionDeclined?.({
+        fromId: String(msg.fromId || senderUid),
+        fromName: String(msg.fromName || senderName),
+      });
+    } else if (kind === 'equilibrion:start') {
+      const pIds = Array.isArray(msg.participantIds)
+        ? (msg.participantIds as unknown[]).map((v) => String(v || '')).filter(Boolean)
+        : [String(msg.challengerId || ''), String(msg.opponentId || '')].filter(Boolean);
+      const pNames = (msg.participantNames as Record<string, string>) || {
+        [String(msg.challengerId || '')]: String(msg.challengerName || 'Jugador'),
+        [String(msg.opponentId || '')]: String(msg.opponentName || 'Jugador'),
+      };
+      this.callbacks.onEquilibrionStart?.({
+        challengerId: String(msg.challengerId || ''),
+        challengerName: String(msg.challengerName || 'Jugador'),
+        opponentId: String(msg.opponentId || ''),
+        opponentName: String(msg.opponentName || 'Jugador'),
+        participantIds: pIds,
+        participantNames: pNames,
+        countdownSec: Number(msg.countdownSec || 3),
+      });
+    } else if (kind === 'equilibrion:go') {
+      this.callbacks.onEquilibrionGo?.();
+    } else if (kind === 'equilibrion:progress') {
+      const pid = String(msg.playerId || senderUid);
+      if (pid && pid !== this.selfId) {
+        this.callbacks.onEquilibrionProgress?.({
+          playerId: pid,
+          playerName: String(msg.playerName || this.getPlayerName(pid)),
+          progressPct: clampNum(Number(msg.progressPct || 0), 0, 100),
+          falls: Math.max(0, Math.floor(Number(msg.falls || 0))),
+          left: Boolean(msg.left),
+        });
+      }
+    } else if (kind === 'equilibrion:win') {
+      const rawStandings = Array.isArray(msg.standings) ? (msg.standings as Array<Record<string, unknown>>) : [];
+      this.callbacks.onEquilibrionWin?.({
+        winnerId: String(msg.winnerId || ''),
+        winnerName: String(msg.winnerName || 'Jugador'),
+        falls: Math.max(0, Math.floor(Number(msg.falls || 0))),
+        standings: rawStandings.map((s) => ({
+          id: String(s.id || ''),
+          name: String(s.name || 'Jugador'),
+          progressPct: clampNum(Number(s.progressPct || 0), 0, 100),
+          falls: Math.max(0, Math.floor(Number(s.falls || 0))),
+        })),
+      });
+    } else if (kind === 'equilibrion:ended') {
+      this.callbacks.onEquilibrionEnded?.({
         byName: String(msg.byName || senderName),
       });
     } else if (kind === 'rabbit:invite' && fromOther) {
@@ -4116,6 +4299,33 @@ export class OnlineRoomClient {
     this.emitEvent('race:stop', {});
   }
 
+  public sendEquilibrionInvite(targetId: string) {
+    this.emitEvent('equilibrion:invite', {}, targetId);
+  }
+
+  public sendEquilibrionResponse(targetId: string, accepted: boolean) {
+    this.emitEvent('equilibrion:response', { targetId, accepted });
+  }
+
+  public sendEquilibrionProgress(progressPct: number, falls: number) {
+    this.emitEvent('equilibrion:progress', {
+      playerId: this.selfId,
+      playerName: sanitizeName(this.joinPayload.name),
+      progressPct: clampNum(Math.round(progressPct), 0, 100),
+      falls: Math.max(0, Math.floor(falls)),
+    });
+  }
+
+  public sendEquilibrionFinish(falls: number) {
+    this.emitEvent('equilibrion:finish', {
+      falls: Math.max(0, Math.floor(falls)),
+    });
+  }
+
+  public sendEquilibrionStop() {
+    this.emitEvent('equilibrion:stop', {});
+  }
+
   public sendRabbitInvite(targetId: string) {
     this.emitEvent('rabbit:invite', {}, targetId);
   }
@@ -4310,6 +4520,7 @@ export class OnlineRoomClient {
     this.stopLavaTimers();
     this.stopRopeTimers();
     this.stopRaceTimers();
+    this.stopEquilibrionTimers();
     this.stopMiniTimers();
     this.stopTagTimers();
     this.stopSoccerMatch();

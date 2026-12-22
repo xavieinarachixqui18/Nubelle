@@ -79,6 +79,16 @@ interface RabbitMatchState {
   scores: Record<string, number>;
 }
 
+interface EquilibrionMatchState {
+  active: boolean;
+  phase: 'countdown' | 'playing';
+  participants: string[];
+  names: Record<string, string>;
+  progress: Record<string, number>;
+  falls: Record<string, number>;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
 interface RoomState {
   code: string;
   createdAt: number;
@@ -90,6 +100,7 @@ interface RoomState {
   lavaMatch: LavaMatchState | null;
   ropeMatch: RopeMatchState | null;
   raceMatch: RaceMatchState | null;
+  equilibrionMatch: EquilibrionMatchState | null;
   rabbitMatch: RabbitMatchState | null;
 }
 
@@ -171,6 +182,14 @@ function stopRaceMatch(room: RoomState) {
   room.raceMatch = null;
 }
 
+function stopEquilibrionMatch(room: RoomState) {
+  if (room.equilibrionMatch?.timer) {
+    clearTimeout(room.equilibrionMatch.timer);
+    room.equilibrionMatch.timer = null;
+  }
+  room.equilibrionMatch = null;
+}
+
 function getOrCreateRoom(code: string): RoomState {
   let room = rooms.get(code);
   if (!room) {
@@ -185,6 +204,7 @@ function getOrCreateRoom(code: string): RoomState {
       lavaMatch: null,
       ropeMatch: null,
       raceMatch: null,
+      equilibrionMatch: null,
       rabbitMatch: null,
     };
     rooms.set(code, room);
@@ -384,6 +404,26 @@ async function startServer() {
           byName: leavingEntry?.state.name || 'Rival',
         });
       }
+      if (room.equilibrionMatch?.active && room.equilibrionMatch.participants.includes(clientId)) {
+        const remaining = room.equilibrionMatch.participants.filter((pid) => pid !== clientId && room.players.has(pid));
+        room.equilibrionMatch.participants = remaining;
+        if (remaining.length < 1) {
+          stopEquilibrionMatch(room);
+          broadcastRoom(room, {
+            type: 'equilibrion:ended',
+            byName: leavingEntry?.state.name || 'Rival',
+          });
+        } else {
+          broadcastRoom(room, {
+            type: 'equilibrion:progress',
+            playerId: clientId,
+            playerName: leavingEntry?.state.name || 'Rival',
+            progressPct: room.equilibrionMatch.progress[clientId] || 0,
+            falls: room.equilibrionMatch.falls[clientId] || 0,
+            left: true,
+          });
+        }
+      }
       if (room.rabbitMatch?.active && room.rabbitMatch.participants.includes(clientId)) {
         room.rabbitMatch = null;
         broadcastRoom(room, {
@@ -395,6 +435,7 @@ async function startServer() {
         stopLavaMatch(room);
         stopRopeMatch(room);
         stopRaceMatch(room);
+        stopEquilibrionMatch(room);
         room.rabbitMatch = null;
         rooms.delete(room.code);
       }
@@ -1159,6 +1200,126 @@ async function startServer() {
           stopRaceMatch(currentRoom);
           broadcastRoom(currentRoom, {
             type: 'race:ended',
+            byName: entry.state.name,
+          });
+        }
+      } else if (type === 'equilibrion:invite') {
+        const targetId = String(msg.targetId || '').slice(0, 80);
+        const targetEntry = currentRoom.players.get(targetId);
+        if (targetEntry && targetEntry.ws.readyState === WebSocket.OPEN) {
+          targetEntry.ws.send(
+            JSON.stringify({
+              type: 'equilibrion:invite',
+              fromId: clientId,
+              fromName: entry.state.name,
+            })
+          );
+        }
+      } else if (type === 'equilibrion:response') {
+        const targetId = String(msg.targetId || '').slice(0, 80);
+        const accepted = Boolean(msg.accepted);
+        const targetEntry = currentRoom.players.get(targetId);
+        if (accepted && targetEntry) {
+          const roomRef = currentRoom;
+          stopEquilibrionMatch(roomRef);
+          const roomEntries = Array.from(roomRef.players.entries()).slice(0, 4);
+          const participants = roomEntries.map(([id]) => id);
+          if (!participants.includes(targetId)) participants[0] = targetId;
+          if (!participants.includes(clientId) && participants.length < 4) participants.push(clientId);
+          const names: Record<string, string> = {};
+          const progress: Record<string, number> = {};
+          const falls: Record<string, number> = {};
+          participants.forEach((pid) => {
+            const pEnt = roomRef.players.get(pid);
+            names[pid] = pEnt?.state.name || 'Retador';
+            progress[pid] = 0;
+            falls[pid] = 0;
+          });
+          const eqMatch: EquilibrionMatchState = {
+            active: true,
+            phase: 'countdown',
+            participants,
+            names,
+            progress,
+            falls,
+            timer: null,
+          };
+          roomRef.equilibrionMatch = eqMatch;
+          const startPayload = {
+            type: 'equilibrion:start',
+            challengerId: targetId,
+            challengerName: targetEntry.state.name,
+            opponentId: clientId,
+            opponentName: entry.state.name,
+            participantIds: participants,
+            participantNames: names,
+            countdownSec: 3,
+          };
+          participants.forEach((pid) => {
+            const pEnt = roomRef.players.get(pid);
+            if (pEnt && pEnt.ws.readyState === WebSocket.OPEN) {
+              pEnt.ws.send(JSON.stringify(startPayload));
+            }
+          });
+          eqMatch.timer = setTimeout(() => {
+            if (!roomRef.equilibrionMatch || !roomRef.equilibrionMatch.active) return;
+            roomRef.equilibrionMatch.phase = 'playing';
+            broadcastRoom(roomRef, { type: 'equilibrion:go' });
+          }, 3000);
+        } else if (targetEntry && targetEntry.ws.readyState === WebSocket.OPEN) {
+          targetEntry.ws.send(
+            JSON.stringify({
+              type: 'equilibrion:declined',
+              fromId: clientId,
+              fromName: entry.state.name,
+            })
+          );
+        }
+      } else if (type === 'equilibrion:progress') {
+        const match = currentRoom.equilibrionMatch;
+        if (!match || !match.active) return;
+        const pct = Math.max(0, Math.min(100, Number(msg.progressPct || 0)));
+        const fCount = Math.max(0, Math.floor(Number(msg.falls || 0)));
+        match.progress[clientId] = pct;
+        match.falls[clientId] = fCount;
+        broadcastRoom(
+          currentRoom,
+          {
+            type: 'equilibrion:progress',
+            playerId: clientId,
+            playerName: entry.state.name,
+            progressPct: pct,
+            falls: fCount,
+          },
+          clientId
+        );
+      } else if (type === 'equilibrion:finish') {
+        const match = currentRoom.equilibrionMatch;
+        if (!match || !match.active || match.phase !== 'playing') return;
+        match.progress[clientId] = 100;
+        const fCount = Math.max(0, Math.floor(Number(msg.falls ?? match.falls[clientId] ?? 0)));
+        match.falls[clientId] = fCount;
+        const standings = match.participants
+          .map((pid) => ({
+            id: pid,
+            name: match.names[pid] || 'Retador',
+            progressPct: pid === clientId ? 100 : Math.round(match.progress[pid] || 0),
+            falls: pid === clientId ? fCount : match.falls[pid] || 0,
+          }))
+          .sort((a, b) => b.progressPct - a.progressPct || a.falls - b.falls);
+        stopEquilibrionMatch(currentRoom);
+        broadcastRoom(currentRoom, {
+          type: 'equilibrion:win',
+          winnerId: clientId,
+          winnerName: entry.state.name,
+          falls: fCount,
+          standings,
+        });
+      } else if (type === 'equilibrion:stop') {
+        if (currentRoom.equilibrionMatch?.active) {
+          stopEquilibrionMatch(currentRoom);
+          broadcastRoom(currentRoom, {
+            type: 'equilibrion:ended',
             byName: entry.state.name,
           });
         }
