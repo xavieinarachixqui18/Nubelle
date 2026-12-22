@@ -2457,13 +2457,13 @@ export class OnlineRoomClient {
         const accepted = Boolean(msg.accepted);
         const rawChoice = String(msg.trackTheme || '');
         const trackChoice = (
-          ['random', 'crimson', 'snow', 'dark_forest', 'rocks', 'underwater', 'skate', 'candy_xmas'].includes(
+          ['random', 'volcano', 'ocean', 'dessert', 'cemetery', 'sky'].includes(
             rawChoice
           )
             ? rawChoice
             : 'random'
         ) as KartTrackChoice;
-        const allShuffled = generateRandomTrackSequence(7);
+        const allShuffled = generateRandomTrackSequence(5);
         const trackSequence: KartTrackTheme[] =
           trackChoice === 'random'
             ? allShuffled.slice(0, 3)
@@ -2471,7 +2471,7 @@ export class OnlineRoomClient {
                 trackChoice as KartTrackTheme,
                 ...allShuffled.filter((t) => t !== trackChoice).slice(0, 2),
               ];
-        const initialTheme: KartTrackTheme = trackSequence[0] || 'crimson';
+        const initialTheme: KartTrackTheme = trackSequence[0] || 'volcano';
         if (accepted && challengerId) {
           this.stopRaceTimers();
           const participantIds = Array.from(
@@ -2556,7 +2556,7 @@ export class OnlineRoomClient {
           });
           if (m.seriesIndex + 1 < m.totalTracks) {
             m.seriesIndex += 1;
-            const nextTheme = m.trackSequence[m.seriesIndex] || 'crimson';
+            const nextTheme = m.trackSequence[m.seriesIndex] || 'volcano';
             m.trackTheme = nextTheme;
             m.phase = 'countdown';
             m.participants.forEach((pid) => {
@@ -3311,13 +3311,11 @@ export class OnlineRoomClient {
     } else if (kind === 'race:invite' && fromOther) {
       const trackTheme = [
         'random',
-        'crimson',
-        'snow',
-        'dark_forest',
-        'rocks',
-        'underwater',
-        'skate',
-        'candy_xmas',
+        'volcano',
+        'ocean',
+        'dessert',
+        'cemetery',
+        'sky',
       ].includes(String(msg.trackTheme || ''))
         ? (String(msg.trackTheme) as KartTrackChoice)
         : undefined;
@@ -3327,7 +3325,7 @@ export class OnlineRoomClient {
         trackTheme,
       });
     } else if (kind === 'race:start') {
-      const validThemes = ['crimson', 'snow', 'dark_forest', 'rocks', 'underwater', 'skate', 'candy_xmas'];
+      const validThemes = ['volcano', 'ocean', 'dessert', 'cemetery', 'sky'];
       const trackTheme = validThemes.includes(String(msg.trackTheme || ''))
         ? (String(msg.trackTheme) as KartTrackTheme)
         : undefined;
@@ -3433,13 +3431,13 @@ export class OnlineRoomClient {
         laps: (msg.laps as Record<string, number>) || {},
       });
     } else if (kind === 'race:next_track') {
-      const validThemes = ['crimson', 'snow', 'dark_forest', 'rocks', 'underwater', 'skate', 'candy_xmas'];
+      const validThemes = ['volcano', 'ocean', 'dessert', 'cemetery', 'sky'];
       const finishedTrack = validThemes.includes(String(msg.finishedTrack || ''))
         ? (String(msg.finishedTrack) as KartTrackTheme)
-        : 'crimson';
+        : 'volcano';
       const nextTrackTheme = validThemes.includes(String(msg.nextTrackTheme || ''))
         ? (String(msg.nextTrackTheme) as KartTrackTheme)
-        : 'crimson';
+        : 'volcano';
       const seriesWins: Record<string, number> = {};
       if (msg.seriesWins && typeof msg.seriesWins === 'object') {
         Object.entries(msg.seriesWins as Record<string, unknown>).forEach(([k, v]) => {
@@ -4189,7 +4187,7 @@ export class OnlineRoomClient {
   }
 
   public sendRaceInvite(targetId: string, trackTheme?: KartTrackChoice) {
-    this.emitEvent('race:invite', { trackTheme: trackTheme || 'crimson' }, targetId);
+    this.emitEvent('race:invite', { trackTheme: trackTheme || 'volcano' }, targetId);
   }
 
   public sendRaceResponse(
@@ -4200,7 +4198,7 @@ export class OnlineRoomClient {
     this.emitEvent('race:response', {
       targetId,
       accepted,
-      trackTheme: trackTheme || 'crimson',
+      trackTheme: trackTheme || 'volcano',
     });
   }
 

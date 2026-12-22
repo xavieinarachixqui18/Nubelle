@@ -242,7 +242,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
     initialConfig.gameMode || 'free'
   );
   const [trackTheme, setTrackTheme] = useState<KartTrackChoice>(
-    initialConfig.kartTrackTheme || 'crimson'
+    initialConfig.kartTrackTheme || 'volcano'
   );
   const [p1Name, setP1Name] = useState(initialConfig.p1Name || 'Nubelle');
   const [p1Character, setP1Character] = useState<CharacterId>(
@@ -260,7 +260,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
     if (!isOpen) return;
     setMode(initialConfig.mode === 'online' ? 'online' : 'solo');
     setGameMode(initialConfig.gameMode || 'free');
-    setTrackTheme(initialConfig.kartTrackTheme || 'crimson');
+    setTrackTheme(initialConfig.kartTrackTheme || 'volcano');
     setP1Name(initialConfig.p1Name || 'Nubelle');
     setP1Character(initialConfig.p1Character || 'nubelle');
     setP1TurnoColor(normalizeTurnoColorMode(initialConfig.p1TurnoColor));

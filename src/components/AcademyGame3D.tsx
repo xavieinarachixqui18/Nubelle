@@ -1916,8 +1916,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     p1Spinning: false,
     p2Spinning: false,
     opponentName: '',
-    trackTheme: 'crimson',
-    trackChoice: 'crimson',
+    trackTheme: 'volcano',
+    trackChoice: 'volcano',
     seriesIndex: 0,
     totalTracks: 3,
     p1Wins: 0,
@@ -2069,9 +2069,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     opponentName: '',
     isLocal: false,
     autoInvitedOnline: false,
-    trackTheme: 'crimson',
-    trackChoice: 'crimson',
-    trackSequence: ['crimson', 'snow', 'dark_forest'],
+    trackTheme: 'volcano',
+    trackChoice: 'volcano',
+    trackSequence: ['volcano', 'ocean', 'dessert'],
     seriesIndex: 0,
     totalTracks: 3,
     seriesWins: {},
@@ -3223,12 +3223,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const forestSkyColor = new THREE.Color(0x090d1a);
     const pitchAbyssSkyColor = new THREE.Color(0x020105);
     const sunsetSkyColor = new THREE.Color(0xff9a62);
-    const raceSnowSkyColor = new THREE.Color(0xdcf2ff);
-    const raceForestSkyColor = new THREE.Color(0x0a101c);
-    const raceRocksSkyColor = new THREE.Color(0xffcfa1);
-    const raceUnderSkyColor = new THREE.Color(0x0c4f63);
-    const raceSkateSkyColor = new THREE.Color(0xcce6ff);
-    const raceCandySkyColor = new THREE.Color(0xffe6f2);
+    const raceVolcanoSkyColor = new THREE.Color(0x521b18);
+    const raceOceanSkyColor = new THREE.Color(0x0c5b78);
+    const raceDessertSkyColor = new THREE.Color(0xffe0ec);
+    const raceCemeterySkyColor = new THREE.Color(0x183022);
+    const raceSkySkyColor = new THREE.Color(0xa6d8ff);
     const windowDuelSkyColor = new THREE.Color(0x7cc7ff);
     const dayHemiSkyColor = new THREE.Color(0xeef8ff);
     const dayHemiGroundColor = new THREE.Color(0xffdced);
@@ -3481,6 +3480,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     p4KartRig.root.visible = false;
     scene.add(p4KartRig.root);
     const extraKartRigs = [p3KartRig, p4KartRig];
+    const alfaRaceState = { t: 0.992, lanePhase: 0.7, speed: 24.5, wheelRot: 0 };
     const rottenHazards: Array<{
       id: string;
       ownerId: string;
@@ -6184,7 +6184,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             setIncomingRaceInvite({
               fromId: payload.fromId,
               fromName: payload.fromName,
-              trackTheme: payload.trackTheme || 'crimson',
+              trackTheme: payload.trackTheme || 'volcano',
             });
             retroAudio.playDuelStart(
               settingsRef.current.sfxEnabled,
@@ -6307,7 +6307,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               challengerSlot: isChallenger,
               isLocal: false,
               alreadyCountdown: true,
-              trackTheme: payload.trackTheme || 'crimson',
+              trackTheme: payload.trackTheme || 'volcano',
               trackSequence: payload.trackSequence,
               participantIds: payload.participantIds,
               participantNames: payload.participantNames,
@@ -10975,9 +10975,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   chosenChoice as KartTrackTheme,
                   ...allShuffled.filter((t) => t !== chosenChoice).slice(0, 2),
                 ];
-        const initialTheme: KartTrackTheme = trackSequence[0] || 'crimson';
+        const initialTheme: KartTrackTheme = trackSequence[0] || 'volcano';
         world.kartTrack.setTheme(initialTheme);
+        world.kartTrack.setDayCycle(dayCycleRef.current.cycle);
         world.kartTrack.resetTomatoPickups();
+        alfaRaceState.t = 0.992;
+        alfaRaceState.lanePhase = 0.7;
+        alfaRaceState.speed = 24.5;
         clearAllRottenHazards();
         raceShieldQueueRef.current = [];
         raceTurboQueueRef.current = [];
@@ -13001,10 +13005,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       // 3 Day Cycles (Mañana / Tarde / Noche) & 4 Weathers (Soleado / Lluvia / Nieve / Tierra y Polvo)
       const dc = dayCycleRef.current;
       dc.cycleTimer += delta;
-      if (dc.cycleTimer >= 70.0) {
+      const cycleDuration = kartRaceRef.current.active ? 35.0 : 70.0;
+      if (dc.cycleTimer >= cycleDuration) {
         dc.cycleTimer = 0;
         const nextCIdx = (DAY_CYCLE_ORDER.indexOf(dc.cycle) + 1) % DAY_CYCLE_ORDER.length;
         dc.cycle = DAY_CYCLE_ORDER[nextCIdx];
+        setDayCycleHud((prev) => ({ ...prev, cycle: dc.cycle }));
       }
       dc.weatherTimer += delta;
       if (dc.weatherTimer >= 85.0) {
@@ -13245,8 +13251,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         jumpRopeRef.current.active ||
         Math.hypot(player.x - JUMP_ROPE_ARENA.cx, player.z - JUMP_ROPE_ARENA.cz) <=
           JUMP_ROPE_ARENA.radius + 4;
-      const inKartDarkForest =
-        kartRaceRef.current.active && kartRaceRef.current.trackTheme === 'dark_forest';
+      const inKartNight =
+        kartRaceRef.current.active && dc.cycle === 'night';
       const inKartRace = kartRaceRef.current.active;
       const inEquilibrionOnly = equilibrionRef.current.active;
       const inScreamOnly = miniScreamRef.current.active;
@@ -13377,19 +13383,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               : inDarkForest
                 ? _workSkyColor.copy(forestSkyColor).lerp(pitchAbyssSkyColor, ropeDarkness)
                 : inKartRace
-                  ? raceTheme === 'dark_forest'
-                    ? raceForestSkyColor
-                    : raceTheme === 'snow'
-                      ? raceSnowSkyColor
-                      : raceTheme === 'rocks'
-                        ? raceRocksSkyColor
-                        : raceTheme === 'underwater'
-                          ? raceUnderSkyColor
-                          : raceTheme === 'skate'
-                            ? raceSkateSkyColor
-                            : raceTheme === 'candy_xmas'
-                              ? raceCandySkyColor
-                              : _workSkyColor
+                  ? (() => {
+                      const baseThemeSky =
+                        raceTheme === 'volcano'
+                          ? raceVolcanoSkyColor
+                          : raceTheme === 'ocean'
+                            ? raceOceanSkyColor
+                            : raceTheme === 'dessert'
+                              ? raceDessertSkyColor
+                              : raceTheme === 'cemetery'
+                                ? raceCemeterySkyColor
+                                : raceSkySkyColor;
+                      return _workSkyColor
+                        .copy(baseThemeSky)
+                        .lerp(baseCycleSky, dc.cycle === 'night' ? 0.58 : dc.cycle === 'afternoon' ? 0.36 : 0.16);
+                    })()
                   : inSunsetSoccer
                     ? sunsetSkyColor
                     : _workSkyColor;
@@ -13417,19 +13425,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 ? 0.0082
                 : inScreamOnly
                   ? 0.0088
-                  : inDarkForest || inKartDarkForest
+                  : inDarkForest
                     ? 0.011 + ropeDarkness * 0.0045
-                    : inKartRace && raceTheme === 'underwater'
-                      ? 0.0085
-                      : inKartRace && raceTheme === 'snow'
-                        ? 0.0052
-                        : inKartRace
-                          ? 0.0048
-                          : inParkourOnly
-                            ? 0.0042
-                            : inSunsetSoccer
-                              ? 0.0032
-                              : weatherFogBase;
+                    : inKartNight
+                      ? 0.0074
+                      : inKartRace && raceTheme === 'ocean'
+                        ? 0.0072
+                        : inKartRace && raceTheme === 'cemetery'
+                          ? 0.0066
+                          : inKartRace
+                            ? 0.0044
+                            : inParkourOnly
+                              ? 0.0042
+                              : inSunsetSoccer
+                                ? 0.0032
+                                : weatherFogBase;
         scene.fog.density = THREE.MathUtils.damp(
           scene.fog.density,
           targetFog,
@@ -13495,14 +13505,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         dc.cycle === 'night' ? 0.35 : dc.cycle === 'afternoon' ? 1.15 : 1.35;
       const weatherDim = dc.weather === 'rain' || dc.weather === 'dust' ? 0.82 : 1.0;
       world.updateDayCycleLamps(dc.cycle, t);
+      if (inKartRace) {
+        world.kartTrack.setDayCycle(dc.cycle);
+      }
       hemi.intensity = THREE.MathUtils.damp(
         hemi.intensity,
         inLavaOnly
           ? 0.16
           : inManzanotasOnly
             ? 0.88
-            : inKartDarkForest
-              ? 0.22
+            : inKartNight
+              ? 0.34
               : inDarkForest
                 ? THREE.MathUtils.lerp(0.28, 0.032, ropeDarkness)
                 : inSunsetSoccer
@@ -13517,8 +13530,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           ? 0.08
           : inManzanotasOnly
             ? 0.35
-            : inKartDarkForest
-              ? 0.18
+            : inKartNight
+              ? 0.28
               : inDarkForest
                 ? THREE.MathUtils.lerp(0.22, 0.015, ropeDarkness)
                 : inSunsetSoccer
@@ -13530,11 +13543,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
       // Update 3D Weather Particle Box (Lluvia / Nieve / Tierra y Polvo)
       const activeWeather: WeatherTypeId =
-        inKartRace && raceTheme === 'underwater'
+        inKartRace && raceTheme === 'ocean'
           ? 'sunny'
-          : inKartRace && raceTheme === 'snow' && dc.weather === 'sunny'
-            ? 'snow'
-            : dc.weather;
+          : dc.weather;
       if (activeWeather === 'sunny') {
         weatherPoints.visible = false;
       } else {
@@ -15283,7 +15294,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
         p1KartRig.root.visible = true;
         p2KartRig.root.visible = true;
-        const useKartLights = kr.trackTheme === 'dark_forest';
+        const useKartLights = dc.cycle === 'night';
         p1KartRig.setHeadlights(useKartLights);
         p2KartRig.setHeadlights(useKartLights);
 
@@ -15812,7 +15823,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 });
                 if (kr.seriesIndex + 1 < kr.totalTracks) {
                   const nextIdx = kr.seriesIndex + 1;
-                  const nextTheme = kr.trackSequence[nextIdx] || 'crimson';
+                  const nextTheme = kr.trackSequence[nextIdx] || 'volcano';
                   const nextMeta =
                     KART_TRACK_THEMES.find((m) => m.id === nextTheme) ||
                     KART_TRACK_THEMES[0];
@@ -15927,16 +15938,21 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           str2 += joy2VecRef.current.x;
           stepKart(kr.p2, THREE.MathUtils.clamp(thr2, -1, 1), THREE.MathUtils.clamp(str2, -1, 1), false);
         } else if (kr.isLocal && soloAiActiveRef.current) {
-          // Solo AI Kart Driver tracks exact track centerline with pure-pursuit + cross-track correction
+          // Robotina AI tracks exact centerline with natural edge-safe lane wandering
+          const halfRoadW = world.kartTrack.trackWidth * 0.5;
           const aiProg = world.kartTrack.sampleProgressAt(kr.p2.x, kr.p2.z);
+          const wanderOffset = Math.sin(t * 0.55) * (halfRoadW * 0.58);
           const aiNearPt = world.kartTrack.curve.getPointAt((aiProg.t + 0.012) % 1);
+          const aiNearTan = world.kartTrack.curve.getTangentAt((aiProg.t + 0.012) % 1).normalize();
           const aiFarPt = world.kartTrack.curve.getPointAt((aiProg.t + 0.025) % 1);
-          const centerBlend = aiProg.distToCenter > 3.2 ? 0.52 : 0.12;
+          const nearLaneX = aiNearPt.x - aiNearTan.z * wanderOffset;
+          const nearLaneZ = aiNearPt.z + aiNearTan.x * wanderOffset;
+          const centerBlend = aiProg.distToCenter > halfRoadW * 0.68 ? 0.62 : 0.08;
           const aimX =
-            (aiNearPt.x * 0.68 + aiFarPt.x * 0.32) * (1 - centerBlend) +
+            (nearLaneX * 0.68 + aiFarPt.x * 0.32) * (1 - centerBlend) +
             aiProg.closestX * centerBlend;
           const aimZ =
-            (aiNearPt.z * 0.68 + aiFarPt.z * 0.32) * (1 - centerBlend) +
+            (nearLaneZ * 0.68 + aiFarPt.z * 0.32) * (1 - centerBlend) +
             aiProg.closestZ * centerBlend;
           const aiDesiredYaw = Math.atan2(aimX - kr.p2.x, aimZ - kr.p2.z);
           const aiYawDiff = Math.atan2(
@@ -15951,10 +15967,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 ? 0.78
                 : 0.94;
           if (kr.phase === 'racing') {
-            // Gently keep AI smoothly centered away from track edges
-            if (aiProg.distToCenter > 3.0 && kr.p2.spinTimer <= 0) {
-              kr.p2.x = THREE.MathUtils.damp(kr.p2.x, aiProg.closestX, 2.4, delta);
-              kr.p2.z = THREE.MathUtils.damp(kr.p2.z, aiProg.closestZ, 2.4, delta);
+            // Pull back gracefully if drifting too close to outer kerbs so bot never gets stuck
+            if (aiProg.distToCenter > halfRoadW * 0.74 && kr.p2.spinTimer <= 0) {
+              kr.p2.x = THREE.MathUtils.damp(kr.p2.x, aiProg.closestX, 3.2, delta);
+              kr.p2.z = THREE.MathUtils.damp(kr.p2.z, aiProg.closestZ, 3.2, delta);
             }
             if (kr.p2.turboCd <= 0 && Math.abs(aiYawDiff) < 0.18 && Math.random() < delta * 0.45) {
               raceTurboQueueRef.current.push({ isP1: false });
@@ -16189,25 +16205,33 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         syncKartVisual(p1KartRig, kr.p1, nubelle, player);
         if (kr.isLocal && p2Rig) {
           syncKartVisual(p2KartRig, kr.p2, p2Rig, player2);
-          // Optional 2nd Smart Bot (gray Alfa-5) driving p3KartRig on the race track!
+          // Optional 2nd Smart Bot (gray Alfa-5) independently tracking track centerline with safe edge wandering!
           const showAlfaKart = parkBotCountRef.current >= 2;
           p3KartRig.root.visible = showAlfaKart;
           if (showAlfaKart) {
-            const alfaPt = world.kartTrack.curve.getPointAt(
-              ((world.kartTrack.sampleProgressAt(kr.p2.x, kr.p2.z).t + 0.988) % 1)
-            );
-            const alfaNext = world.kartTrack.curve.getPointAt(
-              ((world.kartTrack.sampleProgressAt(kr.p2.x, kr.p2.z).t + 0.004) % 1)
-            );
-            const alfaYaw = Math.atan2(alfaNext.x - alfaPt.x, alfaNext.z - alfaPt.z);
+            if (kr.phase === 'racing') {
+              const trackLen = Math.max(120, world.kartTrack.curve.getLength());
+              alfaRaceState.speed = 23.0 + Math.sin(t * 0.42 + 1.1) * 4.5;
+              alfaRaceState.t = (alfaRaceState.t + (alfaRaceState.speed * delta) / trackLen) % 1;
+            }
+            const alfaPt = world.kartTrack.curve.getPointAt(alfaRaceState.t);
+            const alfaTan = world.kartTrack.curve.getTangentAt(alfaRaceState.t).normalize();
+            const alfaLane = Math.sin(t * 0.48 + alfaRaceState.lanePhase) * (world.kartTrack.trackWidth * 0.3);
+            const alfaX = alfaPt.x - alfaTan.z * alfaLane;
+            const alfaZ = alfaPt.z + alfaTan.x * alfaLane;
+            const alfaYaw = Math.atan2(alfaTan.x, alfaTan.z);
             p3KartRig.setHeadlights(useKartLights);
-            p3KartRig.root.position.set(alfaPt.x + 2.1, alfaPt.y + 0.16, alfaPt.z);
+            p3KartRig.root.position.set(alfaX, alfaPt.y + 0.16, alfaZ);
             p3KartRig.root.rotation.set(0, alfaYaw, 0);
+            const alfaWheelStep = (kr.phase === 'racing' ? alfaRaceState.speed : 0) * delta * 1.4;
+            for (let wi = 0; wi < p3KartRig.wheels.length; wi++) {
+              p3KartRig.wheels[wi].rotation.x += alfaWheelStep;
+            }
             const alfaBot = parkBots[1];
             if (alfaBot) {
               alfaBot.rig.root.visible = true;
               alfaBot.rig.root.scale.setScalar(0.56);
-              alfaBot.rig.root.position.set(alfaPt.x + 2.1, alfaPt.y + 0.72, alfaPt.z);
+              alfaBot.rig.root.position.set(alfaX, alfaPt.y + 0.72, alfaZ);
               alfaBot.rig.root.rotation.set(0, alfaYaw, 0);
             }
           } else if (parkBots[1]) {
@@ -20090,31 +20114,92 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
-      {/* Active Carrera de Bocas Scoreboard & Half-Screen Traffic Light Countdown */}
+      {/* Active Carrera de Bocas · Translucent Bottom-Left Info Icons & Effect Announcements */}
       {kartRaceHud.active && (() => {
         const raceMeta =
           KART_TRACK_THEMES.find((m) => m.id === kartRaceHud.trackTheme) ||
           KART_TRACK_THEMES[0];
+        const cycleIcon =
+          dayCycleHud.cycle === 'night'
+            ? '🌙'
+            : dayCycleHud.cycle === 'afternoon'
+              ? '🌇'
+              : '🌅';
+        const cycleLabel =
+          dayCycleHud.cycle === 'night'
+            ? 'Noche'
+            : dayCycleHud.cycle === 'afternoon'
+              ? 'Tarde'
+              : 'Mañana';
         const cd = kartRaceHud.countdown;
         const redOn = cd >= 2;
         const yellowOn = cd === 2;
         const greenOn = cd <= 1;
         return (
           <>
-            <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#6e0d1c]/95 border-2 border-[#ffd54f] shadow-[3px_3px_0_rgba(60,5,14,0.55)] flex items-center gap-2 max-w-[95%]">
-              <p className="font-pixel text-[10px] text-[#fff8e1] whitespace-nowrap">
-                {kartRaceHud.phase === 'countdown'
-                  ? `🏆 P${kartRaceHud.seriesIndex + 1}/${kartRaceHud.totalTracks} · ${raceMeta.emoji} ${raceMeta.label} · ${cd}...`
-                  : `🏆 P${kartRaceHud.seriesIndex + 1}/${kartRaceHud.totalTracks} (${kartRaceHud.p1Wins}-${kartRaceHud.p2Wins}) · #${kartRaceHud.p1Rank} · ${raceMeta.emoji} V${kartRaceHud.p1Lap}/${kartRaceHud.targetLaps} (${kartRaceHud.p1MissileActive ? '🚀MISIL' : kartRaceHud.p1GiantPurple ? '🟣GIG' : `🍅${kartRaceHud.p1Apples}/3`} · 🛡️${kartRaceHud.p1Shields}${kartRaceHud.p1HasRotten ? ' · 🤢' : ''}${kartRaceHud.p1HasMissile ? ' · 🚀' : ''}) vs V${kartRaceHud.p2Lap}`}
-              </p>
-              <button
-                type="button"
-                onClick={handleStopKartRace}
-                aria-label="Terminar Carrera"
-                className="w-5 h-5 bg-[#8f1d2e] hover:bg-[#b8273d] border border-[#ffd54f] text-[#fff8e1] flex items-center justify-center"
-              >
-                <X className="w-3 h-3" />
-              </button>
+            {/* Minimal exit trigger tucked out of sight at top-right */}
+            <button
+              type="button"
+              onClick={handleStopKartRace}
+              aria-label="Terminar Carrera"
+              className="absolute top-15 right-3 z-20 w-7 h-7 bg-[#0b101d]/45 backdrop-blur-sm hover:bg-[#0b101d]/70 border border-white/25 text-white/90 flex items-center justify-center rounded-md"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+
+            {/* Translucent Bottom-Left Panel: Effect Announcements + Compact Info Icons */}
+            <div className="pointer-events-none absolute bottom-3 left-3 z-20 flex flex-col items-start gap-1.5 max-w-[min(92vw,340px)]">
+              {toastMsg && (
+                <div className="px-2.5 py-1.5 rounded-md bg-[#0b101d]/45 backdrop-blur-sm border border-white/25 shadow-sm">
+                  <p className="font-pixel text-[10px] text-white/95 leading-snug drop-shadow">
+                    {toastMsg}
+                  </p>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-1 px-2 py-1.5 rounded-md bg-[#0b101d]/42 backdrop-blur-sm border border-white/20 text-white/95 font-pixel text-[10px]">
+                <span className="px-1.5 py-0.5 rounded bg-white/10">
+                  {raceMeta.emoji} {raceMeta.shortLabel}
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-white/10">
+                  {cycleIcon} {cycleLabel}
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-[#ffd54f]/25 border border-[#ffd54f]/40 text-[#fff3b0]">
+                  #{kartRaceHud.p1Rank}
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-white/10">
+                  V{kartRaceHud.p1Lap}/{kartRaceHud.targetLaps}
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-white/10">
+                  🏆 {kartRaceHud.p1Wins}-{kartRaceHud.p2Wins}
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-white/10">
+                  P{kartRaceHud.seriesIndex + 1}/{kartRaceHud.totalTracks}
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-white/10">
+                  {kartRaceHud.p1MissileActive
+                    ? '🚀ON'
+                    : kartRaceHud.p1GiantPurple
+                      ? '🟣GIG'
+                      : `🍅${kartRaceHud.p1Apples}/3`}
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-white/10">
+                  🛡️{kartRaceHud.p1ShieldActive ? 'ON' : kartRaceHud.p1Shields}
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-white/10">
+                  ⚡{kartRaceHud.p1TurboActive ? 'ON' : kartRaceHud.p1TurboCd > 0 ? `${kartRaceHud.p1TurboCd}s` : 'LISTO'}
+                </span>
+                {kartRaceHud.p1HasRotten && (
+                  <span className="px-1.5 py-0.5 rounded bg-lime-500/25 border border-lime-300/40">
+                    🤢
+                  </span>
+                )}
+                {kartRaceHud.p1HasMissile && !kartRaceHud.p1MissileActive && (
+                  <span className="px-1.5 py-0.5 rounded bg-orange-500/25 border border-orange-300/40">
+                    🚀
+                  </span>
+                )}
+              </div>
             </div>
             {kartRaceHud.phase === 'countdown' && (
               <div className="pointer-events-none fixed inset-0 z-30 flex flex-col items-center justify-center">
@@ -20822,8 +20907,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </div>
       )}
 
-      {/* Interaction Feedback Toast */}
-      {toastMsg && (
+      {/* Interaction Feedback Toast (hidden during Kart Race where it renders translucent bottom-left) */}
+      {toastMsg && !kartRaceHud.active && (
         <div className="pointer-events-none absolute top-24 left-1/2 -translate-x-1/2 z-20 px-4 py-2 bg-[#fff9fc]/95 border-2 border-[#e68cb0] shadow-[3px_3px_0_rgba(227,131,173,0.45)] max-w-[88%]">
           <p className="font-pixel text-xs text-[#c85e8c] text-center whitespace-nowrap truncate">
             {toastMsg}
