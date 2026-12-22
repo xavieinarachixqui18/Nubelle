@@ -7,7 +7,10 @@ export type KartTrackTheme =
   | 'dessert'
   | 'cemetery'
   | 'sky'
-  | 'jelly';
+  | 'jelly'
+  | 'snow_recta'
+  | 'lava_fire'
+  | 'autumn_jump';
 
 export type KartTrackChoice = KartTrackTheme | 'random';
 
@@ -77,6 +80,30 @@ export const KART_TRACK_THEMES: KartTrackThemeMeta[] = [
     desc: 'Asfalto morado brillante, rampas de jalea y bordes derritiéndose',
     bannerTitle: 'META · PISTA DE JALEA (3 VUELTAS)',
   },
+  {
+    id: 'snow_recta',
+    label: 'Recta Nevada',
+    shortLabel: 'Nieve',
+    emoji: '❄️',
+    desc: 'Pista 3x larga de 1 vuelta en bajada 45° con curvas inclinadas y nieve',
+    bannerTitle: 'META · RECTA NEVADA (1 VUELTA)',
+  },
+  {
+    id: 'lava_fire',
+    label: 'Fuego Lava',
+    shortLabel: 'Fuego Lava',
+    emoji: '🔥',
+    desc: 'Asfalto de lava viva, llantas de fuego, burbujas rampa y vapor volcánico',
+    bannerTitle: 'META · FUEGO LAVA (3 VUELTAS)',
+  },
+  {
+    id: 'autumn_jump',
+    label: 'Salto del Bosque',
+    shortLabel: 'Salto',
+    emoji: '🍂',
+    desc: 'Bosque otoñal, cañón sobre barranco, tronco 60° y hojas con viento',
+    bannerTitle: 'META · SALTO DEL BOSQUE (3 VUELTAS)',
+  },
 ];
 
 export const KART_TRACK_CHOICES: KartTrackChoiceMeta[] = [
@@ -127,6 +154,8 @@ export interface MouthKartRig {
   setHeadlights: (on: boolean) => void;
   setShield: (on: boolean) => void;
   setMissileMode: (on: boolean, elapsed?: number) => void;
+  setFireTires: (on: boolean, elapsed?: number) => void;
+  setRockMode: (on: boolean, elapsed?: number) => void;
   dispose?: () => void;
 }
 
@@ -143,6 +172,26 @@ export interface JumpRampSpec {
   width: number;
   length: number;
   height: number;
+  baseY?: number;
+  isBubble?: boolean;
+  isLog?: boolean;
+  phase?: number;
+  dynamicScaleY?: number;
+  bubbleMesh?: THREE.Object3D;
+}
+
+export interface CannonZoneSpec {
+  entryX: number;
+  entryY: number;
+  entryZ: number;
+  entryRadius: number;
+  exitX: number;
+  exitY: number;
+  exitZ: number;
+  exitYaw: number;
+  exitT: number;
+  peakY: number;
+  flightDuration: number;
 }
 
 export interface TomatoPickupSpec {
@@ -188,6 +237,9 @@ export interface MissilePickupSpec {
 export interface KartTrackSystem {
   group: THREE.Group;
   readonly curve: THREE.CatmullRomCurve3;
+  readonly isOpenTrack: boolean;
+  readonly defaultLaps: number;
+  readonly cannonZone: CannonZoneSpec | null;
   trackWidth: number;
   turboPads: TurboPadSpec[];
   jumpRamps: JumpRampSpec[];
@@ -206,16 +258,25 @@ export interface KartTrackSystem {
   tryCollectRottenTomato: (x: number, z: number) => boolean;
   tryCollectMissileTomato: (x: number, z: number) => boolean;
   resetTomatoPickups: () => void;
-  getStartTransform: (slotIndex: number) => { x: number; z: number; yaw: number };
+  getStartTransform: (slotIndex: number) => { x: number; y: number; z: number; yaw: number };
+  getGroundYAt: (x: number, z: number) => number;
   sampleProgressAt: (x: number, z: number) => {
     t: number;
     distToCenter: number;
     closestX: number;
+    closestY: number;
     closestZ: number;
     tangentX: number;
     tangentZ: number;
+    pitch: number;
+    bank: number;
+    inGap: boolean;
   };
-  update: (elapsed: number, dt?: number) => void;
+  update: (
+    elapsed: number,
+    dt?: number,
+    kartPositions?: Array<{ x: number; y: number; z: number; speed: number }>
+  ) => void;
   dispose: () => void;
 }
 
@@ -353,6 +414,63 @@ const ROAD_PALETTES: Record<KartTrackTheme, RoadPalette> = {
     bannerBg: '#3c096c',
     bannerBorder: '#f0abfc',
     bannerText: 'META · PISTA DE JALEA (3 VUELTAS)',
+  },
+  snow_recta: {
+    base: '#404854',
+    groove: 'rgba(22, 26, 34, 0.42)',
+    speckA: 'rgba(25, 30, 38, 0.45)',
+    speckB: 'rgba(235, 246, 255, 0.36)',
+    edge: '#f0f8ff',
+    shoulder: '#dceeff',
+    centerDash: '#fff8d6',
+    laneDash: 'rgba(235, 246, 255, 0.82)',
+    crack: 'rgba(255, 255, 255, 0.55)',
+    kerbA: 0x38bdf8,
+    kerbB: 0xffffff,
+    lampPole: 0x334155,
+    lampGlow: 0xe0f2fe,
+    lampHalo: 0x7dd3fc,
+    bannerBg: '#1e3a5f',
+    bannerBorder: '#bae6fd',
+    bannerText: 'META · RECTA NEVADA (1 VUELTA)',
+  },
+  lava_fire: {
+    base: '#2b0904',
+    groove: 'rgba(255, 82, 0, 0.46)',
+    speckA: 'rgba(18, 4, 2, 0.65)',
+    speckB: 'rgba(255, 196, 46, 0.58)',
+    edge: '#ff7b00',
+    shoulder: '#ff3b00',
+    centerDash: '#ffe066',
+    laneDash: 'rgba(255, 162, 32, 0.85)',
+    crack: 'rgba(255, 210, 48, 0.88)',
+    kerbA: 0xff5400,
+    kerbB: 0x1a0b07,
+    lampPole: 0x1f1412,
+    lampGlow: 0xffd166,
+    lampHalo: 0xff4500,
+    bannerBg: '#3d0c02',
+    bannerBorder: '#ff9500',
+    bannerText: 'META · FUEGO LAVA (3 VUELTAS)',
+  },
+  autumn_jump: {
+    base: '#545861',
+    groove: 'rgba(32, 34, 40, 0.4)',
+    speckA: 'rgba(30, 32, 36, 0.44)',
+    speckB: 'rgba(166, 152, 138, 0.25)',
+    edge: '#f4a261',
+    shoulder: '#6b3e1f',
+    centerDash: '#fff3d6',
+    laneDash: 'rgba(255, 240, 210, 0.72)',
+    crack: 'rgba(24, 22, 20, 0.42)',
+    kerbA: 0xd95d24,
+    kerbB: 0xf4a261,
+    lampPole: 0x4a311e,
+    lampGlow: 0xffdf9e,
+    lampHalo: 0xff9f1c,
+    bannerBg: '#4d260f',
+    bannerBorder: '#f4a261',
+    bannerText: 'META · SALTO DEL BOSQUE (3 VUELTAS)',
   },
 };
 
@@ -526,6 +644,115 @@ function createDetailedRoadTexture(
       ctx.beginPath();
       ctx.ellipse(sx, sy, 12 + (i % 8), 24 + (i % 14), 0, 0, Math.PI * 2);
       ctx.fill();
+    }
+  } else if (theme === 'snow_recta') {
+    // Crisp asphalt with organic drifting snow patches & sparkling frost spots
+    for (let i = 0; i < 42; i++) {
+      const sx = 24 + ((i * 179) % (size - 48));
+      const sy = (i * 107) % size;
+      const rw = 36 + (i % 46);
+      const rh = 18 + (i % 28);
+      const rg = ctx.createRadialGradient(sx, sy, rw * 0.1, sx, sy, rw);
+      rg.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+      rg.addColorStop(0.65, 'rgba(224, 242, 254, 0.72)');
+      rg.addColorStop(1, 'rgba(224, 242, 254, 0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, rw, rh, (i % 5) * 0.32, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Thick snow banks invading left & right shoulders
+    ctx.fillStyle = 'rgba(244, 250, 255, 0.88)';
+    for (let y = 0; y < size; y += 36) {
+      const wL = 62 + ((y * 13) % 52);
+      const wR = 62 + ((y * 19) % 52);
+      ctx.beginPath();
+      ctx.ellipse(16, y, wL, 38, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(size - 16, y + 18, wR, 38, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (theme === 'lava_fire') {
+    // Intense real-looking molten lava flow with dark basalt crust plates & bright glowing magma rivers!
+    const bgGrad = ctx.createLinearGradient(0, 0, size, 0);
+    bgGrad.addColorStop(0, '#ff4500');
+    bgGrad.addColorStop(0.14, '#7a1700');
+    bgGrad.addColorStop(0.5, '#ff6a00');
+    bgGrad.addColorStop(0.86, '#7a1700');
+    bgGrad.addColorStop(1, '#ff4500');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, size, size);
+
+    // Flowing incandescent yellow-white magma streams
+    for (let s = 0; s < 14; s++) {
+      let sx = 72 + ((s * 67) % (size - 144));
+      ctx.strokeStyle = s % 2 === 0 ? 'rgba(255, 232, 102, 0.92)' : 'rgba(255, 130, 10, 0.88)';
+      ctx.lineWidth = s % 3 === 0 ? 18 : 11;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(sx, 0);
+      for (let y = 0; y <= size; y += 64) {
+        sx += Math.sin(y * 0.018 + s * 1.3) * 28;
+        ctx.lineTo(sx, y);
+      }
+      ctx.stroke();
+    }
+
+    // Cooled jagged dark obsidian crust islands floating on the magma
+    ctx.fillStyle = '#1b0b08';
+    ctx.strokeStyle = '#ff9900';
+    ctx.lineWidth = 4;
+    for (let i = 0; i < 46; i++) {
+      const cx0 = 84 + ((i * 173 + 31) % (size - 168));
+      const cy0 = (i * 131 + 17) % size;
+      const rx = 24 + (i % 26);
+      const ry = 20 + ((i * 7) % 28);
+      ctx.beginPath();
+      for (let k = 0; k < 7; k++) {
+        const ang = (k / 7) * Math.PI * 2;
+        const radScale = 0.72 + (((i + k * 13) % 5) * 0.12);
+        const px = cx0 + Math.cos(ang) * rx * radScale;
+        const py = cy0 + Math.sin(ang) * ry * radScale;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Hot glowing yellow sparks speckled on lava
+    ctx.fillStyle = '#fff3b0';
+    for (let i = 0; i < 120; i++) {
+      ctx.beginPath();
+      ctx.arc((i * 197 + 44) % size, (i * 251 + 19) % size, 2 + (i % 4), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (theme === 'autumn_jump') {
+    // Weathered grey forest asphalt with fallen twigs & warm amber soil dusting on shoulders
+    ctx.strokeStyle = '#3d2817';
+    ctx.lineWidth = 4;
+    for (let i = 0; i < 24; i++) {
+      const tx = 64 + ((i * 149) % (size - 128));
+      const ty = (i * 83) % size;
+      const ang = (i * 0.9) % Math.PI;
+      ctx.beginPath();
+      ctx.moveTo(tx - Math.cos(ang) * 20, ty - Math.sin(ang) * 20);
+      ctx.lineTo(tx + Math.cos(ang) * 20, ty + Math.sin(ang) * 20);
+      ctx.stroke();
+    }
+    const leafCols = ['#e76f51', '#f4a261', '#d9480f', '#f59f00', '#c94a16'];
+    for (let i = 0; i < 110; i++) {
+      const lx = i % 3 === 0 ? 14 + ((i * 19) % 58) : i % 3 === 1 ? size - 72 + ((i * 23) % 58) : 90 + ((i * 157) % (size - 180));
+      const ly = (i * 79) % size;
+      ctx.save();
+      ctx.translate(lx, ly);
+      ctx.rotate((i * 1.1) % (Math.PI * 2));
+      ctx.fillStyle = leafCols[i % leafCols.length];
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 10 + (i % 6), 5 + (i % 3), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
   }
 
@@ -1221,10 +1448,30 @@ export function buildMouthKartRig(
   steeringWheel.rotation.x = 0.72;
   bodyGroup.add(steeringWheel);
 
-  // 4 Wide Kart Tires
+  // 4 Wide Kart Tires (+ Special Blazing Fire Tire overlays active ONLY on lava_fire!)
   const wheels: THREE.Mesh[] = [];
+  const fireTireRings: THREE.Mesh[] = [];
+  const fireTireMat = tm(
+    new THREE.MeshStandardMaterial({
+      color: 0xff6a00,
+      emissive: 0xff3b00,
+      emissiveIntensity: 1.9,
+      roughness: 0.25,
+    })
+  );
+  const fireRingMat = tm(
+    new THREE.MeshBasicMaterial({
+      color: 0xffd166,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
   const wheelGeo = tg(new THREE.CylinderGeometry(0.36, 0.36, 0.32, 14));
   const hubGeo = tg(new THREE.CylinderGeometry(0.18, 0.18, 0.35, 10));
+  const fireRingGeo = tg(new THREE.TorusGeometry(0.41, 0.085, 8, 16));
   const wheelCoords: [number, number][] = [
     [-0.96, 0.88],
     [0.96, 0.88],
@@ -1238,6 +1485,11 @@ export function buildMouthKartRig(
     wMesh.castShadow = true;
     const hub = new THREE.Mesh(hubGeo, rimMat);
     wMesh.add(hub);
+    const fRing = new THREE.Mesh(fireRingGeo, fireRingMat);
+    fRing.rotation.x = Math.PI / 2;
+    fRing.visible = false;
+    wMesh.add(fRing);
+    fireTireRings.push(fRing);
     bodyGroup.add(wMesh);
     wheels.push(wMesh);
   });
@@ -1400,6 +1652,38 @@ export function buildMouthKartRig(
 
   root.add(missileGroup);
 
+  // Faceted Boulder / Rock Shell (shown while kart flies from Giant Cannon on autumn_jump!)
+  const rockShellGroup = new THREE.Group();
+  rockShellGroup.position.set(0, 1.05, 0);
+  rockShellGroup.visible = false;
+  const rockShellMat = tm(
+    new THREE.MeshStandardMaterial({
+      color: 0x7c746c,
+      roughness: 0.92,
+      metalness: 0.04,
+      flatShading: true,
+    })
+  );
+  const rockAccentMat = tm(
+    new THREE.MeshStandardMaterial({
+      color: 0x5c554e,
+      roughness: 0.95,
+      flatShading: true,
+    })
+  );
+  const rockCore = new THREE.Mesh(tg(new THREE.DodecahedronGeometry(1.55, 1)), rockShellMat);
+  const rockLump1 = new THREE.Mesh(tg(new THREE.DodecahedronGeometry(0.75, 0)), rockAccentMat);
+  rockLump1.position.set(1.0, 0.55, 0.45);
+  const rockLump2 = new THREE.Mesh(tg(new THREE.DodecahedronGeometry(0.68, 0)), rockAccentMat);
+  rockLump2.position.set(-0.92, -0.4, 0.6);
+  const rockLump3 = new THREE.Mesh(tg(new THREE.DodecahedronGeometry(0.6, 0)), rockShellMat);
+  rockLump3.position.set(0.25, 0.9, -0.82);
+  rockShellGroup.add(rockCore, rockLump1, rockLump2, rockLump3);
+  root.add(rockShellGroup);
+
+  let missileActiveState = false;
+  let rockActiveState = false;
+
   return {
     root,
     bodyGroup,
@@ -1423,13 +1707,39 @@ export function buildMouthKartRig(
       }
     },
     setMissileMode: (on: boolean, elapsed = 0) => {
+      missileActiveState = on;
       missileGroup.visible = on;
-      bodyGroup.visible = !on;
+      bodyGroup.visible = !on && !rockActiveState;
       if (on) {
         const pulse = 0.85 + Math.sin(elapsed * 32) * 0.25;
         mOuterFlame.scale.set(1, pulse, 1);
         mInnerFlame.scale.set(1, 0.9 + Math.cos(elapsed * 38) * 0.2, 1);
         missileGroup.rotation.z = Math.sin(elapsed * 10) * 0.14;
+      }
+    },
+    setFireTires: (on: boolean, elapsed = 0) => {
+      for (let i = 0; i < wheels.length; i++) {
+        wheels[i].material = on ? fireTireMat : tireMat;
+      }
+      const pulse = on ? 0.96 + Math.sin(elapsed * 24) * 0.16 : 1;
+      for (let i = 0; i < fireTireRings.length; i++) {
+        fireTireRings[i].visible = on;
+        if (on) {
+          fireTireRings[i].scale.set(pulse, pulse, pulse);
+        }
+      }
+      if (on) {
+        fireTireMat.emissiveIntensity = 1.65 + Math.sin(elapsed * 18) * 0.45;
+      }
+    },
+    setRockMode: (on: boolean, elapsed = 0) => {
+      rockActiveState = on;
+      rockShellGroup.visible = on;
+      bodyGroup.visible = !on && !missileActiveState;
+      if (on) {
+        rockShellGroup.rotation.x = elapsed * 6.5;
+        rockShellGroup.rotation.y = elapsed * 3.8;
+        rockShellGroup.rotation.z = elapsed * 2.4;
       }
     },
     dispose: () => {
@@ -1500,6 +1810,9 @@ export function buildKartTrack({
     cemetery: { ground: 0x16291c, hills: 0x0d1911 },
     sky: { ground: 0xcce8ff, hills: 0xeaf6ff },
     jelly: { ground: 0x3b0764, hills: 0x581c87 },
+    snow_recta: { ground: 0xe4f1fe, hills: 0xb8d4f0 },
+    lava_fire: { ground: 0x2a0802, hills: 0x160301 },
+    autumn_jump: { ground: 0x3f4a2e, hills: 0x5c381f },
   };
   const syncHorizonPalette = (theme: KartTrackTheme) => {
     const pal = HORIZON_PALETTES[theme];
@@ -1556,6 +1869,32 @@ export function buildKartTrack({
       [-82, -88], [-64, -44], [-86, -16], [-114, -10], [-82, 12], [-44, 14],
       [-34, 34], [-10, 20], [-2, -26], [-8, -74], [26, -88], [76, -64],
       [118, -10], [144, 36], [122, 78], [88, 88],
+    ],
+    // 7. Recta Nevada -> Winding switchback from recta_c6cf6b89.jpg chained 3x (alternating Z flip, NEVER closed!)
+    snow_recta: (() => {
+      const makeUnit = (xOff: number, zFlip: number): Array<[number, number]> => {
+        const base: Array<[number, number]> = [
+          [0, 30], [42, 46], [84, 22], [118, -28], [156, 26], [188, 66],
+          [226, 22], [250, -58], [294, -58], [312, 34], [352, 54], [392, 12],
+          [432, 28], [468, -20], [500, 0],
+        ];
+        return base.map(([bx, bz]) => [xOff + bx * 0.68 - 520, bz * 1.18 * zFlip]);
+      };
+      return [...makeUnit(0, 1), ...makeUnit(348, -1), ...makeUnit(696, 1)];
+    })(),
+    // 8. Fuego Lava -> Flowing motorcycle circuit from FUEGOLAVA_f46f0919.jpeg (0 crossings, 34.1m min gap)
+    lava_fire: [
+      [-92, 82], [-134, 62], [-128, 12], [-96, -34], [-42, -78], [16, -86],
+      [54, -74], [92, -88], [134, -74], [142, -32], [116, 4], [132, 40],
+      [104, 72], [58, 72], [18, 48], [-24, 58], [-58, 80],
+    ],
+    // 9. Salto del Bosque -> Winding circuit from salto_76187b49.jpeg with wide RAVINE GAP between pts[15] & pts[16]
+    autumn_jump: [
+      [-38, 88], [8, 76], [16, 36], [56, 26], [106, 48], [142, 26],
+      [144, -26], [118, -76], [74, -84], [34, -56], [-8, -54], [-34, -84],
+      [-82, -92], [-132, -72], [-146, -28], [-112, -6],
+      // --- Deep Ravine Chasm between [-112, -6] and [-46, 6] (Giant Cannon launches rock kart across!) ---
+      [-46, 6], [2, 2], [-30, 34], [-86, 42], [-132, 66], [-108, 94],
     ],
   };
 
@@ -1614,24 +1953,43 @@ export function buildKartTrack({
     return out;
   };
 
+  // Track-specific topology helpers (open point-to-point, ravine gaps, 3D elevation & banking)
+  const isTrackOpen = (theme: KartTrackTheme) => theme === 'snow_recta';
+  let activeIsOpen = false;
+  let activeGapStartT = -1;
+  let activeGapEndT = -1;
+  let activeCannonZone: CannonZoneSpec | null = null;
+  let activeRoadTex: THREE.CanvasTexture | null = null;
+  let activeRoadMat: THREE.MeshStandardMaterial | null = null;
+
+  const isTInGap = (t: number) =>
+    activeGapStartT >= 0 && t > activeGapStartT && t < activeGapEndT;
+
   // Resample & gently relax control points so every bend flows uniformly without pinching or crossing
   const makeCurveForTheme = (theme: KartTrackTheme) => {
+    const open = isTrackOpen(theme);
+    const rawPts = TRACK_SHAPES[theme];
     const rawCurve = new THREE.CatmullRomCurve3(
-      TRACK_SHAPES[theme].map(([ox, oz]) => new THREE.Vector3(cx + ox, 0.05, cz + oz)),
-      true,
+      rawPts.map(([ox, oz]) => new THREE.Vector3(cx + ox, 0.05, cz + oz)),
+      !open,
       'centripetal',
       0.5
     );
-    const SAMPLE_N = 96;
+    const SAMPLE_N = open ? 192 : 96;
     let pts: Array<[number, number]> = [];
     for (let i = 0; i < SAMPLE_N; i++) {
-      const p = rawCurve.getPointAt(i / SAMPLE_N);
+      const u = open ? i / (SAMPLE_N - 1) : i / SAMPLE_N;
+      const p = rawCurve.getPointAt(u);
       pts.push([p.x, p.z]);
     }
     // Iterative gentle smoothing to round tight corners cleanly while keeping track identity
-    for (let pass = 0; pass < 10; pass++) {
+    for (let pass = 0; pass < (open ? 8 : 10); pass++) {
       const next: Array<[number, number]> = new Array(SAMPLE_N);
       for (let i = 0; i < SAMPLE_N; i++) {
+        if (open && (i === 0 || i === SAMPLE_N - 1)) {
+          next[i] = [pts[i][0], pts[i][1]];
+          continue;
+        }
         const prev = pts[(i - 1 + SAMPLE_N) % SAMPLE_N];
         const cur = pts[i];
         const nxt = pts[(i + 1) % SAMPLE_N];
@@ -1642,11 +2000,46 @@ export function buildKartTrack({
       }
       pts = next;
     }
-    // Enforce non-overlap across every circuit unless explicitly flagged to allow crossings
-    pts = enforceTrackNonOverlap(pts, 29.0, Boolean(TRACK_ALLOW_SELF_CROSS[theme]));
+    // Enforce non-overlap across every closed circuit unless explicitly flagged to allow crossings
+    if (!open) {
+      pts = enforceTrackNonOverlap(pts, 29.0, Boolean(TRACK_ALLOW_SELF_CROSS[theme]));
+    }
+
+    // Build 3D elevation profile!
+    // snow_recta: dramatic ~40–45° alpine downhill plunges on straights, gentle upward counter-curves in bends!
+    let ys: number[] = new Array(pts.length).fill(0.05);
+    if (theme === 'snow_recta') {
+      const curv: number[] = new Array(pts.length).fill(0);
+      for (let i = 1; i < pts.length - 1; i++) {
+        const ax = pts[i][0] - pts[i - 1][0];
+        const az = pts[i][1] - pts[i - 1][1];
+        const bx = pts[i + 1][0] - pts[i][0];
+        const bz = pts[i + 1][1] - pts[i][1];
+        const la = Math.max(0.001, Math.hypot(ax, az));
+        const lb = Math.max(0.001, Math.hypot(bx, bz));
+        const dot = Math.max(-1, Math.min(1, (ax * bx + az * bz) / (la * lb)));
+        curv[i] = Math.acos(dot); // radians of bend
+      }
+      // Integrate downward slope on straight runs & gentle reverse crest inside curves to contain speed!
+      const rawY: number[] = [0];
+      for (let i = 1; i < pts.length; i++) {
+        const segLen = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+        const bendFactor = Math.min(1, curv[i] / 0.22);
+        // Steep ~36-42° visual plunge on straightaways (-0.78 dy/ds), slight upward containment in curves (+0.16)
+        const slope = THREE.MathUtils.lerp(-0.78, 0.16, bendFactor);
+        rawY.push(rawY[i - 1] + slope * segLen);
+      }
+      // Normalize to dramatic scenic alpine altitude range [0 .. +260] so valley finishes neatly at Y=0!
+      const minY = rawY[rawY.length - 1];
+      const maxY = rawY[0];
+      const span = Math.max(1, maxY - minY);
+      const targetMaxY = 260;
+      ys = rawY.map((v) => ((v - minY) / span) * targetMaxY + 0.05);
+    }
+
     return new THREE.CatmullRomCurve3(
-      pts.map(([x, z]) => new THREE.Vector3(x, 0.05, z)),
-      true,
+      pts.map(([x, z], i) => new THREE.Vector3(x, ys[i], z)),
+      !open,
       'centripetal',
       0.5
     );
@@ -1654,59 +2047,94 @@ export function buildKartTrack({
 
   let curve = makeCurveForTheme('volcano');
   const trackWidth = 22.4; // Double-wide Grand Prix road!
-  const SEGMENTS = 560;
+  let SEGMENTS = 560;
   const halfW = trackWidth / 2;
 
-  // Build smoothed, curvature-clamped road edge offsets so inner turns NEVER fold or z-fight
-  const sampleSafeRibbonFrames = (c: THREE.CatmullRomCurve3, maxSideOffset: number) => {
-    const centers: Array<{ x: number; z: number; tx: number; tz: number; nx: number; nz: number }> = [];
-    for (let i = 0; i <= SEGMENTS; i++) {
-      const t = (i / SEGMENTS) % 1;
+  // Compute safe banked cross-section angles (curves on snow_recta reverse-tilt upward to contain speed!)
+  const computeBankAt = (c: THREE.CatmullRomCurve3, t: number, theme: KartTrackTheme, open: boolean) => {
+    if (theme !== 'snow_recta') return 0;
+    const eps = 0.008;
+    const t0 = open ? Math.max(0, t - eps) : (t - eps + 1) % 1;
+    const t1 = open ? Math.min(1, t + eps) : (t + eps) % 1;
+    const a = c.getTangentAt(t0);
+    const b = c.getTangentAt(t1);
+    const crossY = a.z * b.x - a.x * b.z;
+    // Bank curve opposite centrifugal pull (upward outer berm!) up to ~20°
+    return THREE.MathUtils.clamp(crossY * 1.45, -0.34, 0.34);
+  };
+
+  // Build smoothed, curvature-clamped 3D road edge offsets so inner turns NEVER fold or z-fight
+  const sampleSafeRibbonFrames = (
+    c: THREE.CatmullRomCurve3,
+    maxSideOffset: number,
+    theme: KartTrackTheme,
+    open: boolean
+  ) => {
+    const segs = SEGMENTS;
+    const centers: Array<{
+      x: number;
+      y: number;
+      z: number;
+      tx: number;
+      tz: number;
+      nx: number;
+      nz: number;
+      bank: number;
+    }> = [];
+    for (let i = 0; i <= segs; i++) {
+      const t = open ? i / segs : (i / segs) % 1;
       const pt = c.getPointAt(t);
-      const tan = c.getTangentAt(t).normalize();
+      const tan = c.getTangentAt(t);
+      const hl = Math.max(0.001, Math.hypot(tan.x, tan.z));
+      const tx = tan.x / hl;
+      const tz = tan.z / hl;
       centers.push({
         x: pt.x,
+        y: pt.y,
         z: pt.z,
-        tx: tan.x,
-        tz: tan.z,
-        nx: -tan.z,
-        nz: tan.x,
+        tx,
+        tz,
+        nx: -tz,
+        nz: tx,
+        bank: computeBankAt(c, t, theme, open),
       });
     }
-    // Left edge = center - n * offL, Right edge = center + n * offR
-    // Compute raw offset points, then clamp/prevent backward folding on tight inner apexes
-    const leftPts: Array<[number, number]> = centers.map((f) => [f.x - f.nx * maxSideOffset, f.z - f.nz * maxSideOffset]);
-    const rightPts: Array<[number, number]> = centers.map((f) => [f.x + f.nx * maxSideOffset, f.z + f.nz * maxSideOffset]);
+    const leftPts: Array<[number, number]> = centers.map((f) => [
+      f.x - f.nx * maxSideOffset,
+      f.z - f.nz * maxSideOffset,
+    ]);
+    const rightPts: Array<[number, number]> = centers.map((f) => [
+      f.x + f.nx * maxSideOffset,
+      f.z + f.nz * maxSideOffset,
+    ]);
 
     const enforceNonFolding = (edge: Array<[number, number]>, sideSign: 1 | -1) => {
-      // Detect any segment that reverses along centerline tangent and smoothly pull toward safe radius
       for (let pass = 0; pass < 6; pass++) {
-        for (let i = 0; i < SEGMENTS; i++) {
-          const prev = edge[(i - 1 + SEGMENTS) % SEGMENTS];
+        for (let i = open ? 1 : 0; i < (open ? segs : segs); i++) {
+          const prev = edge[open ? Math.max(0, i - 1) : (i - 1 + segs) % segs];
           const cur = edge[i];
-          const nxt = edge[(i + 1) % SEGMENTS];
+          const nxt = edge[open ? Math.min(segs, i + 1) : (i + 1) % segs];
           const f = centers[i];
           const stepDot = (cur[0] - prev[0]) * f.tx + (cur[1] - prev[1]) * f.tz;
           const nextDot = (nxt[0] - cur[0]) * f.tx + (nxt[1] - cur[1]) * f.tz;
           if (stepDot < 0.05 || nextDot < 0.05) {
-            // Pull slightly closer to average of neighbors and keep outside centerline minimum gap
             const avgX = (prev[0] + nxt[0]) * 0.5;
             const avgZ = (prev[1] + nxt[1]) * 0.5;
             const blendedX = cur[0] * 0.35 + avgX * 0.65;
             const blendedZ = cur[1] * 0.35 + avgZ * 0.65;
-            const lat = (blendedX - f.x) * (f.nx * sideSign) + (blendedZ - f.z) * (f.nz * sideSign);
+            const lat =
+              (blendedX - f.x) * (f.nx * sideSign) + (blendedZ - f.z) * (f.nz * sideSign);
             const safeLat = Math.max(halfW * 0.42, Math.min(maxSideOffset, lat));
             edge[i] = [f.x + f.nx * sideSign * safeLat, f.z + f.nz * sideSign * safeLat];
           }
         }
       }
-      // Subtle smoothing pass on the clamped inner edge so the curve stays uniform & crisp
       for (let pass = 0; pass < 2; pass++) {
         const copy = edge.map((p) => [p[0], p[1]] as [number, number]);
-        for (let i = 0; i < SEGMENTS; i++) {
-          const prev = copy[(i - 1 + SEGMENTS) % SEGMENTS];
+        for (let i = open ? 1 : 0; i < segs; i++) {
+          const prev = copy[open ? Math.max(0, i - 1) : (i - 1 + segs) % segs];
           const cur = copy[i];
-          const nxt = copy[(i + 1) % SEGMENTS];
+          const nxt = copy[open ? Math.min(segs, i + 1) : (i + 1) % segs];
           const f = centers[i];
           const smX = cur[0] * 0.6 + (prev[0] + nxt[0]) * 0.2;
           const smZ = cur[1] * 0.6 + (prev[1] + nxt[1]) * 0.2;
@@ -1716,7 +2144,9 @@ export function buildKartTrack({
           }
         }
       }
-      edge[SEGMENTS] = [edge[0][0], edge[0][1]];
+      if (!open) {
+        edge[segs] = [edge[0][0], edge[0][1]];
+      }
     };
 
     enforceNonFolding(leftPts, -1);
@@ -1724,28 +2154,39 @@ export function buildKartTrack({
     return { centers, leftPts, rightPts };
   };
 
-  const buildRoadGeoFromCurve = (c: THREE.CatmullRomCurve3) => {
-    const { leftPts, rightPts } = sampleSafeRibbonFrames(c, halfW);
+  const buildRoadGeoFromCurve = (
+    c: THREE.CatmullRomCurve3,
+    theme: KartTrackTheme,
+    open: boolean,
+    gapStart: number,
+    gapEnd: number
+  ) => {
+    const segs = SEGMENTS;
+    const { centers, leftPts, rightPts } = sampleSafeRibbonFrames(c, halfW, theme, open);
     const positions: number[] = [];
     const normals: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
-    for (let i = 0; i <= SEGMENTS; i++) {
-      const t = i / SEGMENTS;
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
       const lp = leftPts[i];
       const rp = rightPts[i];
-      positions.push(lp[0], 0.055, lp[1]);
-      positions.push(rp[0], 0.055, rp[1]);
-      // Explicitly point ALL road normals straight UP for 100% uniform corner shading!
+      const f = centers[i];
+      const bankLift = Math.sin(f.bank) * halfW;
+      const ly = f.y + 0.055 - bankLift;
+      const ry = f.y + 0.055 + bankLift;
+      positions.push(lp[0], ly, lp[1]);
+      positions.push(rp[0], ry, rp[1]);
       normals.push(0, 1, 0, 0, 1, 0);
       uvs.push(0, t);
       uvs.push(1, t);
-      if (i < SEGMENTS) {
+      if (i < segs) {
+        const midT = (i + 0.5) / segs;
+        if (gapStart >= 0 && midT > gapStart && midT < gapEnd) continue; // Carve real ravine gap!
         const a = i * 2;
         const b = i * 2 + 1;
         const cc = (i + 1) * 2;
         const d = (i + 1) * 2 + 1;
-        // Verify triangle Y-normal points upward (+Y) to avoid inverted faces in any curve
         const ax = positions[a * 3], az = positions[a * 3 + 2];
         const bx = positions[b * 3], bz = positions[b * 3 + 2];
         const cxv = positions[cc * 3], czv = positions[cc * 3 + 2];
@@ -1762,26 +2203,42 @@ export function buildKartTrack({
     g.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     g.setIndex(indices);
+    if (theme === 'snow_recta') {
+      g.computeVertexNormals();
+    }
     return g;
   };
 
   // Continuous 3D Kerb / Rumble Strip Geometries built from the exact same non-folding edges!
-  const buildKerbGeo = (c: THREE.CatmullRomCurve3, side: 1 | -1) => {
-    const innerR = sampleSafeRibbonFrames(c, halfW - 0.12);
-    const outerR = sampleSafeRibbonFrames(c, halfW + 1.25);
+  const buildKerbGeo = (
+    c: THREE.CatmullRomCurve3,
+    side: 1 | -1,
+    theme: KartTrackTheme,
+    open: boolean,
+    gapStart: number,
+    gapEnd: number
+  ) => {
+    const segs = SEGMENTS;
+    const innerR = sampleSafeRibbonFrames(c, halfW - 0.12, theme, open);
+    const outerR = sampleSafeRibbonFrames(c, halfW + 1.25, theme, open);
     const inEdge = side === 1 ? innerR.rightPts : innerR.leftPts;
     const outEdge = side === 1 ? outerR.rightPts : outerR.leftPts;
     const kp: number[] = [];
     const kn: number[] = [];
     const ki: number[] = [];
     const kc: number[] = [];
-    for (let i = 0; i <= SEGMENTS; i++) {
-      kp.push(inEdge[i][0], 0.105, inEdge[i][1]);
-      kp.push(outEdge[i][0], 0.21, outEdge[i][1]);
+    for (let i = 0; i <= segs; i++) {
+      const f = innerR.centers[i];
+      const bankLiftIn = Math.sin(f.bank) * (halfW - 0.12) * side;
+      const bankLiftOut = Math.sin(f.bank) * (halfW + 1.25) * side;
+      kp.push(inEdge[i][0], f.y + 0.105 + bankLiftIn, inEdge[i][1]);
+      kp.push(outEdge[i][0], f.y + (theme === 'snow_recta' ? 0.55 : 0.21) + bankLiftOut, outEdge[i][1]);
       kn.push(0, 1, 0, 0, 1, 0);
       const alt = Math.floor(i / 4) % 2 === 0 ? 1 : 0;
       kc.push(alt, alt, alt, alt, alt, alt);
-      if (i < SEGMENTS) {
+      if (i < segs) {
+        const midT = (i + 0.5) / segs;
+        if (gapStart >= 0 && midT > gapStart && midT < gapEnd) continue;
         const a = i * 2;
         const b = i * 2 + 1;
         const cc = (i + 1) * 2;
@@ -1795,6 +2252,9 @@ export function buildKartTrack({
     g.setAttribute('normal', new THREE.Float32BufferAttribute(kn, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(kc, 3));
     g.setIndex(ki);
+    if (theme === 'snow_recta') {
+      g.computeVertexNormals();
+    }
     return g;
   };
 
@@ -1802,10 +2262,10 @@ export function buildKartTrack({
     const cA = new THREE.Color(colA);
     const cB = new THREE.Color(colB);
     const attr = g.getAttribute('color') as THREE.BufferAttribute;
-    for (let i = 0; i <= SEGMENTS; i++) {
-      const col = Math.floor(i / 4) % 2 === 0 ? cA : cB;
-      attr.setXYZ(i * 2, col.r, col.g, col.b);
-      attr.setXYZ(i * 2 + 1, col.r, col.g, col.b);
+    for (let i = 0; i < attr.count; i += 2) {
+      const col = Math.floor(i / 8) % 2 === 0 ? cA : cB;
+      attr.setXYZ(i, col.r, col.g, col.b);
+      if (i + 1 < attr.count) attr.setXYZ(i + 1, col.r, col.g, col.b);
     }
     attr.needsUpdate = true;
   };
@@ -1824,7 +2284,9 @@ export function buildKartTrack({
   const scoldBubbleTex = trackTex(createScoldBubbleTexture(maxAnisotropy));
   const sharedRoughTex = trackTex(createRoadRoughnessTexture(maxAnisotropy));
 
-  // Static Outer Fence Colliders expanded for double-wide circuit
+  // Static Outer Fence Colliders expanded for double-wide circuit (hidden on snow_recta!)
+  const staticFenceGroup = new THREE.Group();
+  trackGroup.add(staticFenceGroup);
   const fenceGeo = trackGeo(new THREE.BoxGeometry(1.4, 1.8, 1.4));
   const fencePrimaryMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.6 })
@@ -1839,7 +2301,7 @@ export function buildKartTrack({
         Math.abs(Math.round(x / 12)) % 2 === 0 ? fencePrimaryMat : fenceWhiteMat
       );
       m.position.set(x, 0.9, fz);
-      trackGroup.add(m);
+      staticFenceGroup.add(m);
     });
   }
   for (let z = cz - 96; z <= cz + 96; z += 12) {
@@ -1849,7 +2311,7 @@ export function buildKartTrack({
         Math.abs(Math.round(z / 12)) % 2 === 0 ? fencePrimaryMat : fenceWhiteMat
       );
       m.position.set(fx, 0.9, z);
-      trackGroup.add(m);
+      staticFenceGroup.add(m);
     });
   }
   colliders.push(
@@ -2315,6 +2777,54 @@ export function buildKartTrack({
     speed: number;
     phase: number;
   }> = [];
+  let animatedLavaBubbles: Array<{
+    ramp: JumpRampSpec;
+    mesh: THREE.Object3D;
+    glowRing: THREE.Mesh;
+    phase: number;
+    speed: number;
+  }> = [];
+  let animatedLavaSparks: Array<{
+    baseX: number;
+    baseY: number;
+    baseZ: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    phase: number;
+    cycleLen: number;
+    scale: number;
+  }> = [];
+  let activeLavaSparkMesh: THREE.InstancedMesh | null = null;
+  let animatedSteamSheets: Array<{
+    mesh: THREE.Mesh;
+    baseY: number;
+    baseScaleX: number;
+    phase: number;
+  }> = [];
+  let activeSnowPoints: THREE.Points | null = null;
+  let activeSnowBaseOffsets: Float32Array | null = null;
+  let activeCannonVortex: THREE.Object3D[] = [];
+  let activeLeavesMesh: THREE.InstancedMesh | null = null;
+  let activeLeavesData: Array<{
+    bx: number;
+    by: number;
+    bz: number;
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    rx: number;
+    ry: number;
+    rz: number;
+    vrx: number;
+    vry: number;
+    sc: number;
+    disturbed: boolean;
+  }> = [];
+  const _tmpDummy = new THREE.Object3D();
   let lampVolCones: THREE.Mesh[] = [];
   let lampPoolMeshes: THREE.Mesh[] = [];
   let lampPointLights: THREE.PointLight[] = [];
@@ -2372,6 +2882,20 @@ export function buildKartTrack({
     animatedSmokePuffs = [];
     animatedSpiders = [];
     animatedJellies = [];
+    animatedLavaBubbles = [];
+    animatedLavaSparks = [];
+    activeLavaSparkMesh = null;
+    animatedSteamSheets = [];
+    activeSnowPoints = null;
+    activeSnowBaseOffsets = null;
+    activeCannonVortex = [];
+    activeLeavesMesh = null;
+    activeLeavesData = [];
+    activeRoadTex = null;
+    activeRoadMat = null;
+    activeCannonZone = null;
+    activeGapStartT = -1;
+    activeGapEndT = -1;
     lampVolCones = [];
     lampPoolMeshes = [];
     lampPointLights = [];
@@ -2393,48 +2917,66 @@ export function buildKartTrack({
     count: number,
     minDist = 17.5,
     maxDist = 30
-  ): Array<[number, number, number]> => {
-    const out: Array<[number, number, number]> = [];
+  ): Array<[number, number, number, number]> => {
+    const out: Array<[number, number, number, number]> = [];
+    const maxBoundX = activeIsOpen ? 560 : 168;
+    const maxBoundZ = activeIsOpen ? 160 : 103;
     for (let i = 0; i < count; i++) {
-      const t = (i + 0.5) / count;
+      const t = activeIsOpen ? 0.02 + (i / count) * 0.96 : (i + 0.5) / count;
+      if (isTInGap(t)) continue;
       const p = curve.getPointAt(t);
-      const tg = curve.getTangentAt(t).normalize();
-      const nx = -tg.z;
-      const nz = tg.x;
+      const tg = curve.getTangentAt(t);
+      const hl = Math.max(0.001, Math.hypot(tg.x, tg.z));
+      const tx = tg.x / hl;
+      const tz = tg.z / hl;
+      const nx = -tz;
+      const nz = tx;
       const side = i % 2 === 0 ? 1 : -1;
       const offset = minDist + (((i * 37) % 100) / 100) * (maxDist - minDist);
       const sx = p.x + nx * side * offset;
       const sz = p.z + nz * side * offset;
-      if (Math.abs(sx - cx) > 168 || Math.abs(sz - cz) > 103) continue;
+      if (Math.abs(sx - cx) > maxBoundX || Math.abs(sz - cz) > maxBoundZ) continue;
 
       let tooCloseToRoad = false;
-      for (let k = 0; k < 140; k++) {
-        const cp = curve.getPointAt(k / 140);
+      const chkN = activeIsOpen ? 180 : 140;
+      for (let k = 0; k < chkN; k++) {
+        const ct = activeIsOpen ? k / (chkN - 1) : k / chkN;
+        const cp = curve.getPointAt(ct);
         const dx = sx - cp.x;
         const dz = sz - cp.z;
-        if (dx * dx + dz * dz < 14.2 * 14.2) {
+        if (dx * dx + dz * dz < 14.5 * 14.5) {
           tooCloseToRoad = true;
           break;
         }
       }
       if (!tooCloseToRoad) {
-        out.push([sx, sz, Math.atan2(tg.x, tg.z)]);
+        out.push([sx, p.y, sz, Math.atan2(tx, tz)]);
       }
     }
     return out;
   };
 
-  // Pre-allocated curve LUT (640 points) refreshed whenever a theme changes track shape
-  const LUT_N = 640;
+  // Pre-allocated curve LUT refreshed whenever a theme changes track shape
+  let LUT_N = 640;
   const lutPts: THREE.Vector3[] = [];
   const lutTans: THREE.Vector3[] = [];
+  const lutPitches: number[] = [];
+  const lutBanks: number[] = [];
   const rebuildCurveLut = () => {
+    LUT_N = activeIsOpen ? 1024 : 640;
     lutPts.length = 0;
     lutTans.length = 0;
+    lutPitches.length = 0;
+    lutBanks.length = 0;
     for (let i = 0; i < LUT_N; i++) {
-      const t = i / LUT_N;
-      lutPts.push(curve.getPointAt(t));
-      lutTans.push(curve.getTangentAt(t).normalize());
+      const t = activeIsOpen ? i / (LUT_N - 1) : i / LUT_N;
+      const p = curve.getPointAt(t);
+      const tg = curve.getTangentAt(t);
+      const hl = Math.max(0.001, Math.hypot(tg.x, tg.z));
+      lutPts.push(p);
+      lutTans.push(new THREE.Vector3(tg.x / hl, 0, tg.z / hl));
+      lutPitches.push(Math.atan2(tg.y, hl));
+      lutBanks.push(computeBankAt(curve, t, currentTheme, activeIsOpen));
     }
   };
   rebuildCurveLut();
@@ -2442,13 +2984,21 @@ export function buildKartTrack({
   const RAMP_SLOTS = [0.09, 0.24, 0.41, 0.56, 0.73, 0.89];
 
   const repositionTrackItemsForCurve = () => {
-    const sPt = curve.getPointAt(0);
-    const sTan = curve.getTangentAt(0).normalize();
-    const sYaw = Math.atan2(sTan.x, sTan.z);
-    const sNx = -sTan.z;
-    const sNz = sTan.x;
+    const startT = activeIsOpen ? 0.015 : 0;
+    const sPt = curve.getPointAt(startT);
+    const sTanRaw = curve.getTangentAt(startT);
+    const sHl = Math.max(0.001, Math.hypot(sTanRaw.x, sTanRaw.z));
+    const sTanX = sTanRaw.x / sHl;
+    const sTanZ = sTanRaw.z / sHl;
+    const sYaw = Math.atan2(sTanX, sTanZ);
+    const sNx = -sTanZ;
+    const sNz = sTanX;
     finishStrip.rotation.z = -sYaw;
-    finishStrip.position.set(sPt.x, 0.072, sPt.z);
+    finishStrip.position.set(
+      activeIsOpen ? curve.getPointAt(0.985).x : sPt.x,
+      (activeIsOpen ? curve.getPointAt(0.985).y : sPt.y) + 0.072,
+      activeIsOpen ? curve.getPointAt(0.985).z : sPt.z
+    );
     gridBoxMeshes.forEach((box, slot) => {
       const row = Math.floor(slot / 2);
       const col = slot % 2 === 0 ? -1 : 1;
@@ -2456,13 +3006,15 @@ export function buildKartTrack({
       const backOffset = 3.6 + row * 5.2;
       box.rotation.z = -sYaw;
       box.position.set(
-        sPt.x + sNx * laneOffset - sTan.x * backOffset,
-        0.068,
-        sPt.z + sNz * laneOffset - sTan.z * backOffset
+        sPt.x + sNx * laneOffset - sTanX * backOffset,
+        sPt.y + 0.068,
+        sPt.z + sNz * laneOffset - sTanZ * backOffset
       );
     });
 
-    // Helper: pick nearest curve t whose (x,z) stays strictly outside forbidden zones (ramps, pads, pickups)
+    const clampT = (val: number) =>
+      activeIsOpen ? THREE.MathUtils.clamp(val, 0.03, 0.96) : ((val % 1) + 1) % 1;
+
     const isFarFrom = (x: number, z: number, list: Array<{ x: number; z: number; minDist: number }>) => {
       for (let k = 0; k < list.length; k++) {
         const dx = x - list[k].x;
@@ -2481,50 +3033,57 @@ export function buildKartTrack({
       { x: sPt.x, z: sPt.z, minDist: 14.0 },
     ];
 
-    // 1. Place Turbo Boost Pads strictly away from ramps and start line
+    // 1. Place Turbo Boost Pads strictly away from ramps, ravine gap, and start line
     const placedPads: Array<{ x: number; z: number; minDist: number }> = [];
     turboPads.forEach((pad, i) => {
-      let bestT = (i + 0.5) / PAD_COUNT;
+      const bestT = activeIsOpen ? 0.05 + ((i + 0.5) / PAD_COUNT) * 0.9 : (i + 0.5) / PAD_COUNT;
       let chosenX = 0;
+      let chosenY = 0;
       let chosenZ = 0;
       let chosenTanX = 0;
       let chosenTanZ = 1;
       for (let step = 0; step < 36; step++) {
         const offsetT = step === 0 ? 0 : (step % 2 === 1 ? 1 : -1) * Math.ceil(step / 2) * 0.009;
-        const tryT = ((bestT + offsetT) % 1 + 1) % 1;
+        const tryT = clampT(bestT + offsetT);
+        if (isTInGap(tryT)) continue;
         const p = curve.getPointAt(tryT);
-        const tg = curve.getTangentAt(tryT).normalize();
+        const tg = curve.getTangentAt(tryT);
+        const hl = Math.max(0.001, Math.hypot(tg.x, tg.z));
         if (
           isFarFrom(p.x, p.z, rampExclusion) &&
           isFarFrom(p.x, p.z, startExclusion) &&
           isFarFrom(p.x, p.z, placedPads)
         ) {
           chosenX = p.x;
+          chosenY = p.y;
           chosenZ = p.z;
-          chosenTanX = tg.x;
-          chosenTanZ = tg.z;
+          chosenTanX = tg.x / hl;
+          chosenTanZ = tg.z / hl;
           break;
         }
       }
       if (chosenX === 0 && chosenZ === 0) {
-        const p = curve.getPointAt(bestT);
-        const tg = curve.getTangentAt(bestT).normalize();
+        const safeT = isTInGap(bestT) ? (activeGapStartT - 0.03) : bestT;
+        const p = curve.getPointAt(clampT(safeT));
+        const tg = curve.getTangentAt(clampT(safeT));
+        const hl = Math.max(0.001, Math.hypot(tg.x, tg.z));
         chosenX = p.x;
+        chosenY = p.y;
         chosenZ = p.z;
-        chosenTanX = tg.x;
-        chosenTanZ = tg.z;
+        chosenTanX = tg.x / hl;
+        chosenTanZ = tg.z / hl;
       }
       pad.x = chosenX;
       pad.z = chosenZ;
       placedPads.push({ x: chosenX, z: chosenZ, minDist: 16.0 });
       const g = turboPadGroups[i];
       if (g) {
-        g.position.set(chosenX, 0.068, chosenZ);
+        g.position.set(chosenX, chosenY + 0.068, chosenZ);
         g.rotation.y = Math.atan2(chosenTanX, chosenTanZ);
       }
     });
 
-    // 2. Place ALL pickups strictly away from ramps, turbo pads, start line, and each other
+    // 2. Place ALL pickups strictly away from ramps, turbo pads, ravine gap, start line, and each other
     const pickupExclusions: Array<{ x: number; z: number; minDist: number }> = [
       ...jumpRamps.map((r) => ({ x: r.x, z: r.z, minDist: 14.5 })),
       ...turboPads.map((p) => ({ x: p.x, z: p.z, minDist: 12.5 })),
@@ -2534,53 +3093,57 @@ export function buildKartTrack({
     const findSafePickupPos = (prefT: number, laneOffset: number) => {
       for (let step = 0; step < 48; step++) {
         const offsetT = step === 0 ? 0 : (step % 2 === 1 ? 1 : -1) * Math.ceil(step / 2) * 0.008;
-        const tryT = ((prefT + offsetT) % 1 + 1) % 1;
+        const tryT = clampT(prefT + offsetT);
+        if (isTInGap(tryT)) continue;
         const p = curve.getPointAt(tryT);
-        const tg = curve.getTangentAt(tryT).normalize();
-        const nx = -tg.z;
-        const nz = tg.x;
+        const tg = curve.getTangentAt(tryT);
+        const hl = Math.max(0.001, Math.hypot(tg.x, tg.z));
+        const nx = -tg.z / hl;
+        const nz = tg.x / hl;
         const sx = p.x + nx * laneOffset;
         const sz = p.z + nz * laneOffset;
         if (isFarFrom(sx, sz, pickupExclusions) && isFarFrom(sx, sz, placedPickups)) {
           placedPickups.push({ x: sx, z: sz, minDist: 4.8 });
-          return { x: sx, z: sz };
+          return { x: sx, y: p.y, z: sz };
         }
       }
-      const p = curve.getPointAt(prefT % 1);
-      const tg = curve.getTangentAt(prefT % 1).normalize();
-      const sx = p.x - tg.z * laneOffset;
-      const sz = p.z + tg.x * laneOffset;
+      const safeT = clampT(isTInGap(prefT) ? activeGapStartT - 0.04 : prefT);
+      const p = curve.getPointAt(safeT);
+      const tg = curve.getTangentAt(safeT);
+      const hl = Math.max(0.001, Math.hypot(tg.x, tg.z));
+      const sx = p.x - (tg.z / hl) * laneOffset;
+      const sz = p.z + (tg.x / hl) * laneOffset;
       placedPickups.push({ x: sx, z: sz, minDist: 4.8 });
-      return { x: sx, z: sz };
+      return { x: sx, y: p.y, z: sz };
     };
 
     tomatoPickups.forEach((tp, i) => {
       const pos = findSafePickupPos((i + 0.32) / TOMATO_COUNT, lanes3[i % 3]);
       tp.x = pos.x;
       tp.z = pos.z;
-      tp.group.position.set(tp.x, 0.08, tp.z);
+      tp.group.position.set(tp.x, pos.y + 0.08, tp.z);
     });
     const gpPos = findSafePickupPos(0.28, 0);
     giantPurplePickup.x = gpPos.x;
     giantPurplePickup.z = gpPos.z;
-    giantPurplePickup.group.position.set(gpPos.x, 0.08, gpPos.z);
+    giantPurplePickup.group.position.set(gpPos.x, gpPos.y + 0.08, gpPos.z);
     shieldPickups.forEach((sp, i) => {
       const pos = findSafePickupPos((i + 0.18) / SHIELD_COUNT, i % 2 === 0 ? -5.8 : 5.8);
       sp.x = pos.x;
       sp.z = pos.z;
-      sp.group.position.set(sp.x, 0.08, sp.z);
+      sp.group.position.set(sp.x, pos.y + 0.08, sp.z);
     });
     rottenPickups.forEach((rp, i) => {
       const pos = findSafePickupPos((i + 0.58) / ROTTEN_COUNT, i % 2 === 0 ? -3.4 : 3.4);
       rp.x = pos.x;
       rp.z = pos.z;
-      rp.group.position.set(rp.x, 0.08, rp.z);
+      rp.group.position.set(rp.x, pos.y + 0.08, rp.z);
     });
     missilePickups.forEach((mp, i) => {
       const pos = findSafePickupPos((i + 0.72) / MISSILE_COUNT, i % 2 === 0 ? 7.4 : -7.4);
       mp.x = pos.x;
       mp.z = pos.z;
-      mp.group.position.set(mp.x, 0.08, mp.z);
+      mp.group.position.set(mp.x, pos.y + 0.08, mp.z);
     });
   };
 
@@ -2602,30 +3165,56 @@ export function buildKartTrack({
   const buildThemeScene = (theme: KartTrackTheme) => {
     clearTheme();
     currentTheme = theme;
+    activeIsOpen = isTrackOpen(theme);
+    SEGMENTS = activeIsOpen ? 920 : 560;
+    staticFenceGroup.visible = !activeIsOpen;
     const pal = ROAD_PALETTES[theme];
     curve = makeCurveForTheme(theme);
+
+    // For Salto del Bosque: compute exact ravine chasm span between control point 15 & 16!
+    if (theme === 'autumn_jump') {
+      const ptsCount = TRACK_SHAPES.autumn_jump.length;
+      activeGapStartT = 15.05 / ptsCount;
+      activeGapEndT = 16.05 / ptsCount;
+    }
     rebuildCurveLut();
     jumpRamps.length = 0;
 
     // 1. High-Detail Procedural Asphalt Surface (1024px + bump + roughness maps!)
-    const roadGeo = dtg(buildRoadGeoFromCurve(curve));
+    const roadGeo = dtg(buildRoadGeoFromCurve(curve, theme, activeIsOpen, activeGapStartT, activeGapEndT));
     const roadTex = dtt(createDetailedRoadTexture(theme, maxAnisotropy));
+    roadTex.repeat.set(1, activeIsOpen ? 128 : 48);
+    activeRoadTex = roadTex;
     const roadMat = dtm(
       new THREE.MeshStandardMaterial({
         map: roadTex,
-        roughnessMap: sharedRoughTex,
+        roughnessMap: theme === 'lava_fire' ? undefined : sharedRoughTex,
         bumpMap: sharedBumpTex,
-        bumpScale: theme === 'sky' ? 0.025 : theme === 'jelly' ? 0.032 : 0.055,
+        bumpScale:
+          theme === 'sky'
+            ? 0.025
+            : theme === 'jelly'
+              ? 0.032
+              : theme === 'lava_fire'
+                ? 0.14
+                : 0.055,
+        emissive: theme === 'lava_fire' ? 0xff4500 : 0x000000,
+        emissiveMap: theme === 'lava_fire' ? roadTex : undefined,
+        emissiveIntensity: theme === 'lava_fire' ? 0.95 : 0,
         roughness:
           theme === 'jelly'
             ? 0.36
-            : theme === 'ocean'
-              ? 0.62
-              : theme === 'sky'
-                ? 0.94
-                : theme === 'dessert'
-                  ? 0.72
-                  : 0.86,
+            : theme === 'lava_fire'
+              ? 0.48
+              : theme === 'snow_recta'
+                ? 0.76
+                : theme === 'ocean'
+                  ? 0.62
+                  : theme === 'sky'
+                    ? 0.94
+                    : theme === 'dessert'
+                      ? 0.72
+                      : 0.86,
         metalness: theme === 'jelly' ? 0.14 : theme === 'ocean' ? 0.1 : theme === 'volcano' ? 0.08 : 0.03,
         side: THREE.DoubleSide,
         polygonOffset: true,
@@ -2633,13 +3222,14 @@ export function buildKartTrack({
         polygonOffsetUnits: -1,
       })
     );
+    activeRoadMat = roadMat;
     const roadMesh = new THREE.Mesh(roadGeo, roadMat);
     roadMesh.receiveShadow = true;
     themeGroup.add(roadMesh);
 
     // 2. 3D Vertex-Colored Rumble Kerbs on BOTH inner & outer edges (shared non-folding ribbon!)
-    const kerbLeftGeo = dtg(buildKerbGeo(curve, -1));
-    const kerbRightGeo = dtg(buildKerbGeo(curve, 1));
+    const kerbLeftGeo = dtg(buildKerbGeo(curve, -1, theme, activeIsOpen, activeGapStartT, activeGapEndT));
+    const kerbRightGeo = dtg(buildKerbGeo(curve, 1, theme, activeIsOpen, activeGapStartT, activeGapEndT));
     recolorKerbGeo(kerbLeftGeo, pal.kerbA, pal.kerbB);
     recolorKerbGeo(kerbRightGeo, pal.kerbA, pal.kerbB);
     const kerbMat = dtm(
@@ -2752,18 +3342,68 @@ export function buildKartTrack({
       dtm(new THREE.MeshStandardMaterial({ color: 0xa855f7, roughness: 0.3 })),
     ];
 
-    for (let ri = 0; ri < RAMP_SLOTS.length; ri++) {
-      const rt = RAMP_SLOTS[ri];
+    const snowRockMat = dtm(
+      new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 })
+    );
+    const snowCapMat = dtm(
+      new THREE.MeshStandardMaterial({ color: 0xf1f5f9, emissive: 0xcce6ff, emissiveIntensity: 0.12, roughness: 0.65 })
+    );
+    const lavaBubbleMat = dtm(
+      new THREE.MeshStandardMaterial({
+        color: 0xff5a00,
+        emissive: 0xff2200,
+        emissiveIntensity: 1.55,
+        roughness: 0.18,
+      })
+    );
+    const lavaBubbleRingMat = dtm(
+      new THREE.MeshBasicMaterial({
+        color: 0xffb703,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+      })
+    );
+    const logBarkMat = dtm(
+      new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92 })
+    );
+    const logCutMat = dtm(
+      new THREE.MeshStandardMaterial({ color: 0xc89b6e, roughness: 0.78 })
+    );
+    const logMossMat = dtm(
+      new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.85 })
+    );
+    const bubbleDomeGeo = dtg(new THREE.SphereGeometry(rampW * 0.44, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2));
+    const bubbleRingGeo = dtg(new THREE.RingGeometry(rampW * 0.36, rampW * 0.5, 18));
+    const snowBoulderGeo = dtg(new THREE.DodecahedronGeometry(0.95, 0));
+    const logTrunkGeo = dtg(new THREE.CylinderGeometry(0.55, 0.65, 5.2, 10));
+    const logCapGeo = dtg(new THREE.CircleGeometry(0.55, 10));
+    const logMossStripGeo = dtg(new THREE.BoxGeometry(0.32, 0.14, 4.4));
+
+    const rampCount = RAMP_SLOTS.length;
+    for (let ri = 0; ri < rampCount; ri++) {
+      const rt = activeIsOpen ? 0.07 + (ri / Math.max(1, rampCount - 1)) * 0.85 : RAMP_SLOTS[ri];
+      if (isTInGap(rt)) continue;
+      if (activeGapStartT >= 0 && (Math.abs(rt - activeGapStartT) < 0.04 || Math.abs(rt - activeGapEndT) < 0.04)) {
+        continue;
+      }
       const rp = curve.getPointAt(rt);
-      const rtg = curve.getTangentAt(rt).normalize();
-      const ryaw = Math.atan2(rtg.x, rtg.z);
+      const rtgRaw = curve.getTangentAt(rt);
+      const rHl = Math.max(0.001, Math.hypot(rtgRaw.x, rtgRaw.z));
+      const rtgX = rtgRaw.x / rHl;
+      const rtgZ = rtgRaw.z / rHl;
+      const ryaw = Math.atan2(rtgX, rtgZ);
       const laneOff = ri % 2 === 0 ? -3.2 : 3.2;
-      const rx = rp.x - rtg.z * laneOff;
-      const rz = rp.z + rtg.x * laneOff;
+      const rx = rp.x - rtgZ * laneOff;
+      const rz = rp.z + rtgX * laneOff;
+      const rPitch = Math.atan2(rtgRaw.y, rHl);
 
       const rGroup = new THREE.Group();
-      rGroup.position.set(rx, 0.06, rz);
+      rGroup.position.set(rx, rp.y + 0.06, rz);
       rGroup.rotation.y = ryaw;
+      if (activeIsOpen) {
+        rGroup.rotation.x = -rPitch;
+      }
 
       if (theme === 'volcano') {
         const wedge = new THREE.Mesh(baseRampGeo, volcanoLavaMat);
@@ -2911,6 +3551,114 @@ export function buildKartTrack({
         const basePool = new THREE.Mesh(dtg(new THREE.CylinderGeometry(rampW * 0.58, rampW * 0.64, 0.09, 14)), jellySyrupMat);
         basePool.position.set(0, 0.04, 1.6);
         rGroup.add(basePool);
+      } else if (theme === 'snow_recta') {
+        // Snowy Alpine Rock Ramp with bright frosted crest!
+        const wedge = new THREE.Mesh(baseRampGeo, snowRockMat);
+        wedge.receiveShadow = true;
+        wedge.castShadow = true;
+        addDarkEdges(wedge);
+        rGroup.add(wedge);
+        [-rampW / 2 + 0.28, rampW / 2 - 0.28].forEach((sx) => {
+          const rockEdge = new THREE.Mesh(railBoxGeo, snowRockMat);
+          rockEdge.position.set(sx, rampH * 0.5 + 0.14, 0);
+          rockEdge.rotation.x = slopeAng;
+          rGroup.add(rockEdge);
+          for (let bz = -1.8; bz <= 1.8; bz += 1.8) {
+            const b = new THREE.Mesh(snowBoulderGeo, snowRockMat);
+            b.scale.set(0.6, 0.45, 0.7);
+            b.position.set(sx * 1.08, 0.35 + ((bz + 2) / 4) * rampH * 0.6, bz);
+            rGroup.add(b);
+          }
+        });
+        [-1.3, 0.3, 1.9].forEach((sz) => {
+          const yOnSlope = ((sz + rampLen / 2) / rampLen) * rampH;
+          const cap = new THREE.Mesh(chevGeo, snowCapMat);
+          cap.position.set(0, yOnSlope + 0.08, sz);
+          cap.rotation.x = slopeAng;
+          rGroup.add(cap);
+        });
+        const snowTop = new THREE.Mesh(dtg(new THREE.BoxGeometry(rampW + 0.16, 0.18, 1.35)), snowCapMat);
+        snowTop.position.set(0, rampH - 0.04, rampLen / 2 - 0.65);
+        rGroup.add(snowTop);
+      } else if (theme === 'lava_fire') {
+        // Dynamic inflating molten lava bubble dome! Height & launch power pulse over time.
+        const bubble = new THREE.Mesh(bubbleDomeGeo, lavaBubbleMat);
+        bubble.scale.set(1.0, 0.65, 1.05);
+        bubble.position.set(0, 0.02, 0);
+        const glowRing = new THREE.Mesh(bubbleRingGeo, lavaBubbleRingMat);
+        glowRing.rotation.x = -Math.PI / 2;
+        glowRing.position.set(0, 0.06, 0);
+        rGroup.add(bubble, glowRing);
+        themeGroup.add(rGroup);
+        const bSpec: JumpRampSpec = {
+          x: rx,
+          z: rz,
+          yaw: ryaw,
+          width: rampW * 0.92,
+          length: rampW * 0.92,
+          height: 3.1,
+          baseY: rp.y,
+          isBubble: true,
+          phase: ri * 1.15,
+          dynamicScaleY: 0.65,
+          bubbleMesh: bubble,
+        };
+        jumpRamps.push(bSpec);
+        animatedLavaBubbles.push({
+          ramp: bSpec,
+          mesh: bubble,
+          glowRing,
+          phase: ri * 1.15,
+          speed: 0.95 + (ri % 3) * 0.22,
+        });
+        continue;
+      } else if (theme === 'autumn_jump') {
+        // Steep ~60° Fallen Tree Log Ramp for soaring autumn leaps!
+        const logGroup = new THREE.Group();
+        const logTilt = -0.95; // ~55-60 deg dramatic angle
+        for (let li = -2; li <= 2; li++) {
+          const lxOff = li * 1.08;
+          const trunk = new THREE.Mesh(logTrunkGeo, logBarkMat);
+          trunk.rotation.x = Math.PI / 2 + logTilt;
+          trunk.position.set(lxOff, 1.65, 0.15);
+          trunk.castShadow = true;
+          trunk.receiveShadow = true;
+          const cutTop = new THREE.Mesh(logCapGeo, logCutMat);
+          cutTop.position.set(0, 2.61, 0);
+          cutTop.rotation.x = -Math.PI / 2;
+          trunk.add(cutTop);
+          const cutBot = new THREE.Mesh(logCapGeo, logCutMat);
+          cutBot.position.set(0, -2.61, 0);
+          cutBot.rotation.x = Math.PI / 2;
+          trunk.add(cutBot);
+          if (li % 2 === 0) {
+            const moss = new THREE.Mesh(logMossStripGeo, logMossMat);
+            moss.position.set(0, 0.56, 0);
+            moss.rotation.x = Math.PI / 2;
+            trunk.add(moss);
+          }
+          logGroup.add(trunk);
+        }
+        // Stubby side branch accents
+        [-2.75, 2.75].forEach((bx) => {
+          const stub = new THREE.Mesh(dtg(new THREE.CylinderGeometry(0.22, 0.34, 1.6, 7)), logBarkMat);
+          stub.position.set(bx, 1.85, 0.85);
+          stub.rotation.z = bx > 0 ? -0.9 : 0.9;
+          logGroup.add(stub);
+        });
+        rGroup.add(logGroup);
+        themeGroup.add(rGroup);
+        jumpRamps.push({
+          x: rx,
+          z: rz,
+          yaw: ryaw,
+          width: rampW * 0.86,
+          length: 4.5,
+          height: 3.45,
+          baseY: rp.y,
+          isLog: true,
+        });
+        continue;
       } else {
         // Sky: Fluffy sculpted cloud ramp with golden sunlit wing rails
         const wedge = new THREE.Mesh(baseRampGeo, cloudRampMat);
@@ -2940,13 +3688,13 @@ export function buildKartTrack({
       }
 
       themeGroup.add(rGroup);
-      jumpRamps.push({ x: rx, z: rz, yaw: ryaw, width: rampW, length: rampLen, height: rampH });
+      jumpRamps.push({ x: rx, z: rz, yaw: ryaw, width: rampW, length: rampLen, height: rampH, baseY: rp.y });
     }
 
     // Place turbo pads & ALL pickups strictly away from ramps and each other!
     repositionTrackItemsForCurve();
 
-    // 3. Infield Ground
+    // 3. Infield Ground (sculpted valley / chasm for special tracks!)
     const infieldColorMap: Record<KartTrackTheme, number> = {
       volcano: 0x3b1715,
       ocean: 0x0f566b,
@@ -2954,18 +3702,108 @@ export function buildKartTrack({
       cemetery: 0x1a3322,
       sky: 0xbde0ff,
       jelly: 0x4c1d95,
+      snow_recta: 0xe6f2ff,
+      lava_fire: 0x260906,
+      autumn_jump: 0x5c6b2f,
     };
-    const infieldMat = dtm(
-      new THREE.MeshStandardMaterial({
-        color: infieldColorMap[theme],
-        roughness: theme === 'jelly' ? 0.32 : theme === 'sky' ? 0.94 : theme === 'dessert' ? 0.58 : 0.88,
-      })
-    );
-    const infield = new THREE.Mesh(infieldGeo, infieldMat);
-    infield.rotation.x = -Math.PI / 2;
-    infield.position.set(cx, 0.012, cz);
-    infield.receiveShadow = true;
-    themeGroup.add(infield);
+    if (theme === 'snow_recta') {
+      // Expansive distant snowy valley beneath the 3x downhill mountain run
+      const valleyGeo = dtg(new THREE.PlaneGeometry(1500, 760));
+      const valleyMat = dtm(new THREE.MeshStandardMaterial({ color: infieldColorMap.snow_recta, roughness: 0.92 }));
+      const valley = new THREE.Mesh(valleyGeo, valleyMat);
+      valley.rotation.x = -Math.PI / 2;
+      valley.position.set(0, -32, 0);
+      valley.receiveShadow = true;
+      themeGroup.add(valley);
+    } else if (theme === 'autumn_jump' && activeGapStartT >= 0) {
+      // Subdivided terrain with a DEEP RAVINE CHASM carved between the cannon launch and landing!
+      const pGapA = curve.getPointAt(activeGapStartT);
+      const pGapB = curve.getPointAt(activeGapEndT);
+      const gMidX = (pGapA.x + pGapB.x) * 0.5;
+      const gMidZ = (pGapA.z + pGapB.z) * 0.5;
+      const gDx = pGapB.x - pGapA.x;
+      const gDz = pGapB.z - pGapA.z;
+      const gLen = Math.max(1, Math.hypot(gDx, gDz));
+      const gNx = -gDz / gLen;
+      const gNz = gDx / gLen;
+
+      const chasmGeo = dtg(new THREE.PlaneGeometry(364, 236, 72, 48));
+      const posAttr = chasmGeo.attributes.position as THREE.BufferAttribute;
+      const colArr = new Float32Array(posAttr.count * 3);
+      const grassCol = new THREE.Color(0x63732c);
+      const dirtCol = new THREE.Color(0x6b4a2b);
+      const slateCol = new THREE.Color(0x2a2f36);
+      const tmpC = new THREE.Color();
+
+      for (let vi = 0; vi < posAttr.count; vi++) {
+        // PlaneGeometry lies in XY; after rotation.x = -PI/2, worldX = cx + x, worldZ = cz - y
+        const vx = posAttr.getX(vi);
+        const vy = posAttr.getY(vi);
+        const wx = cx + vx;
+        const wz = cz - vy;
+        const rx = wx - gMidX;
+        const rz = wz - gMidZ;
+        // Signed dist along jump axis and across canyon length
+        const alongJump = (rx * gDx + rz * gDz) / gLen;
+        const acrossCanyon = rx * gNx + rz * gNz;
+        const canyonHalfWidth = 24;
+        const canyonHalfLen = 46;
+        let depth = 0;
+        if (Math.abs(alongJump) < canyonHalfWidth + 14 && Math.abs(acrossCanyon) < canyonHalfLen + 16) {
+          const tW = Math.max(0, 1 - Math.abs(alongJump) / (canyonHalfWidth + 10));
+          const tL = Math.max(0, 1 - Math.max(0, Math.abs(acrossCanyon) - canyonHalfLen * 0.55) / (canyonHalfLen * 0.5 + 12));
+          const smoothW = Math.min(1, tW * 1.45);
+          depth = -58 * smoothW * smoothW * tL;
+        }
+        posAttr.setZ(vi, depth);
+        if (depth < -28) {
+          tmpC.copy(slateCol);
+        } else if (depth < -4) {
+          tmpC.copy(dirtCol).lerp(slateCol, Math.min(1, (-depth - 4) / 24));
+        } else {
+          tmpC.copy(grassCol);
+        }
+        colArr[vi * 3] = tmpC.r;
+        colArr[vi * 3 + 1] = tmpC.g;
+        colArr[vi * 3 + 2] = tmpC.b;
+      }
+      chasmGeo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+      chasmGeo.computeVertexNormals();
+      const chasmMat = dtm(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94 }));
+      const chasmMesh = new THREE.Mesh(chasmGeo, chasmMat);
+      chasmMesh.rotation.x = -Math.PI / 2;
+      chasmMesh.position.set(cx, 0.01, cz);
+      chasmMesh.receiveShadow = true;
+      themeGroup.add(chasmMesh);
+
+      // Deep canyon rushing river far below!
+      const riverMat = dtm(
+        new THREE.MeshStandardMaterial({
+          color: 0x0ea5e9,
+          emissive: 0x0369a1,
+          emissiveIntensity: 0.25,
+          roughness: 0.16,
+          metalness: 0.22,
+        })
+      );
+      const river = new THREE.Mesh(dtg(new THREE.PlaneGeometry(42, 108)), riverMat);
+      river.rotation.x = -Math.PI / 2;
+      river.rotation.z = Math.atan2(gNx, gNz);
+      river.position.set(gMidX, -53.5, gMidZ);
+      themeGroup.add(river);
+    } else {
+      const infieldMat = dtm(
+        new THREE.MeshStandardMaterial({
+          color: infieldColorMap[theme],
+          roughness: theme === 'jelly' ? 0.32 : theme === 'sky' ? 0.94 : theme === 'dessert' ? 0.58 : 0.88,
+        })
+      );
+      const infield = new THREE.Mesh(infieldGeo, infieldMat);
+      infield.rotation.x = -Math.PI / 2;
+      infield.position.set(cx, 0.012, cz);
+      infield.receiveShadow = true;
+      themeGroup.add(infield);
+    }
 
     // 4. Grand Wide Finish Arch Banner with overhead starting gantry lights
     const pillarColors: Record<KartTrackTheme, number> = {
@@ -2975,45 +3813,56 @@ export function buildKartTrack({
       cemetery: 0x264d36,
       sky: 0x3b82d9,
       jelly: 0xa21caf,
+      snow_recta: 0x0284c7,
+      lava_fire: 0xea580c,
+      autumn_jump: 0xb45309,
     };
-    const curStartPt = curve.getPointAt(0);
-    const curStartTan = curve.getTangentAt(0).normalize();
+    const startArchT = activeIsOpen ? 0.015 : 0;
+    const curStartPt = curve.getPointAt(startArchT);
+    const curStartTan = curve.getTangentAt(startArchT).normalize();
     const curStartYaw = Math.atan2(curStartTan.x, curStartTan.z);
-    const archGroup = new THREE.Group();
-    archGroup.position.set(curStartPt.x, 0, curStartPt.z);
-    archGroup.rotation.y = curStartYaw;
     const pillarMat = dtm(
       new THREE.MeshStandardMaterial({ color: pillarColors[theme], roughness: 0.45 })
     );
     const postGeo = dtg(new THREE.CylinderGeometry(0.42, 0.52, 7.6, 10));
-    [-halfW - 1.2, halfW + 1.2].forEach((px) => {
-      const post = new THREE.Mesh(postGeo, pillarMat);
-      post.position.set(px, 3.8, 0);
-      post.castShadow = true;
-      archGroup.add(post);
-    });
     const bannerTex = dtt(createThemedBannerTexture(theme, maxAnisotropy));
     const bannerMat = dtm(
       new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.4 })
     );
-    const banner = new THREE.Mesh(
-      dtg(new THREE.BoxGeometry(trackWidth + 3.4, 2.2, 0.55)),
-      bannerMat
-    );
-    banner.position.set(0, 7.1, 0);
-    addDarkEdges(banner);
-    archGroup.add(banner);
+    const bannerGeo = dtg(new THREE.BoxGeometry(trackWidth + 3.4, 2.2, 0.55));
     const gantryLightMat = dtm(
       new THREE.MeshBasicMaterial({ color: pal.lampGlow, transparent: true, opacity: 0.9 })
     );
     activeGantryLightMat = gantryLightMat;
     const podGeo = dtg(new THREE.SphereGeometry(0.28, 8, 8));
-    for (let lx = -7.5; lx <= 7.5; lx += 3.75) {
-      const pod = new THREE.Mesh(podGeo, gantryLightMat);
-      pod.position.set(lx, 5.85, 0.3);
-      archGroup.add(pod);
+
+    const buildArchAt = (pt: THREE.Vector3, yaw: number) => {
+      const ag = new THREE.Group();
+      ag.position.set(pt.x, pt.y, pt.z);
+      ag.rotation.y = yaw;
+      [-halfW - 1.2, halfW + 1.2].forEach((px) => {
+        const post = new THREE.Mesh(postGeo, pillarMat);
+        post.position.set(px, 3.8, 0);
+        post.castShadow = true;
+        ag.add(post);
+      });
+      const bnr = new THREE.Mesh(bannerGeo, bannerMat);
+      bnr.position.set(0, 7.1, 0);
+      addDarkEdges(bnr);
+      ag.add(bnr);
+      for (let lx = -7.5; lx <= 7.5; lx += 3.75) {
+        const pod = new THREE.Mesh(podGeo, gantryLightMat);
+        pod.position.set(lx, 5.85, 0.3);
+        ag.add(pod);
+      }
+      themeGroup.add(ag);
+    };
+    buildArchAt(curStartPt, curStartYaw);
+    if (activeIsOpen) {
+      const endPt = curve.getPointAt(0.985);
+      const endTan = curve.getTangentAt(0.985).normalize();
+      buildArchAt(endPt, Math.atan2(endTan.x, endTan.z));
     }
-    themeGroup.add(archGroup);
 
     // 5. Trackside Composite Street Lamps with VOLUMETRIC LIGHT CONES on ALL 5 tracks!
     const lampPoleMat = dtm(
@@ -3061,24 +3910,29 @@ export function buildKartTrack({
     const lampPoolGeo = dtg(new THREE.CircleGeometry(5.0, 16));
     const lampConeGeo = dtg(new THREE.ConeGeometry(3.6, 6.25, 12, 1, true));
 
-    const LAMP_COUNT = 26;
+    const LAMP_COUNT = activeIsOpen ? 36 : 26;
     let pointLightsPlaced = 0;
     for (let i = 0; i < LAMP_COUNT; i++) {
-      const t = i / LAMP_COUNT;
+      const t = activeIsOpen ? 0.02 + (i / (LAMP_COUNT - 1)) * 0.96 : i / LAMP_COUNT;
+      if (isTInGap(t)) continue;
       const p = curve.getPointAt(t);
-      const tg = curve.getTangentAt(t).normalize();
+      const tgRaw = curve.getTangentAt(t);
+      const tgHl = Math.max(0.001, Math.hypot(tgRaw.x, tgRaw.z));
+      const tgX = tgRaw.x / tgHl;
+      const tgZ = tgRaw.z / tgHl;
       const side = i % 2 === 0 ? 1 : -1;
-      const nx = -tg.z * side;
-      const nz = tg.x * side;
+      const nx = -tgZ * side;
+      const nz = tgX * side;
       const lx = p.x + nx * (halfW + 2.3);
       const lz = p.z + nz * (halfW + 2.3);
 
       // Skip if overlapping another track segment
       let tooClose = false;
       for (let k = 0; k < 120; k++) {
-        const cp = curve.getPointAt(k / 120);
-        const dtDist = Math.abs(k / 120 - t);
-        if (dtDist < 0.04 || dtDist > 0.96) continue;
+        const kt = activeIsOpen ? k / 119 : k / 120;
+        const dtDist = Math.abs(kt - t);
+        if (dtDist < 0.04 || (!activeIsOpen && dtDist > 0.96)) continue;
+        const cp = curve.getPointAt(kt);
         if ((lx - cp.x) ** 2 + (lz - cp.z) ** 2 < (halfW + 1.4) ** 2) {
           tooClose = true;
           break;
@@ -3087,7 +3941,7 @@ export function buildKartTrack({
       if (tooClose) continue;
 
       const lamp = new THREE.Group();
-      lamp.position.set(lx, 0, lz);
+      lamp.position.set(lx, p.y, lz);
       lamp.rotation.y = Math.atan2(-nx, -nz);
 
       const base = new THREE.Mesh(lampBaseGeo, lampBaseMat);
@@ -3145,30 +3999,36 @@ export function buildKartTrack({
         roughness: 0.3,
       })
     );
-    const SIGN_SAMPLES = 96;
+    const SIGN_SAMPLES = activeIsOpen ? 128 : 96;
     for (let i = 0; i < SIGN_SAMPLES; i++) {
-      const t0 = ((i - 1 + SIGN_SAMPLES) % SIGN_SAMPLES) / SIGN_SAMPLES;
-      const t1 = i / SIGN_SAMPLES;
-      const t2 = ((i + 1) % SIGN_SAMPLES) / SIGN_SAMPLES;
+      if (activeIsOpen && (i === 0 || i === SIGN_SAMPLES - 1)) continue;
+      const t0 = activeIsOpen ? (i - 1) / (SIGN_SAMPLES - 1) : ((i - 1 + SIGN_SAMPLES) % SIGN_SAMPLES) / SIGN_SAMPLES;
+      const t1 = activeIsOpen ? i / (SIGN_SAMPLES - 1) : i / SIGN_SAMPLES;
+      const t2 = activeIsOpen ? (i + 1) / (SIGN_SAMPLES - 1) : ((i + 1) % SIGN_SAMPLES) / SIGN_SAMPLES;
+      if (isTInGap(t1) || isTInGap(t0) || isTInGap(t2)) continue;
       const tg0 = curve.getTangentAt(t0).normalize();
-      const tg1 = curve.getTangentAt(t1).normalize();
+      const tg1Raw = curve.getTangentAt(t1);
+      const tg1Hl = Math.max(0.001, Math.hypot(tg1Raw.x, tg1Raw.z));
+      const tg1X = tg1Raw.x / tg1Hl;
+      const tg1Z = tg1Raw.z / tg1Hl;
       const tg2 = curve.getTangentAt(t2).normalize();
       const crossY = tg0.z * tg2.x - tg0.x * tg2.z;
       const bend = Math.abs(crossY);
       if (bend < 0.16) continue;
       const p = curve.getPointAt(t1);
       const outerSide = crossY > 0 ? 1 : -1;
-      const nx = -tg1.z * outerSide;
-      const nz = tg1.x * outerSide;
+      const nx = -tg1Z * outerSide;
+      const nz = tg1X * outerSide;
       const sx = p.x + nx * (halfW + 2.25);
       const sz = p.z + nz * (halfW + 2.25);
 
       // Avoid placing barriers overlapping another branch of the circuit
       let overlapsRoad = false;
       for (let k = 0; k < 120; k++) {
-        const dtDist = Math.abs(k / 120 - t1);
-        if (dtDist < 0.05 || dtDist > 0.95) continue;
-        const cp = curve.getPointAt(k / 120);
+        const kt = activeIsOpen ? k / 119 : k / 120;
+        const dtDist = Math.abs(kt - t1);
+        if (dtDist < 0.05 || (!activeIsOpen && dtDist > 0.95)) continue;
+        const cp = curve.getPointAt(kt);
         if ((sx - cp.x) ** 2 + (sz - cp.z) ** 2 < (halfW + 1.5) ** 2) {
           overlapsRoad = true;
           break;
@@ -3178,8 +4038,8 @@ export function buildKartTrack({
         // Double-post chevron turn sign on sharper bends
         if (bend >= 0.21) {
           const sign = new THREE.Group();
-          sign.position.set(sx, 0, sz);
-          sign.rotation.y = Math.atan2(-tg1.x, -tg1.z);
+          sign.position.set(sx, p.y, sz);
+          sign.rotation.y = Math.atan2(-tg1X, -tg1Z);
           [-0.75, 0.75].forEach((ox) => {
             const sp = new THREE.Mesh(signPostGeo, lampPoleMat);
             sp.position.set(ox, 1.15, 0);
@@ -3192,7 +4052,7 @@ export function buildKartTrack({
         }
         // Cushioned 3-tier tire stack barrier along outer edge of turns
         const stack = new THREE.Group();
-        stack.position.set(p.x + nx * (halfW + 1.65), 0, p.z + nz * (halfW + 1.65));
+        stack.position.set(p.x + nx * (halfW + 1.65), p.y, p.z + nz * (halfW + 1.65));
         for (let tier = 0; tier < 3; tier++) {
           const tire = new THREE.Mesh(
             tireGeo,
@@ -3209,8 +4069,8 @@ export function buildKartTrack({
         const ax = p.x - nx * (halfW + 0.35);
         const az = p.z - nz * (halfW + 0.35);
         const apex = new THREE.Mesh(apexGeo, apexMat);
-        apex.position.set(ax, 0.16, az);
-        apex.rotation.y = Math.atan2(tg1.x, tg1.z);
+        apex.position.set(ax, p.y + 0.16, az);
+        apex.rotation.y = Math.atan2(tg1X, tg1Z);
         themeGroup.add(apex);
       }
     }
@@ -3237,7 +4097,7 @@ export function buildKartTrack({
       const poolGeo = dtg(new THREE.CircleGeometry(3.8, 12));
       const emberGeo = dtg(new THREE.SphereGeometry(0.28, 6, 6));
 
-      propSpots.forEach(([sx, sz, rot], idx) => {
+      propSpots.forEach(([sx, _sy, sz, rot], idx) => {
         const g = new THREE.Group();
         g.position.set(sx, 0, sz);
         g.rotation.y = rot;
@@ -3303,7 +4163,7 @@ export function buildKartTrack({
       const fishTailGeo = dtg(new THREE.ConeGeometry(0.48, 0.9, 4));
       const fishFinGeo = dtg(new THREE.BoxGeometry(0.08, 0.42, 0.55));
 
-      propSpots.forEach(([sx, sz, rot], idx) => {
+      propSpots.forEach(([sx, _sy, sz, rot], idx) => {
         const g = new THREE.Group();
         g.position.set(sx, 0, sz);
         g.rotation.y = rot;
@@ -3385,7 +4245,7 @@ export function buildKartTrack({
       const cupFrostGeo = dtg(new THREE.SphereGeometry(2.1, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2));
       const sprGeo = dtg(new THREE.BoxGeometry(0.85, 0.24, 0.28));
 
-      propSpots.forEach(([sx, sz, rot], idx) => {
+      propSpots.forEach(([sx, _sy, sz, rot], idx) => {
         const g = new THREE.Group();
         g.position.set(sx, 0, sz);
         g.rotation.y = rot;
@@ -3440,7 +4300,7 @@ export function buildKartTrack({
       const spiderBodyGeo = dtg(new THREE.SphereGeometry(0.45, 8, 8));
       const spiderLegGeo = dtg(new THREE.BoxGeometry(1.3, 0.08, 0.08));
 
-      propSpots.forEach(([sx, sz, rot], idx) => {
+      propSpots.forEach(([sx, _sy, sz, rot], idx) => {
         const g = new THREE.Group();
         g.position.set(sx, 0, sz);
         g.rotation.y = rot;
@@ -3544,7 +4404,7 @@ export function buildKartTrack({
       const wingGeo = dtg(new THREE.BoxGeometry(1.5, 0.08, 0.55));
 
       // Fluffy cloud clusters lining the sky circuit
-      propSpots.forEach(([sx, sz, rot], idx) => {
+      propSpots.forEach(([sx, _sy, sz, rot], idx) => {
         const g = new THREE.Group();
         g.position.set(sx, 0.5 + (idx % 3) * 1.2, sz);
         g.rotation.y = rot;
@@ -3648,7 +4508,7 @@ export function buildKartTrack({
       const dripGeo = dtg(new THREE.SphereGeometry(0.62, 8, 8));
       const bubGeo = dtg(new THREE.SphereGeometry(0.45, 9, 7));
 
-      propSpots.forEach(([sx, sz, rot], idx) => {
+      propSpots.forEach(([sx, _sy, sz, rot], idx) => {
         const g = new THREE.Group();
         g.position.set(sx, 0, sz);
         g.rotation.y = rot;
@@ -3716,6 +4576,371 @@ export function buildKartTrack({
         }
         themeGroup.add(g);
       });
+    } else if (theme === 'snow_recta') {
+      // Towering Snowy Mountains, Snow-Dusted Pine Forests & Falling Snowflakes!
+      const snowPropSpots = collectSafePropSpots(72, 18.5, 42);
+      const mtStoneMat = dtm(new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92 }));
+      const snowMat = dtm(new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xdbeafe, emissiveIntensity: 0.14, roughness: 0.72 }));
+      const trunkMat = dtm(new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.95 }));
+      const pineMat = dtm(new THREE.MeshStandardMaterial({ color: 0x165b33, roughness: 0.85 }));
+      const mtGeo = dtg(new THREE.ConeGeometry(13.5, 28, 7));
+      const mtCapGeo = dtg(new THREE.ConeGeometry(6.8, 13.5, 7));
+      const trunkGeo = dtg(new THREE.CylinderGeometry(0.42, 0.58, 3.2, 6));
+      const pineTierGeo = dtg(new THREE.ConeGeometry(2.8, 4.4, 7));
+      const snowCapTierGeo = dtg(new THREE.ConeGeometry(2.15, 2.1, 7));
+
+      snowPropSpots.forEach(([sx, sy, sz, rot], idx) => {
+        const g = new THREE.Group();
+        g.position.set(sx, sy - 0.6, sz);
+        g.rotation.y = rot;
+        if (idx % 3 === 0) {
+          // Massive snowy alpine peak flanking the mountain descent
+          const peakScale = 0.85 + (idx % 4) * 0.25;
+          const baseMt = new THREE.Mesh(mtGeo, mtStoneMat);
+          baseMt.position.y = 12 * peakScale;
+          baseMt.scale.setScalar(peakScale);
+          const cap = new THREE.Mesh(mtCapGeo, snowMat);
+          cap.position.y = 20.6 * peakScale;
+          cap.scale.setScalar(peakScale);
+          g.add(baseMt, cap);
+        } else {
+          // Snow-dusted pine tree
+          const sc = 0.9 + (idx % 3) * 0.24;
+          const tr = new THREE.Mesh(trunkGeo, trunkMat);
+          tr.position.y = 1.6 * sc;
+          tr.scale.setScalar(sc);
+          const t1 = new THREE.Mesh(pineTierGeo, pineMat);
+          t1.position.y = 4.2 * sc;
+          t1.scale.setScalar(sc);
+          const t2 = new THREE.Mesh(pineTierGeo, pineMat);
+          t2.position.y = 6.6 * sc;
+          t2.scale.setScalar(sc * 0.78);
+          const sCap = new THREE.Mesh(snowCapTierGeo, snowMat);
+          sCap.position.y = 8.4 * sc;
+          sCap.scale.setScalar(sc * 0.78);
+          g.add(tr, t1, t2, sCap);
+        }
+        themeGroup.add(g);
+      });
+
+      // Falling Snowflakes (THREE.Points wrapping smoothly around the lead kart!)
+      const SNOW_COUNT = 360;
+      const snowPos = new Float32Array(SNOW_COUNT * 3);
+      const snowOffsets = new Float32Array(SNOW_COUNT * 3);
+      for (let si = 0; si < SNOW_COUNT; si++) {
+        const ox = (Math.random() - 0.5) * 90;
+        const oy = (Math.random() - 0.2) * 44;
+        const oz = (Math.random() - 0.5) * 90;
+        snowOffsets[si * 3] = ox;
+        snowOffsets[si * 3 + 1] = oy;
+        snowOffsets[si * 3 + 2] = oz;
+        snowPos[si * 3] = ox;
+        snowPos[si * 3 + 1] = 220 + oy;
+        snowPos[si * 3 + 2] = oz;
+      }
+      const snowGeo = dtg(new THREE.BufferGeometry());
+      snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+      const snowPtMat = dtm(
+        new THREE.PointsMaterial({
+          color: 0xffffff,
+          size: 0.72,
+          transparent: true,
+          opacity: 0.88,
+          depthWrite: false,
+        })
+      );
+      const snowPts = new THREE.Points(snowGeo, snowPtMat);
+      snowPts.frustumCulled = false;
+      themeGroup.add(snowPts);
+      activeSnowPoints = snowPts;
+      activeSnowBaseOffsets = snowOffsets;
+    } else if (theme === 'lava_fire') {
+      // Volcano Interior: Caldera walls, lava waterfalls, leaping magma rocks & steam vapor!
+      const calderaMat = dtm(new THREE.MeshStandardMaterial({ color: 0x1c0d0c, roughness: 0.94 }));
+      const obsidianMat = dtm(new THREE.MeshStandardMaterial({ color: 0x2b1210, roughness: 0.65, metalness: 0.18 }));
+      const fallMat = dtm(
+        new THREE.MeshStandardMaterial({
+          color: 0xff5a00,
+          emissive: 0xff2200,
+          emissiveIntensity: 1.45,
+          roughness: 0.2,
+          side: THREE.DoubleSide,
+        })
+      );
+      const steamMat = dtm(
+        new THREE.MeshBasicMaterial({
+          color: 0xffd7b0,
+          transparent: true,
+          opacity: 0.13,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        })
+      );
+      const spireGeo = dtg(new THREE.ConeGeometry(7.2, 24, 6));
+      const fallGeo = dtg(new THREE.PlaneGeometry(4.2, 22));
+      const steamGeo = dtg(new THREE.PlaneGeometry(16, 12));
+
+      propSpots.forEach(([sx, _sy, sz, rot], idx) => {
+        const g = new THREE.Group();
+        g.position.set(sx, 0, sz);
+        g.rotation.y = rot;
+        const sc = 0.85 + (idx % 3) * 0.35;
+        const wall = new THREE.Mesh(spireGeo, idx % 2 === 0 ? calderaMat : obsidianMat);
+        wall.position.y = 11 * sc;
+        wall.scale.set(sc, sc * 1.1, sc);
+        g.add(wall);
+        if (idx % 4 === 0) {
+          // Cascading glowing lava waterfall down the caldera rock wall!
+          const fall = new THREE.Mesh(fallGeo, fallMat);
+          fall.position.set(0, 10 * sc, 4.1 * sc);
+          fall.rotation.x = -0.18;
+          g.add(fall);
+        }
+        themeGroup.add(g);
+      });
+
+      // Towering outer volcanic cavern ring wall framing the interior
+      const cavernRingGeo = dtg(new THREE.CylinderGeometry(186, 166, 68, 28, 1, true));
+      const cavernMat = dtm(
+        new THREE.MeshStandardMaterial({
+          color: 0x240b09,
+          emissive: 0x3b0905,
+          emissiveIntensity: 0.35,
+          roughness: 0.96,
+          side: THREE.BackSide,
+        })
+      );
+      const cavernWall = new THREE.Mesh(cavernRingGeo, cavernMat);
+      cavernWall.position.set(cx, 28, cz);
+      themeGroup.add(cavernWall);
+
+      // 48 Instanced Leaping Magma Rocks & Glowing Sparks!
+      const SPARK_COUNT = 48;
+      const sparkGeo = dtg(new THREE.DodecahedronGeometry(0.45, 0));
+      const sparkMat = dtm(
+        new THREE.MeshBasicMaterial({ color: 0xffaa00 })
+      );
+      const sparkMesh = new THREE.InstancedMesh(sparkGeo, sparkMat, SPARK_COUNT);
+      sparkMesh.frustumCulled = false;
+      for (let i = 0; i < SPARK_COUNT; i++) {
+        const pt = curve.getPointAt((i + 0.5) / SPARK_COUNT);
+        const side = i % 2 === 0 ? 1 : -1;
+        const off = 4 + (i % 5) * 2.2;
+        const tg = curve.getTangentAt((i + 0.5) / SPARK_COUNT).normalize();
+        const bx = pt.x - tg.z * side * off;
+        const bz = pt.z + tg.x * side * off;
+        animatedLavaSparks.push({
+          baseX: bx,
+          baseY: pt.y + 0.2,
+          baseZ: bz,
+          vx: (Math.random() - 0.5) * 4.5,
+          vy: 7.5 + Math.random() * 6.5,
+          vz: (Math.random() - 0.5) * 4.5,
+          phase: Math.random() * 4.0,
+          cycleLen: 1.5 + Math.random() * 1.4,
+          scale: 0.55 + Math.random() * 0.85,
+        });
+      }
+      themeGroup.add(sparkMesh);
+      activeLavaSparkMesh = sparkMesh;
+
+      // 16 Periodic Translucent Heat-Steam Vapor Sheets for atmospheric shimmer
+      for (let i = 0; i < 16; i++) {
+        const pt = curve.getPointAt((i + 0.3) / 16);
+        const sh = new THREE.Mesh(steamGeo, steamMat);
+        sh.position.set(pt.x, pt.y + 5.2, pt.z);
+        sh.rotation.y = (i * Math.PI) / 4;
+        themeGroup.add(sh);
+        animatedSteamSheets.push({
+          mesh: sh,
+          baseY: pt.y + 4.5,
+          baseScaleX: 0.9 + (i % 3) * 0.25,
+          phase: i * 0.85,
+        });
+      }
+    } else if (theme === 'autumn_jump') {
+      // Autumn Mountain Forest + GIANT CANNON across the ravine + Wind-Reactive Falling Leaves!
+      const trunkMat = dtm(new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.94 }));
+      const pineMat = dtm(new THREE.MeshStandardMaterial({ color: 0x1e4d2b, roughness: 0.86 }));
+      const mapleOrange = dtm(new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.78 }));
+      const mapleGold = dtm(new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.78 }));
+      const mapleRed = dtm(new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.78 }));
+      const boulderMat = dtm(new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.92 }));
+      const trunkGeo = dtg(new THREE.CylinderGeometry(0.42, 0.62, 3.6, 6));
+      const canopyGeo = dtg(new THREE.DodecahedronGeometry(2.6, 1));
+      const pineGeo = dtg(new THREE.ConeGeometry(2.7, 5.2, 7));
+      const rockGeo = dtg(new THREE.DodecahedronGeometry(2.1, 0));
+
+      propSpots.forEach(([sx, _sy, sz, rot], idx) => {
+        const g = new THREE.Group();
+        g.position.set(sx, 0, sz);
+        g.rotation.y = rot;
+        const kind = idx % 5;
+        if (kind === 4) {
+          const rk = new THREE.Mesh(rockGeo, boulderMat);
+          rk.scale.set(1.2, 0.75, 1.0);
+          rk.position.y = 0.9;
+          g.add(rk);
+        } else if (kind === 3) {
+          const tr = new THREE.Mesh(trunkGeo, trunkMat);
+          tr.position.y = 1.8;
+          const p1 = new THREE.Mesh(pineGeo, pineMat);
+          p1.position.y = 4.4;
+          const p2 = new THREE.Mesh(pineGeo, pineMat);
+          p2.scale.setScalar(0.75);
+          p2.position.y = 7.1;
+          g.add(tr, p1, p2);
+        } else {
+          const tr = new THREE.Mesh(trunkGeo, trunkMat);
+          tr.position.y = 1.8;
+          const cMat = kind === 0 ? mapleOrange : kind === 1 ? mapleGold : mapleRed;
+          const c1 = new THREE.Mesh(canopyGeo, cMat);
+          c1.scale.set(1.15, 0.9, 1.05);
+          c1.position.y = 4.9;
+          const c2 = new THREE.Mesh(canopyGeo, kind === 0 ? mapleGold : mapleOrange);
+          c2.scale.setScalar(0.68);
+          c2.position.set(1.2, 5.9, 0.5);
+          g.add(tr, c1, c2);
+        }
+        themeGroup.add(g);
+      });
+
+      // Giant Composite Cannon spanning the ravine chasm!
+      if (activeGapStartT >= 0 && activeGapEndT >= 0) {
+        const pEntry = curve.getPointAt(activeGapStartT);
+        const pExit = curve.getPointAt(activeGapEndT);
+        const dx = pExit.x - pEntry.x;
+        const dz = pExit.z - pEntry.z;
+        const exitYaw = Math.atan2(dx, dz);
+        const cannonMat = dtm(new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.38, metalness: 0.78 }));
+        const brassMat = dtm(new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.32, metalness: 0.72 }));
+        const vortexMat = dtm(
+          new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+        );
+        const vortexCyanMat = dtm(
+          new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.7, side: THREE.DoubleSide })
+        );
+
+        const cGroup = new THREE.Group();
+        cGroup.position.set(pEntry.x, pEntry.y, pEntry.z);
+        cGroup.rotation.y = exitYaw;
+
+        // Heavy timber & iron carriage base
+        const base = new THREE.Mesh(dtg(new THREE.BoxGeometry(14.5, 2.2, 10.5)), trunkMat);
+        base.position.set(0, 1.1, 0);
+        cGroup.add(base);
+
+        // Giant barrel angled sharply across the chasm!
+        const barrelPivot = new THREE.Group();
+        barrelPivot.position.set(0, 3.8, -0.5);
+        barrelPivot.rotation.x = -0.62;
+        const barrel = new THREE.Mesh(dtg(new THREE.CylinderGeometry(5.6, 4.2, 13.5, 18, 1, true)), cannonMat);
+        barrel.rotation.x = Math.PI / 2;
+        barrel.position.set(0, 0, 2.6);
+        const barrelBack = new THREE.Mesh(dtg(new THREE.SphereGeometry(4.2, 14, 12)), cannonMat);
+        barrelBack.position.set(0, 0, -4.1);
+        const rimFront = new THREE.Mesh(dtg(new THREE.TorusGeometry(5.6, 0.55, 10, 20)), brassMat);
+        rimFront.position.set(0, 0, 9.2);
+        const rimMid = new THREE.Mesh(dtg(new THREE.TorusGeometry(4.9, 0.42, 10, 20)), brassMat);
+        rimMid.position.set(0, 0, 2.2);
+        barrelPivot.add(barrel, barrelBack, rimFront, rimMid);
+        cGroup.add(barrelPivot);
+
+        // Pulsing suction vortex rings drawing players straight into the mouth!
+        for (let vi = 0; vi < 3; vi++) {
+          const vRing = new THREE.Mesh(
+            dtg(new THREE.TorusGeometry(4.8 - vi * 0.9, 0.24, 8, 22)),
+            vi % 2 === 0 ? vortexMat : vortexCyanMat
+          );
+          vRing.position.set(0, 2.6 + vi * 0.35, -3.5 + vi * 2.2);
+          cGroup.add(vRing);
+          activeCannonVortex.push(vRing);
+        }
+        themeGroup.add(cGroup);
+
+        // Target bullseye landing cushion pad on opposite cliff!
+        const targetGroup = new THREE.Group();
+        targetGroup.position.set(pExit.x, pExit.y + 0.08, pExit.z);
+        const padOuter = new THREE.Mesh(
+          dtg(new THREE.CylinderGeometry(7.2, 7.6, 0.16, 20)),
+          dtm(new THREE.MeshBasicMaterial({ color: 0xf59e0b }))
+        );
+        const padInner = new THREE.Mesh(
+          dtg(new THREE.CylinderGeometry(3.8, 3.8, 0.2, 16)),
+          dtm(new THREE.MeshBasicMaterial({ color: 0xffffff }))
+        );
+        targetGroup.add(padOuter, padInner);
+        themeGroup.add(targetGroup);
+
+        activeCannonZone = {
+          entryX: pEntry.x,
+          entryY: pEntry.y,
+          entryZ: pEntry.z,
+          entryRadius: 9.2,
+          exitX: pExit.x,
+          exitY: pExit.y,
+          exitZ: pExit.z,
+          exitYaw,
+          exitT: activeGapEndT + 0.012,
+          peakY: Math.max(pEntry.y, pExit.y) + 46,
+          flightDuration: 1.95,
+        };
+      }
+
+      // 160 Instanced Wind-Reactive Autumn Leaves resting on the asphalt!
+      const LEAF_COUNT = 160;
+      const leafGeo = dtg(new THREE.PlaneGeometry(0.95, 0.62));
+      const leafMat = dtm(new THREE.MeshStandardMaterial({ roughness: 0.72, side: THREE.DoubleSide }));
+      const leavesMesh = new THREE.InstancedMesh(leafGeo, leafMat, LEAF_COUNT);
+      leavesMesh.frustumCulled = false;
+      const leafPalette = [
+        new THREE.Color(0xea580c),
+        new THREE.Color(0xf59e0b),
+        new THREE.Color(0xdc2626),
+        new THREE.Color(0xfacc15),
+        new THREE.Color(0xc2410c),
+      ];
+      for (let li = 0; li < LEAF_COUNT; li++) {
+        let lt = (li + 0.35) / LEAF_COUNT;
+        if (isTInGap(lt)) lt = (lt + 0.08) % 1;
+        const lp = curve.getPointAt(lt);
+        const ltg = curve.getTangentAt(lt).normalize();
+        const lane = ((li * 37) % 100) / 100 * 2 - 1;
+        const off = lane * (halfW - 1.3);
+        const lx = lp.x - ltg.z * off;
+        const lz = lp.z + ltg.x * off;
+        const ly = lp.y + 0.14;
+        const ry = Math.random() * Math.PI * 2;
+        const sc = 0.75 + Math.random() * 0.65;
+        activeLeavesData.push({
+          bx: lx,
+          by: ly,
+          bz: lz,
+          x: lx,
+          y: ly,
+          z: lz,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          rx: -Math.PI / 2,
+          ry,
+          rz: 0,
+          vrx: 0,
+          vry: 0,
+          sc,
+          disturbed: false,
+        });
+        _tmpDummy.position.set(lx, ly, lz);
+        _tmpDummy.rotation.set(-Math.PI / 2, ry, 0);
+        _tmpDummy.scale.setScalar(sc);
+        _tmpDummy.updateMatrix();
+        leavesMesh.setMatrixAt(li, _tmpDummy.matrix);
+        leavesMesh.setColorAt(li, leafPalette[li % leafPalette.length]);
+      }
+      leavesMesh.instanceMatrix.needsUpdate = true;
+      if (leavesMesh.instanceColor) leavesMesh.instanceColor.needsUpdate = true;
+      themeGroup.add(leavesMesh);
+      activeLeavesMesh = leavesMesh;
     }
 
     // Apply current dynamic day/afternoon/night mood to all lamps & sun immediately
@@ -3839,21 +5064,53 @@ export function buildKartTrack({
         missilePickups[i].group.visible = true;
       }
     },
+    get isOpenTrack() {
+      return activeIsOpen;
+    },
+    get defaultLaps() {
+      return activeIsOpen ? 1 : 3;
+    },
+    get cannonZone() {
+      return activeCannonZone;
+    },
     getStartTransform: (slotIndex: number) => {
       const s = Math.max(0, Math.min(3, Math.floor(slotIndex)));
       const row = Math.floor(s / 2);
       const col = s % 2 === 0 ? -1 : 1;
-      const pt = curve.getPointAt(0);
-      const tan = curve.getTangentAt(0).normalize();
-      const nx = -tan.z;
-      const nz = tan.x;
+      const startT = activeIsOpen ? 0.015 : 0;
+      const pt = curve.getPointAt(startT);
+      const tanRaw = curve.getTangentAt(startT);
+      const hl = Math.max(0.001, Math.hypot(tanRaw.x, tanRaw.z));
+      const tx = tanRaw.x / hl;
+      const tz = tanRaw.z / hl;
+      const nx = -tz;
+      const nz = tx;
       const laneOffset = col * 4.6;
       const backOffset = 3.6 + row * 5.2;
+      const backPt = activeIsOpen
+        ? curve.getPointAt(Math.max(0.001, startT - backOffset / Math.max(100, curve.getLength())))
+        : pt;
       return {
-        x: pt.x + nx * laneOffset - tan.x * backOffset,
-        z: pt.z + nz * laneOffset - tan.z * backOffset,
-        yaw: Math.atan2(tan.x, tan.z),
+        x: pt.x + nx * laneOffset - tx * backOffset,
+        y: activeIsOpen ? backPt.y : pt.y,
+        z: pt.z + nz * laneOffset - tz * backOffset,
+        yaw: Math.atan2(tx, tz),
       };
+    },
+    getGroundYAt: (x: number, z: number) => {
+      if (!activeIsOpen && currentTheme !== 'autumn_jump') return 0;
+      let bestIdx = 0;
+      let bestDistSq = Infinity;
+      for (let i = 0; i < LUT_N; i++) {
+        const dx = x - lutPts[i].x;
+        const dz = z - lutPts[i].z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestDistSq) {
+          bestDistSq = d2;
+          bestIdx = i;
+        }
+      }
+      return lutPts[bestIdx]?.y ?? 0;
     },
     sampleProgressAt: (x: number, z: number) => {
       let bestIdx = 0;
@@ -3867,16 +5124,25 @@ export function buildKartTrack({
           bestIdx = i;
         }
       }
+      const bestT = activeIsOpen ? bestIdx / Math.max(1, LUT_N - 1) : bestIdx / LUT_N;
       return {
-        t: bestIdx / LUT_N,
+        t: bestT,
         distToCenter: Math.sqrt(bestDistSq),
         closestX: lutPts[bestIdx].x,
+        closestY: lutPts[bestIdx].y,
         closestZ: lutPts[bestIdx].z,
         tangentX: lutTans[bestIdx].x,
         tangentZ: lutTans[bestIdx].z,
+        pitch: lutPitches[bestIdx] ?? 0,
+        bank: lutBanks[bestIdx] ?? 0,
+        inGap: isTInGap(bestT),
       };
     },
-    update: (elapsed: number, dt = 0.016) => {
+    update: (
+      elapsed: number,
+      dt = 0.016,
+      kartPositions?: Array<{ x: number; y: number; z: number; speed: number }>
+    ) => {
       for (let i = 0; i < tomatoPickups.length; i++) {
         const tp = tomatoPickups[i];
         if (tp.respawnTimer > 0) {
@@ -3974,6 +5240,132 @@ export function buildKartTrack({
         const jl = animatedJellies[i];
         const w = Math.sin(elapsed * jl.speed + jl.phase) * 0.085;
         jl.obj.scale.set(jl.baseSX * (1 + w), jl.baseSY * (1 - w * 1.25), jl.baseSZ * (1 + w));
+      }
+
+      // LAVA FIRE: Scrolling animated magma road, glowing pulse, inflating bubble ramps, leaping rocks & steam!
+      if (currentTheme === 'lava_fire') {
+        if (activeRoadTex) activeRoadTex.offset.y = -(elapsed * 0.14) % 1;
+        if (activeRoadMat) {
+          activeRoadMat.emissiveIntensity = 0.85 + Math.sin(elapsed * 2.8) * 0.25;
+        }
+        for (let i = 0; i < animatedLavaBubbles.length; i++) {
+          const lb = animatedLavaBubbles[i];
+          const wave = 0.5 + 0.5 * Math.sin(elapsed * lb.speed + lb.phase);
+          const scY = 0.1 + wave * 1.25;
+          const scXZ = 0.72 + wave * 0.36;
+          lb.ramp.dynamicScaleY = scY;
+          lb.mesh.scale.set(scXZ, scY, scXZ * 1.05);
+          lb.glowRing.scale.setScalar(0.85 + wave * 0.38);
+          (lb.glowRing.material as THREE.MeshBasicMaterial).opacity = 0.35 + wave * 0.55;
+        }
+        if (activeLavaSparkMesh) {
+          for (let i = 0; i < animatedLavaSparks.length; i++) {
+            const sp = animatedLavaSparks[i];
+            const tau = (elapsed + sp.phase) % sp.cycleLen;
+            const px = sp.baseX + sp.vx * tau;
+            const py = sp.baseY + sp.vy * tau - 5.2 * tau * tau;
+            const pz = sp.baseZ + sp.vz * tau;
+            _tmpDummy.position.set(px, Math.max(-5, py), pz);
+            _tmpDummy.rotation.set(elapsed * 3 + i, elapsed * 2.2, 0);
+            _tmpDummy.scale.setScalar(py > sp.baseY - 0.5 ? sp.scale : 0.001);
+            _tmpDummy.updateMatrix();
+            activeLavaSparkMesh.setMatrixAt(i, _tmpDummy.matrix);
+          }
+          activeLavaSparkMesh.instanceMatrix.needsUpdate = true;
+        }
+        for (let i = 0; i < animatedSteamSheets.length; i++) {
+          const sh = animatedSteamSheets[i];
+          const cyc = (elapsed * 0.32 + sh.phase) % 1;
+          sh.mesh.position.y = sh.baseY + cyc * 14;
+          const wave = Math.sin(elapsed * 2.4 + sh.phase) * 0.16;
+          sh.mesh.scale.set(sh.baseScaleX * (1 + wave), 1 + cyc * 0.65, 1);
+          sh.mesh.rotation.z = wave * 0.6;
+        }
+      }
+
+      // SNOW RECTA: Wrapping snowfall centered around the lead kart!
+      if (currentTheme === 'snow_recta' && activeSnowPoints && activeSnowBaseOffsets) {
+        const lead = kartPositions && kartPositions.length > 0 ? kartPositions[0] : null;
+        const cxS = lead ? lead.x : 0;
+        const cyS = lead ? lead.y + 8 : 220;
+        const czS = lead ? lead.z : 0;
+        const pos = activeSnowPoints.geometry.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < pos.count; i++) {
+          const ox = activeSnowBaseOffsets[i * 3];
+          const oy = activeSnowBaseOffsets[i * 3 + 1];
+          const oz = activeSnowBaseOffsets[i * 3 + 2];
+          const fallY = ((oy - elapsed * 10.5) % 44 + 44) % 44 - 14;
+          const driftX = ox + Math.sin(elapsed * 1.4 + i * 0.7) * 2.8;
+          const driftZ = oz + Math.cos(elapsed * 1.1 + i * 0.5) * 2.4;
+          pos.setXYZ(i, cxS + driftX, cyS + fallY, czS + driftZ);
+        }
+        pos.needsUpdate = true;
+      }
+
+      // AUTUMN JUMP: Swirling cannon vortex rings + wind-reactive scattering autumn leaves!
+      if (currentTheme === 'autumn_jump') {
+        for (let i = 0; i < activeCannonVortex.length; i++) {
+          const vr = activeCannonVortex[i];
+          vr.rotation.z = elapsed * (3.2 + i * 0.8);
+          const sc = 0.88 + 0.18 * Math.sin(elapsed * 5.2 + i * 1.4);
+          vr.scale.setScalar(sc);
+        }
+        if (activeLeavesMesh && activeLeavesData.length > 0) {
+          let dirty = false;
+          for (let i = 0; i < activeLeavesData.length; i++) {
+            const lf = activeLeavesData[i];
+            if (kartPositions && kartPositions.length > 0) {
+              for (let k = 0; k < kartPositions.length; k++) {
+                const kp = kartPositions[k];
+                if (kp.speed < 2.5) continue;
+                const dx = lf.x - kp.x;
+                const dz = lf.z - kp.z;
+                const d2 = dx * dx + dz * dz;
+                if (d2 < 6.8 * 6.8 && Math.abs(lf.y - kp.y) < 3.6) {
+                  const inv = 1 / Math.max(0.5, Math.sqrt(d2));
+                  const push = Math.min(18, 4.5 + kp.speed * 0.35);
+                  lf.vx += dx * inv * push + (Math.random() - 0.5) * 5;
+                  lf.vy += 4.2 + Math.random() * 4.5;
+                  lf.vz += dz * inv * push + (Math.random() - 0.5) * 5;
+                  lf.vrx = (Math.random() - 0.5) * 9;
+                  lf.vry = (Math.random() - 0.5) * 9;
+                  lf.disturbed = true;
+                  dirty = true;
+                }
+              }
+            }
+            if (lf.disturbed) {
+              lf.vy -= 7.2 * dt;
+              lf.vx *= 1 - Math.min(0.6, 1.4 * dt);
+              lf.vz *= 1 - Math.min(0.6, 1.4 * dt);
+              lf.x += lf.vx * dt;
+              lf.y += lf.vy * dt;
+              lf.z += lf.vz * dt;
+              lf.rx += lf.vrx * dt;
+              lf.ry += lf.vry * dt;
+              if (lf.y <= lf.by) {
+                lf.y = lf.by;
+                lf.vx = 0;
+                lf.vy = 0;
+                lf.vz = 0;
+                lf.rx = -Math.PI / 2;
+                lf.disturbed = false;
+                // Gradually drift back to home spot after big wind bursts
+                if ((lf.x - lf.bx) ** 2 + (lf.z - lf.bz) ** 2 > 18 * 18) {
+                  lf.x = lf.bx;
+                  lf.z = lf.bz;
+                }
+              }
+              _tmpDummy.position.set(lf.x, lf.y, lf.z);
+              _tmpDummy.rotation.set(lf.rx, lf.ry, lf.rz);
+              _tmpDummy.scale.setScalar(lf.sc);
+              _tmpDummy.updateMatrix();
+              activeLeavesMesh.setMatrixAt(i, _tmpDummy.matrix);
+              dirty = true;
+            }
+          }
+          if (dirty) activeLeavesMesh.instanceMatrix.needsUpdate = true;
+        }
       }
     },
     dispose: () => {

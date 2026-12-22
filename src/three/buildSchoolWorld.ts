@@ -218,7 +218,8 @@ export interface SchoolWorld {
     elapsed: number,
     activeSeesawId?: string | null,
     seesawBoostPhase?: number,
-    focusZ?: number
+    focusZ?: number,
+    kartPositions?: Array<{ x: number; y: number; z: number; speed: number }>
   ) => void;
   updateDayCycleLamps: (cycle: CampusDayCycle, elapsed: number) => void;
   updateWorldCulling: (
@@ -2670,10 +2671,11 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       elapsed: number,
       activeSeesawId?: string | null,
       seesawBoostPhase = 0,
-      focusZ?: number
+      focusZ?: number,
+      kartPositions?: Array<{ x: number; y: number; z: number; speed: number }>
     ) => {
       if (isolatedMode === 'race') {
-        kartTrack.update(elapsed, dt);
+        kartTrack.update(elapsed, dt, kartPositions);
         return;
       }
       if (isolatedMode === 'parkour') {
@@ -2715,7 +2717,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       parkSystem.update(dt, elapsed, activeSeesawId, seesawBoostPhase);
       collectiblesAndShop.update(dt, elapsed);
       soccerField.update(elapsed);
-      kartTrack.update(elapsed, dt);
+      kartTrack.update(elapsed, dt, kartPositions);
       findRabbit.update(elapsed);
       parkour.update(elapsed);
     },
