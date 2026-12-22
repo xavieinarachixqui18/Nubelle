@@ -3,11 +3,14 @@ import { Volume2, VolumeX, X } from 'lucide-react';
 import type { CharacterId } from '../three/buildBlackDogModel';
 import type { KartTrackTheme } from '../three/buildKartTrack';
 import {
+  CHAR_COMBO_SEQUENCES,
   drawEnergyOrb32,
   drawFighterSprite32,
   FIGHTER_META,
   FIGHTER_ROSTER,
+  STRIKE_SPECS,
   type FighterPose,
+  type StrikeMoveKind,
 } from '../utils/fighterSprites32';
 import {
   drawFighterStage32,
@@ -315,12 +318,16 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
   const [hudUltra, setHudUltra] = useState({ p1: 25, p2: 25 });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const joystickBaseRef = useRef<HTMLDivElement | null>(null);
+  const joystickKnobRef = useRef<HTMLDivElement | null>(null);
+  const joystickJumpLockRef = useRef(false);
   const keysRef = useRef<Record<string, boolean>>({});
   const touchMoveRef = useRef<{ left: boolean; right: boolean; down: boolean }>({
     left: false,
     right: false,
     down: false,
   });
+  const [joyActive, setJoyActive] = useState(false);
   const orbIdRef = useRef(1);
   const netSeqRef = useRef(0);
   const netSendTimerRef = useRef(0);
@@ -448,23 +455,31 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
   };
 
   const triggerStrike = useCallback(
-    (attacker: FighterState, isLocalActor: boolean) => {
+    (attacker: FighterState, isLocalActor: boolean, forcedStep?: number) => {
       const g = gameRef.current;
       if (!g || g.phase !== 'fight' || attacker.hitstun > 0 || attacker.blockstun > 0) return;
       if (attacker.pose === 'ultra_charge' || attacker.pose === 'throw' || attacker.pose === 'grab') return;
 
-      // Chain up to 3 distinct fast strikes!
-      if (attacker.poseTimer > 0.08 && attacker.comboWindow <= 0) return;
-      const nextStep = attacker.comboWindow > 0 ? Math.min(3, attacker.comboStep + 1) : 1;
+      // Per-character 4-hit varied combo: golpe corto, golpe largo, patada, giro y patada!
+      if (forcedStep === undefined && attacker.poseTimer > 0.09 && attacker.comboWindow <= 0) return;
+      const seq = CHAR_COMBO_SEQUENCES[attacker.char];
+      const nextStep =
+        forcedStep !== undefined
+          ? Math.max(1, Math.min(seq.length, forcedStep))
+          : attacker.comboWindow > 0
+            ? (attacker.comboStep % seq.length) + 1
+            : 1;
+      const moveKind: StrikeMoveKind = seq[nextStep - 1] || 'short_punch';
+      const spec = STRIKE_SPECS[moveKind];
+
       attacker.comboStep = nextStep;
       attacker.hitConfirmed = false;
-      attacker.pose =
-        nextStep === 1 ? 'jab1' : nextStep === 2 ? 'hook2' : 'finisher3';
-      attacker.poseTimer = nextStep === 1 ? 0.19 : nextStep === 2 ? 0.23 : 0.34;
-      attacker.comboWindow = nextStep < 3 ? 0.48 : 0;
-      attacker.vx = attacker.facing * (nextStep === 3 ? 310 : 165);
-      if (nextStep === 3 && attacker.y <= 4) {
-        attacker.vy = 520;
+      attacker.pose = moveKind;
+      attacker.poseTimer = spec.duration;
+      attacker.comboWindow = nextStep < seq.length ? 0.54 : 0;
+      attacker.vx = attacker.facing * spec.lungeVx;
+      if (spec.launchVy > 0 && attacker.y <= 6) {
+        attacker.vy = spec.launchVy;
       }
       if (isLocalActor && isOnline) {
         onSendAction?.({ kind: 'strike', step: nextStep });
@@ -481,7 +496,7 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
       attacker.pose = 'grab';
       attacker.poseTimer = 0.3;
       attacker.hitConfirmed = false;
-      attacker.vx = attacker.facing * 430;
+      attacker.vx = attacker.facing * 440;
       if (isLocalActor && isOnline) {
         onSendAction?.({ kind: 'grab' });
       }
@@ -494,29 +509,40 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
       const g = gameRef.current;
       if (!g) return;
       const meta = FIGHTER_META[owner.char];
+      const chestY = GROUND_Y - owner.y - 104;
       g.orbs.push({
         id: orbIdRef.current++,
         ownerIsP1,
         char: owner.char,
-        x: owner.x + owner.facing * 64,
-        y: GROUND_Y - owner.y - 68,
-        vx: owner.facing * (isUltra ? 760 : 540),
+        x: owner.x + owner.facing * (isUltra ? 82 : 68),
+        y: chestY,
+        vx: owner.facing * (isUltra ? 820 : 560),
         vy: 0,
         facing: owner.facing,
-        radius: isUltra ? 52 : 28,
-        damage: isUltra ? 265 : 105,
+        radius: isUltra ? 92 : 31,
+        damage: isUltra ? 345 : 108,
         isUltra,
-        life: 2.3,
+        life: 2.5,
         age: 0,
       });
       spawnBurst(
-        owner.x + owner.facing * 60,
-        GROUND_Y - owner.y - 68,
+        owner.x + owner.facing * 72,
+        chestY,
         isUltra ? meta.ultraColor : meta.auraColor,
-        isUltra ? 26 : 12,
-        isUltra ? 480 : 280,
+        isUltra ? 48 : 14,
+        isUltra ? 680 : 300,
         true
       );
+      if (isUltra) {
+        spawnBurst(
+          owner.x + owner.facing * 72,
+          chestY,
+          '#ffffff',
+          24,
+          520,
+          true
+        );
+      }
       fightAudio.playEnergy(isUltra, audioOn, volume);
     },
     [audioOn, volume]
@@ -552,20 +578,21 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
       const meta = FIGHTER_META[attacker.char];
       attacker.ultra = 0;
       attacker.pose = 'ultra_charge';
-      attacker.poseTimer = 1.05;
+      attacker.poseTimer = 1.25;
       attacker.ultraFirePending = true;
-      attacker.invuln = 0.9;
+      attacker.invuln = 1.15;
       attacker.vx = 0;
-      g.ultraFreeze = 0.85;
-      g.speedLinesTimer = 1.05;
+      g.ultraFreeze = 1.02;
+      g.speedLinesTimer = 1.45;
       g.speedLinesColor = meta.ultraColor;
-      g.shake = 18;
+      g.shake = 26;
       g.ultraBanner = {
         char: attacker.char,
         name: meta.ultraName,
         isP1: attacker === g.p1,
       };
-      spawnBurst(attacker.x, GROUND_Y - attacker.y - 68, meta.ultraColor, 34, 520, true);
+      spawnBurst(attacker.x, GROUND_Y - attacker.y - 102, meta.ultraColor, 48, 660, true);
+      spawnBurst(attacker.x, GROUND_Y - attacker.y - 102, '#fff59e', 24, 480, true);
       fightAudio.playEnergy(true, audioOn, volume);
       if (isLocalActor && isOnline) {
         onSendAction?.({ kind: 'ultra' });
@@ -703,7 +730,7 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
         const opp = localIsP1 ? g.p2 : g.p1;
         while (remoteActionQueueRef.current.length > 0) {
           const act = remoteActionQueueRef.current.shift()!;
-          if (act.kind === 'strike') triggerStrike(opp, false);
+          if (act.kind === 'strike') triggerStrike(opp, false, act.step);
           else if (act.kind === 'grab') triggerGrab(opp, false);
           else if (act.kind === 'energy') {
             opp.pose = 'energy';
@@ -723,12 +750,12 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
         dt = 0;
         if (g.ultraFreeze <= 0) {
           g.ultraBanner = null;
-          // Fire pending Ultra energy blast!
+          // Fire pending Giant Ultra energy blast!
           [g.p1, g.p2].forEach((f, idx) => {
             if (f.ultraFirePending) {
               f.ultraFirePending = false;
               fireEnergyOrb(f, idx === 0, true);
-              g.shake = 20;
+              g.shake = 28;
             }
           });
         }
@@ -841,16 +868,16 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
             g.aiThinkTimer = 0.24 + Math.random() * 0.25;
             if (opp.ultra >= 100 && Math.random() < 0.65) {
               triggerUltra(opp, false);
-            } else if (dist > 310 && Math.random() < 0.45) {
+            } else if (dist > 330 && Math.random() < 0.45) {
               triggerEnergy(opp, false);
-            } else if (dist < 130 && Math.random() < 0.34) {
+            } else if (dist < 138 && Math.random() < 0.34) {
               triggerGrab(opp, false);
-            } else if (dist < 155 && Math.random() < 0.68) {
+            } else if (dist < 185 && Math.random() < 0.72) {
               triggerStrike(opp, false);
-            } else if (me.poseTimer > 0 && dist < 175 && Math.random() < 0.5) {
+            } else if (me.poseTimer > 0 && dist < 195 && Math.random() < 0.5) {
               g.aiIntent = 'block';
             } else {
-              g.aiIntent = dist > 140 ? 'approach' : Math.random() < 0.35 ? 'retreat' : 'approach';
+              g.aiIntent = dist > 155 ? 'approach' : Math.random() < 0.35 ? 'retreat' : 'approach';
             }
           }
           if (opp.hitstun <= 0 && opp.blockstun <= 0 && opp.poseTimer <= 0) {
@@ -898,29 +925,29 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
             }
           }
 
-          // Active strike hitboxes (3-hit combo!)
-          if (
-            g.phase === 'fight' &&
-            !f.hitConfirmed &&
-            (f.pose === 'jab1' || f.pose === 'hook2' || f.pose === 'finisher3')
-          ) {
+          // Active strike hitboxes (Per-character 4-hit varied combo: short_punch, long_punch, kick, spin_kick!)
+          const isStrikePose =
+            f.pose === 'short_punch' ||
+            f.pose === 'long_punch' ||
+            f.pose === 'kick' ||
+            f.pose === 'spin_kick';
+          if (g.phase === 'fight' && !f.hitConfirmed && isStrikePose) {
+            const spec = STRIKE_SPECS[f.pose as StrikeMoveKind];
             const dx = (other.x - f.x) * f.facing;
             const dy = Math.abs(other.y - f.y);
-            const reach = f.pose === 'finisher3' ? 148 : f.pose === 'hook2' ? 132 : 118;
-            if (dx > 8 && dx < reach && dy < 102) {
+            if (dx > 6 && dx < spec.reach && dy < 135) {
               f.hitConfirmed = true;
-              const isFinisher = f.pose === 'finisher3';
               applyHit(
                 f,
                 other,
-                f.pose === 'jab1' ? 52 : f.pose === 'hook2' ? 74 : 118,
-                f.facing * (isFinisher ? 540 : 195),
-                isFinisher ? 520 : 110,
-                isFinisher,
-                isFinisher ? 15 : 9,
-                isFinisher ? 11 : 6,
+                spec.damage,
+                f.facing * spec.knockVx,
+                spec.knockVy,
+                spec.heavy,
+                spec.ultraAtk,
+                spec.ultraDef,
                 (f.x + other.x) * 0.5,
-                GROUND_Y - other.y - 68,
+                GROUND_Y - other.y - 102,
                 FIGHTER_META[f.char].accentColor
               );
             }
@@ -929,7 +956,7 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
           // Active anime-style GRAB & THROW!
           if (g.phase === 'fight' && !f.hitConfirmed && f.pose === 'grab') {
             const dx = (other.x - f.x) * f.facing;
-            if (dx > -10 && dx < 118 && other.y < 36) {
+            if (dx > -12 && dx < 134 && other.y < 44) {
               f.hitConfirmed = true;
               f.pose = 'throw';
               f.poseTimer = 0.56;
@@ -951,17 +978,18 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
                 18,
                 14,
                 (f.x + other.x) * 0.5,
-                GROUND_Y - 76,
+                GROUND_Y - 106,
                 '#ffffff'
               );
             }
           }
 
-          // Motion afterimages during high-speed throws, finishers & ultra dashes
+          // Motion afterimages during high-speed throws, long punches, spin kicks & ultra dashes
           if (
             Math.abs(f.vx) > 460 ||
             f.pose === 'throw' ||
-            f.pose === 'finisher3' ||
+            f.pose === 'spin_kick' ||
+            f.pose === 'long_punch' ||
             f.pose === 'ultra_charge'
           ) {
             if (Math.random() < 0.65) {
@@ -1015,9 +1043,9 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
           }
         });
 
-        // Prevent fighter overlap
-        const overlap = 68 - Math.abs(g.p2.x - g.p1.x);
-        if (overlap > 0 && Math.abs(g.p2.y - g.p1.y) < 76) {
+        // Prevent taller fighter overlap
+        const overlap = 82 - Math.abs(g.p2.x - g.p1.x);
+        if (overlap > 0 && Math.abs(g.p2.y - g.p1.y) < 110) {
           const push = overlap * 0.5;
           if (g.p1.x <= g.p2.x) {
             g.p1.x -= push;
@@ -1035,37 +1063,37 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
           o.x += o.vx * dt;
           o.y += o.vy * dt;
           // Trailing particle stream
-          if (Math.random() < (o.isUltra ? 0.95 : 0.65)) {
+          if (Math.random() < (o.isUltra ? 1 : 0.65)) {
             g.particles.push({
-              x: o.x - o.facing * o.radius * 0.4,
-              y: o.y + (Math.random() - 0.5) * o.radius * 0.9,
-              vx: -o.facing * (40 + Math.random() * 90),
-              vy: (Math.random() - 0.5) * 80,
-              size: o.isUltra ? 9 : 5,
+              x: o.x - o.facing * o.radius * 0.45,
+              y: o.y + (Math.random() - 0.5) * o.radius * 1.15,
+              vx: -o.facing * (60 + Math.random() * 140),
+              vy: (Math.random() - 0.5) * 110,
+              size: o.isUltra ? 14 : 5,
               color: o.isUltra
                 ? FIGHTER_META[o.char].ultraColor
                 : FIGHTER_META[o.char].auraColor,
-              life: 0.25,
+              life: o.isUltra ? 0.36 : 0.25,
               age: 0,
-              shape: 'circle',
+              shape: o.isUltra && Math.random() < 0.45 ? 'spark' : 'circle',
             });
           }
           const target = o.ownerIsP1 ? g.p2 : g.p1;
           const shooter = o.ownerIsP1 ? g.p1 : g.p2;
-          const tcy = GROUND_Y - target.y - 62;
+          const tcy = GROUND_Y - target.y - 98;
           if (
             g.phase === 'fight' &&
-            Math.hypot(o.x - target.x, o.y - tcy) < o.radius + 42
+            Math.hypot(o.x - target.x, o.y - tcy) < o.radius + 54
           ) {
             applyHit(
               shooter,
               target,
               o.damage,
-              o.facing * (o.isUltra ? 680 : 280),
-              o.isUltra ? 480 : 120,
+              o.facing * (o.isUltra ? 760 : 280),
+              o.isUltra ? 560 : 120,
               o.isUltra,
               o.isUltra ? 0 : 11,
-              o.isUltra ? 18 : 9,
+              o.isUltra ? 22 : 9,
               o.x,
               o.y,
               o.isUltra
@@ -1076,14 +1104,20 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
               o.x,
               o.y,
               o.isUltra ? FIGHTER_META[o.char].ultraColor : FIGHTER_META[o.char].accentColor,
-              o.isUltra ? 36 : 16,
-              o.isUltra ? 580 : 320,
+              o.isUltra ? 58 : 16,
+              o.isUltra ? 740 : 320,
               true
             );
+            if (o.isUltra) {
+              g.shake = 28;
+              g.hitstop = 0.16;
+              g.speedLinesTimer = 0.75;
+              spawnBurst(o.x, o.y, '#ffffff', 28, 560, true);
+            }
             g.orbs.splice(i, 1);
             continue;
           }
-          if (o.age >= o.life || o.x < -100 || o.x > LOGICAL_W + 100) {
+          if (o.age >= o.life || o.x < -140 || o.x > LOGICAL_W + 140) {
             g.orbs.splice(i, 1);
           }
         }
@@ -1340,23 +1374,46 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
       ctx.fillStyle = g.roundTimer <= 15 ? '#ff4d6d' : '#fff7c2';
       ctx.fillText(String(Math.ceil(g.roundTimer)).padStart(2, '0'), LOGICAL_W * 0.5, 48);
 
-      // Ultra Cut-In Banner!
+      // Dramatic Ultra Cut-In Banner!
       if (g.ultraBanner) {
         const meta = FIGHTER_META[g.ultraBanner.char];
-        ctx.fillStyle = meta.ultraColor;
-        ctx.globalAlpha = 0.88;
-        ctx.fillRect(0, LOGICAL_H * 0.5 - 66, LOGICAL_W, 118);
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 5;
-        ctx.strokeRect(-4, LOGICAL_H * 0.5 - 66, LOGICAL_W + 8, 118);
-        ctx.font = '900 44px sans-serif';
+        const bandH = 176;
+        const bandY = LOGICAL_H * 0.5 - bandH * 0.5 - 12;
+        const bg = ctx.createLinearGradient(0, bandY, LOGICAL_W, bandY + bandH);
+        bg.addColorStop(0, '#120521ee');
+        bg.addColorStop(0.5, meta.ultraColor + 'f0');
+        bg.addColorStop(1, '#120521ee');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, bandY, LOGICAL_W, bandH);
+        // Bright gold & white neon frame bars
+        ctx.fillStyle = '#fff59e';
+        ctx.fillRect(0, bandY, LOGICAL_W, 6);
+        ctx.fillRect(0, bandY + bandH - 6, LOGICAL_W, 6);
+
+        // Giant glowing emblem of the character's Ultra energy inside the cut-in!
+        const emblemX = g.ultraBanner.isP1 ? 148 : LOGICAL_W - 148;
+        drawEnergyOrb32(
+          ctx,
+          g.ultraBanner.char,
+          emblemX,
+          bandY + bandH * 0.5,
+          64,
+          g.animTime,
+          g.ultraBanner.isP1 ? 1 : -1,
+          true
+        );
+
+        ctx.font = '900 22px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillStyle = '#fff9d6';
+        ctx.fillStyle = '#fff59e';
+        ctx.fillText(`🔥 PODER ULTRA · ${meta.name.toUpperCase()} 🔥`, LOGICAL_W * 0.5, bandY + 46);
+
+        ctx.font = '900 44px sans-serif';
+        ctx.fillStyle = '#ffffff';
         ctx.strokeStyle = '#18051a';
-        ctx.lineWidth = 8;
-        ctx.strokeText(`⚡ ${g.ultraBanner.name} ⚡`, LOGICAL_W * 0.5, LOGICAL_H * 0.5 - 4);
-        ctx.fillText(`⚡ ${g.ultraBanner.name} ⚡`, LOGICAL_W * 0.5, LOGICAL_H * 0.5 - 4);
+        ctx.lineWidth = 9;
+        ctx.strokeText(`⚡ ${g.ultraBanner.name} ⚡`, LOGICAL_W * 0.5, bandY + 114);
+        ctx.fillText(`⚡ ${g.ultraBanner.name} ⚡`, LOGICAL_W * 0.5, bandY + 114);
       }
 
       // Round / FIGHT / K.O. Banner
@@ -1522,9 +1579,10 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-4 text-[11px] font-body text-[#e2d4ff] bg-[#130a24] p-2.5 border border-[#523585]">
-            <span>Mover: <b>A / D / ← / →</b></span>
+            <span>Mover / Palanca: <b>A / D / ← / →</b></span>
             <span>Saltar: <b>W / ↑</b></span>
-            <span>Golpe (x3): <b>J / Z</b></span>
+            <span>Agachar: <b>S / ↓</b></span>
+            <span>Combo Variado (x4): <b>J / Z</b></span>
             <span>Agarre Anime: <b>K / X</b></span>
             <span>Energía: <b>L / C</b></span>
             <span>ULTRA: <b>U / Espacio</b></span>
@@ -1594,56 +1652,152 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
         </div>
       )}
 
-      {/* Arcade Touch & Quick Action Buttons */}
+      {/* Modern Arcade Joystick ("Palanca") & Action Buttons */}
       {phase === 'playing' && (
-        <div className="w-full max-w-[1040px] px-3 py-2 flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onPointerDown={() => (touchMoveRef.current.left = true)}
-              onPointerUp={() => (touchMoveRef.current.left = false)}
-              onPointerLeave={() => (touchMoveRef.current.left = false)}
-              className="w-12 h-12 bg-[#23153a] border-2 border-[#8c64cc] font-pixel text-base text-white active:bg-[#3f256b]"
+        <div className="w-full max-w-[1040px] px-3 py-2 flex items-center justify-between gap-3 shrink-0">
+          {/* Modern Interactive Arcade Stick ("Palanca") */}
+          <div className="flex items-center gap-3">
+            <div
+              ref={joystickBaseRef}
+              role="slider"
+              aria-label="Palanca de movimiento"
+              aria-valuetext="Control direccional"
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setJoyActive(true);
+                const rect = e.currentTarget.getBoundingClientRect();
+                const cx = rect.left + rect.width * 0.5;
+                const cy = rect.top + rect.height * 0.5;
+                const maxR = rect.width * 0.36;
+                const dx = e.clientX - cx;
+                const dy = e.clientY - cy;
+                const dist = Math.hypot(dx, dy);
+                const clampDist = Math.min(maxR, dist);
+                const ang = Math.atan2(dy, dx);
+                const kx = dist > 0.001 ? Math.cos(ang) * clampDist : 0;
+                const ky = dist > 0.001 ? Math.sin(ang) * clampDist : 0;
+                const nx = kx / maxR;
+                const ny = ky / maxR;
+                if (joystickKnobRef.current) {
+                  joystickKnobRef.current.style.transform = `translate(${kx}px, ${ky}px)`;
+                }
+                touchMoveRef.current.left = nx < -0.28;
+                touchMoveRef.current.right = nx > 0.28;
+                touchMoveRef.current.down = ny > 0.48;
+                if (ny < -0.45 && !joystickJumpLockRef.current) {
+                  joystickJumpLockRef.current = true;
+                  handleTouchAction('jump');
+                }
+              }}
+              onPointerMove={(e) => {
+                if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const cx = rect.left + rect.width * 0.5;
+                const cy = rect.top + rect.height * 0.5;
+                const maxR = rect.width * 0.36;
+                const dx = e.clientX - cx;
+                const dy = e.clientY - cy;
+                const dist = Math.hypot(dx, dy);
+                const clampDist = Math.min(maxR, dist);
+                const ang = Math.atan2(dy, dx);
+                const kx = dist > 0.001 ? Math.cos(ang) * clampDist : 0;
+                const ky = dist > 0.001 ? Math.sin(ang) * clampDist : 0;
+                const nx = kx / maxR;
+                const ny = ky / maxR;
+                if (joystickKnobRef.current) {
+                  joystickKnobRef.current.style.transform = `translate(${kx}px, ${ky}px)`;
+                }
+                touchMoveRef.current.left = nx < -0.28;
+                touchMoveRef.current.right = nx > 0.28;
+                touchMoveRef.current.down = ny > 0.48;
+                if (ny < -0.45 && !joystickJumpLockRef.current) {
+                  joystickJumpLockRef.current = true;
+                  handleTouchAction('jump');
+                } else if (ny >= -0.25) {
+                  joystickJumpLockRef.current = false;
+                }
+              }}
+              onPointerUp={(e) => {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                }
+                setJoyActive(false);
+                joystickJumpLockRef.current = false;
+                touchMoveRef.current.left = false;
+                touchMoveRef.current.right = false;
+                touchMoveRef.current.down = false;
+                if (joystickKnobRef.current) {
+                  joystickKnobRef.current.style.transform = 'translate(0px, 0px)';
+                }
+              }}
+              onPointerCancel={() => {
+                setJoyActive(false);
+                joystickJumpLockRef.current = false;
+                touchMoveRef.current.left = false;
+                touchMoveRef.current.right = false;
+                touchMoveRef.current.down = false;
+                if (joystickKnobRef.current) {
+                  joystickKnobRef.current.style.transform = 'translate(0px, 0px)';
+                }
+              }}
+              className={`relative w-28 h-28 sm:w-32 sm:h-32 rounded-full touch-none select-none cursor-grab active:cursor-grabbing flex items-center justify-center border-[3px] transition-colors ${
+                joyActive
+                  ? 'border-[#4bf0ff] bg-[#1a1033] shadow-[0_0_22px_rgba(75,240,255,0.45),inset_0_0_18px_rgba(125,82,255,0.45)]'
+                  : 'border-[#7c56bd] bg-[#140b26] shadow-[0_6px_18px_rgba(0,0,0,0.65),inset_0_0_14px_rgba(90,55,155,0.35)]'
+              }`}
             >
-              ◀
-            </button>
-            <button
-              type="button"
-              onPointerDown={() => (touchMoveRef.current.right = true)}
-              onPointerUp={() => (touchMoveRef.current.right = false)}
-              onPointerLeave={() => (touchMoveRef.current.right = false)}
-              className="w-12 h-12 bg-[#23153a] border-2 border-[#8c64cc] font-pixel text-base text-white active:bg-[#3f256b]"
-            >
-              ▶
-            </button>
-            <button
-              type="button"
-              onPointerDown={() => handleTouchAction('jump')}
-              className="w-12 h-12 bg-[#23153a] border-2 border-[#8c64cc] font-pixel text-base text-white active:bg-[#3f256b]"
-            >
-              ▲
-            </button>
+              {/* Octagonal/Arcade Gate Ring + Subtle Direction Indicators */}
+              <div className="pointer-events-none absolute inset-2.5 rounded-full border border-dashed border-white/20" />
+              <span className="pointer-events-none absolute top-1.5 left-1/2 -translate-x-1/2 text-[9px] font-pixel text-[#9fe8ff]/70">
+                ▲
+              </span>
+              <span className="pointer-events-none absolute bottom-1.5 left-1/2 -translate-x-1/2 text-[9px] font-pixel text-[#c9b4f5]/60">
+                ▼
+              </span>
+              <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[9px] font-pixel text-[#c9b4f5]/70">
+                ◀
+              </span>
+              <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[9px] font-pixel text-[#c9b4f5]/70">
+                ▶
+              </span>
+
+              {/* Dust washer base */}
+              <div className="pointer-events-none w-9 h-9 rounded-full bg-[#090412] border border-[#5d3d99]" />
+
+              {/* Glossy Arcade Ball-Top Joystick Knob */}
+              <div
+                ref={joystickKnobRef}
+                className="pointer-events-none absolute w-12 h-12 sm:w-14 sm:h-14 rounded-full border-2 border-white/90 shadow-[0_6px_14px_rgba(0,0,0,0.75),0_0_14px_rgba(255,77,125,0.5)] transition-transform duration-75"
+                style={{
+                  background:
+                    'radial-gradient(circle at 32% 28%, #ffffff 0%, #ff6b9d 28%, #d91b5c 72%, #6e062b 100%)',
+                }}
+              />
+            </div>
+            <span className="hidden sm:inline-block font-pixel text-[10px] text-[#c8b5f5] max-w-[110px] leading-tight">
+              Palanca Arcade
+            </span>
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap justify-end">
+          <div className="flex items-center gap-2 flex-wrap justify-end">
             <button
               type="button"
               onPointerDown={() => handleTouchAction('strike')}
-              className="px-3 h-12 bg-[#ff4d7d] border-2 border-[#ffd966] font-pixel text-[11px] text-white active:scale-95"
+              className="px-3.5 h-12 bg-[#ff4d7d] border-2 border-[#ffd966] font-pixel text-[11px] text-white active:scale-95 shadow-[0_3px_0_#851132]"
             >
               Golpe
             </button>
             <button
               type="button"
               onPointerDown={() => handleTouchAction('grab')}
-              className="px-3 h-12 bg-[#ff8c24] border-2 border-[#fff2a6] font-pixel text-[11px] text-white active:scale-95"
+              className="px-3.5 h-12 bg-[#ff8c24] border-2 border-[#fff2a6] font-pixel text-[11px] text-white active:scale-95 shadow-[0_3px_0_#8c4400]"
             >
               Agarre
             </button>
             <button
               type="button"
               onPointerDown={() => handleTouchAction('energy')}
-              className="px-3 h-12 bg-[#29b8ff] border-2 border-[#d4f4ff] font-pixel text-[11px] text-[#05243b] active:scale-95"
+              className="px-3.5 h-12 bg-[#29b8ff] border-2 border-[#d4f4ff] font-pixel text-[11px] text-[#05243b] active:scale-95 shadow-[0_3px_0_#0b5885]"
             >
               Energía
             </button>
@@ -1651,9 +1805,9 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
               type="button"
               disabled={hudUltra.p1 < 100}
               onPointerDown={() => handleTouchAction('ultra')}
-              className={`px-3.5 h-12 border-2 font-pixel text-[11px] active:scale-95 transition-all ${
+              className={`px-4 h-12 border-2 font-pixel text-[11px] active:scale-95 transition-all ${
                 hudUltra.p1 >= 100
-                  ? 'bg-gradient-to-r from-[#ff2e6e] via-[#ffe04d] to-[#3df4ff] border-white text-[#240a18] animate-pulse'
+                  ? 'bg-gradient-to-r from-[#ff2e6e] via-[#ffe04d] to-[#3df4ff] border-white text-[#240a18] animate-pulse shadow-[0_0_16px_rgba(255,224,77,0.85)]'
                   : 'bg-[#2a2238] border-[#52436e] text-[#9b8cb8] opacity-70'
               }`}
             >

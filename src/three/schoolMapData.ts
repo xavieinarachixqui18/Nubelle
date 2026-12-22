@@ -302,7 +302,7 @@ export const KART_TRACK_ARENA = {
   cz: -340,
   targetLaps: 3,
   initialApples: 0,
-  maxApples: 3,
+  maxApples: 1,
 };
 
 export const RABBIT_ROOM_ARENA = {
