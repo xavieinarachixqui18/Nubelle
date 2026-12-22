@@ -511,13 +511,14 @@ export function buildFindRabbitRoom({
     });
   });
 
-  // Warm interior lights so furniture & plush bunny look crisp inside
-  const light1 = new THREE.PointLight(0xfff1d6, 2.2, 34, 1.1);
-  light1.position.set(cx - 5, 7.2, cz);
-  roomGroup.add(light1);
-  const light2 = new THREE.PointLight(0xffe6f2, 2.2, 34, 1.1);
-  light2.position.set(cx + 5, 7.2, cz);
-  roomGroup.add(light2);
+  // Warm emissive ceiling panels (prebaked appearance without PointLight shader overhead)
+  const ceilBulbMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xfff5dc }));
+  const ceilBulbGeo = trackGeo(new THREE.BoxGeometry(3.2, 0.12, 1.1));
+  [-5, 5].forEach((lx) => {
+    const panel = new THREE.Mesh(ceilBulbGeo, ceilBulbMat);
+    panel.position.set(cx + lx, height - 0.18, cz);
+    roomGroup.add(panel);
+  });
 
   // 6. Composite 3D Plush Bunny ("Peluche de Conejo")
   const plushWhiteMat = trackMat(

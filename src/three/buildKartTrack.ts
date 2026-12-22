@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { AABB, KART_TRACK_ARENA } from './schoolMapData';
+import {
+  createBakedHeadlightBeamTexture,
+  createBakedLightPoolTexture,
+} from './buildCampusMaterialsAndLamps';
 
 export type KartTrackTheme =
   | 'volcano'
@@ -10,7 +14,8 @@ export type KartTrackTheme =
   | 'jelly'
   | 'snow_recta'
   | 'lava_fire'
-  | 'autumn_jump';
+  | 'autumn_jump'
+  | 'party_park';
 
 export type KartTrackChoice = KartTrackTheme | 'random';
 
@@ -104,6 +109,14 @@ export const KART_TRACK_THEMES: KartTrackThemeMeta[] = [
     desc: 'Bosque otoñal, cañón sobre barranco, tronco 60° y hojas con viento',
     bannerTitle: 'META · SALTO DEL BOSQUE (3 VUELTAS)',
   },
+  {
+    id: 'party_park',
+    label: 'Parque de Fiestas',
+    shortLabel: 'Fiestas',
+    emoji: '🎪',
+    desc: 'Bajada de parque de diversiones con trampolines ragdoll, tinas de pelotas, túneles de colores y pasamanos',
+    bannerTitle: 'META · PARQUE DE FIESTAS (1 VUELTA)',
+  },
 ];
 
 export const KART_TRACK_CHOICES: KartTrackChoiceMeta[] = [
@@ -192,6 +205,7 @@ export interface CannonZoneSpec {
   exitT: number;
   peakY: number;
   flightDuration: number;
+  isRagdoll?: boolean;
 }
 
 export interface TomatoPickupSpec {
@@ -240,6 +254,7 @@ export interface KartTrackSystem {
   readonly isOpenTrack: boolean;
   readonly defaultLaps: number;
   readonly cannonZone: CannonZoneSpec | null;
+  readonly trampolineZones: CannonZoneSpec[];
   trackWidth: number;
   turboPads: TurboPadSpec[];
   jumpRamps: JumpRampSpec[];
@@ -474,6 +489,25 @@ const ROAD_PALETTES: Record<KartTrackTheme, RoadPalette> = {
     bannerBg: '#4d260f',
     bannerBorder: '#f4a261',
     bannerText: 'META · SALTO DEL BOSQUE (3 VUELTAS)',
+  },
+  party_park: {
+    base: '#2b3354',
+    groove: 'rgba(18, 22, 42, 0.36)',
+    speckA: 'rgba(20, 24, 46, 0.34)',
+    speckB: 'rgba(255, 228, 120, 0.34)',
+    edge: '#ff4d8d',
+    shoulder: '#ffd166',
+    centerDash: '#ffffff',
+    laneDash: 'rgba(114, 239, 221, 0.85)',
+    crack: 'rgba(255, 255, 255, 0.25)',
+    kerbA: 0xff4d8d,
+    kerbB: 0x38bdf8,
+    lampPole: 0x6d28d9,
+    lampGlow: 0xfff3b0,
+    lampHalo: 0xff66b2,
+    bannerBg: '#7e22ce',
+    bannerBorder: '#fde047',
+    bannerText: 'META · PARQUE DE FIESTAS (1 VUELTA)',
   },
 };
 
@@ -756,6 +790,32 @@ function createDetailedRoadTexture(
       ctx.ellipse(0, 0, 10 + (i % 6), 5 + (i % 3), 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
+    }
+  } else if (theme === 'party_park') {
+    // Festive cushioned amusement park runway with rainbow confetti & bright rubberized lanes!
+    const confettiCols = ['#ff4d8d', '#fde047', '#38bdf8', '#4ade80', '#c084fc', '#fb923c'];
+    for (let i = 0; i < 160; i++) {
+      const cx0 = 76 + ((i * 157) % (size - 152));
+      const cy0 = (i * 89) % size;
+      ctx.save();
+      ctx.translate(cx0, cy0);
+      ctx.rotate((i * 0.85) % Math.PI);
+      ctx.fillStyle = confettiCols[i % confettiCols.length];
+      if (i % 3 === 0) {
+        ctx.beginPath();
+        ctx.arc(0, 0, 5 + (i % 4), 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillRect(-7, -3, 14, 6);
+      }
+      ctx.restore();
+    }
+    // Checkered party shoulder blocks
+    for (let y = 0; y < size; y += 64) {
+      ctx.fillStyle = (y / 64) % 2 === 0 ? '#ff4d8d' : '#fde047';
+      ctx.fillRect(0, y, 52, 64);
+      ctx.fillStyle = (y / 64) % 2 === 0 ? '#38bdf8' : '#4ade80';
+      ctx.fillRect(size - 52, y, 52, 64);
     }
   }
 
@@ -1309,14 +1369,17 @@ export function buildMouthKartRig(
       roughness: 0.15,
     })
   );
+  const bakedBeamTex = createBakedHeadlightBeamTexture(2);
   const beamMat = tm(
     new THREE.MeshBasicMaterial({
+      map: bakedBeamTex,
       color: 0xfff2bf,
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.72,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
     })
   );
 
@@ -1393,12 +1456,11 @@ export function buildMouthKartRig(
     mouthJaw.add(ep);
   });
 
-  // Front Headlamps + Volumetric Beam Cones + SpotLights (for Bosque Oscuro!)
+  // Front Headlamps + Precalculated Ground Beam Decal (zero dynamic SpotLights/volumetric cones)
   const lampHousingGeo = tg(new THREE.CylinderGeometry(0.15, 0.17, 0.22, 10));
   const lampLensGeo = tg(new THREE.CircleGeometry(0.135, 12));
-  const beamGeo = tg(new THREE.ConeGeometry(1.6, 10.5, 12, 1, true));
-  const beamMeshes: THREE.Mesh[] = [];
-  const headSpotLights: THREE.SpotLight[] = [];
+  const beamGeo = tg(new THREE.PlaneGeometry(4.4, 12.5));
+  beamGeo.rotateX(-Math.PI / 2);
 
   [-0.64, 0.64].forEach((lx) => {
     const housing = new THREE.Mesh(lampHousingGeo, chromeMat);
@@ -1409,23 +1471,12 @@ export function buildMouthKartRig(
     const lens = new THREE.Mesh(lampLensGeo, lampLensMat);
     lens.position.set(lx, 0.56, 1.4);
     bodyGroup.add(lens);
-
-    const beam = new THREE.Mesh(beamGeo, beamMat);
-    beam.rotation.x = -Math.PI / 2;
-    beam.position.set(lx, 0.48, 6.6);
-    beam.visible = false;
-    bodyGroup.add(beam);
-    beamMeshes.push(beam);
-
-    const spot = new THREE.SpotLight(0xfff1c2, 0, 48, Math.PI / 4.4, 0.5, 1.1);
-    spot.castShadow = false;
-    spot.position.set(lx, 0.62, 1.38);
-    spot.target.position.set(lx * 0.8, 0.1, 16.0);
-    spot.visible = false;
-    bodyGroup.add(spot);
-    bodyGroup.add(spot.target);
-    headSpotLights.push(spot);
   });
+
+  const bakedBeamMesh = new THREE.Mesh(beamGeo, beamMat);
+  bakedBeamMesh.position.set(0, 0.09, 7.6);
+  bakedBeamMesh.visible = false;
+  bodyGroup.add(bakedBeamMesh);
 
   // Driver seat backrest & steering wheel
   const seatBack = new THREE.Mesh(
@@ -1694,14 +1745,8 @@ export function buildMouthKartRig(
     exhaustFlames,
     mouthJaw,
     setHeadlights: (on: boolean) => {
-      lampLensMat.emissiveIntensity = on ? 1.85 : 0;
-      for (let i = 0; i < beamMeshes.length; i++) {
-        beamMeshes[i].visible = on;
-      }
-      for (let i = 0; i < headSpotLights.length; i++) {
-        headSpotLights[i].visible = on;
-        headSpotLights[i].intensity = on ? 6.5 : 0;
-      }
+      lampLensMat.emissiveIntensity = on ? 2.1 : 0;
+      bakedBeamMesh.visible = on;
     },
     setShield: (on: boolean) => {
       shieldDomeGroup.visible = on;
@@ -1746,6 +1791,7 @@ export function buildMouthKartRig(
       }
     },
     dispose: () => {
+      bakedBeamTex.dispose();
       geos.forEach((g) => g.dispose());
       mats.forEach((m) => m.dispose());
     },
@@ -1816,6 +1862,7 @@ export function buildKartTrack({
     snow_recta: { ground: 0xe4f1fe, hills: 0xb8d4f0 },
     lava_fire: { ground: 0x2a0802, hills: 0x160301 },
     autumn_jump: { ground: 0x3f4a2e, hills: 0x5c381f },
+    party_park: { ground: 0x8ad8ff, hills: 0xffa8d5 },
   };
   const syncHorizonPalette = (theme: KartTrackTheme) => {
     const pal = HORIZON_PALETTES[theme];
@@ -1899,6 +1946,18 @@ export function buildKartTrack({
       // --- Deep Ravine Chasm between [-112, -6] and [-46, 6] (Giant Cannon launches rock kart across!) ---
       [-46, 6], [2, 2], [-30, 34], [-86, 42], [-132, 66], [-108, 94],
     ],
+    // 10. Parque de Fiestas -> Long inclined adventure park run with straightaways for trampolines, voids & tunnels
+    party_park: (() => {
+      const base: Array<[number, number]> = [
+        [0, 0], [180, 0], [340, 0], [490, 8],
+        [600, 68], [670, 155], [785, 195], [965, 198],
+        [1140, 195], [1265, 145], [1345, 55], [1465, -20],
+        [1650, -24], [1840, -20], [1970, 35], [2055, 120],
+        [2180, 165], [2355, 168], [2510, 158], [2630, 85],
+        [2740, 20], [2910, 4],
+      ];
+      return base.map(([bx, bz]): [number, number] => [bx - 1450, bz - 85]);
+    })(),
   };
 
   // Universal non-self-intersection & minimum leg clearance guard so no track overlaps itself
@@ -1956,17 +2015,38 @@ export function buildKartTrack({
     return out;
   };
 
-  // Track-specific topology helpers (open point-to-point, ravine gaps, 3D elevation & banking)
-  const isTrackOpen = (theme: KartTrackTheme) => theme === 'snow_recta';
+  // Track-specific topology helpers (open point-to-point, multi-gap voids, 3D elevation & banking)
+  const isInclinedTrack = (theme: KartTrackTheme) =>
+    theme === 'snow_recta' || theme === 'party_park';
+  const isTrackOpen = (theme: KartTrackTheme) => isInclinedTrack(theme);
   let activeIsOpen = false;
-  let activeGapStartT = -1;
-  let activeGapEndT = -1;
+  let activeGapSpans: Array<{ startT: number; endT: number }> = [];
   let activeCannonZone: CannonZoneSpec | null = null;
+  let activeTrampolineZones: CannonZoneSpec[] = [];
   let activeRoadTex: THREE.CanvasTexture | null = null;
   let activeRoadMat: THREE.MeshStandardMaterial | null = null;
 
-  const isTInGap = (t: number) =>
-    activeGapStartT >= 0 && t > activeGapStartT && t < activeGapEndT;
+  const isTInGap = (t: number) => {
+    for (let i = 0; i < activeGapSpans.length; i++) {
+      const g = activeGapSpans[i];
+      if (t > g.startT && t < g.endT) return true;
+    }
+    return false;
+  };
+  const isNearAnyGapEdge = (t: number, margin: number) => {
+    for (let i = 0; i < activeGapSpans.length; i++) {
+      const g = activeGapSpans[i];
+      if (Math.abs(t - g.startT) < margin || Math.abs(t - g.endT) < margin) return true;
+    }
+    return false;
+  };
+  const getSafePostGapT = (t: number) => {
+    for (let i = 0; i < activeGapSpans.length; i++) {
+      const g = activeGapSpans[i];
+      if (t > g.startT && t < g.endT) return g.startT - 0.03;
+    }
+    return t;
+  };
 
   // Resample & gently relax control points so every bend flows uniformly without pinching or crossing
   const makeCurveForTheme = (theme: KartTrackTheme) => {
@@ -2008,10 +2088,9 @@ export function buildKartTrack({
       pts = enforceTrackNonOverlap(pts, 29.0, Boolean(TRACK_ALLOW_SELF_CROSS[theme]));
     }
 
-    // Build 3D elevation profile!
-    // snow_recta: crisp alpine downhill plunges on long straights with gentle upward crests inside curves!
+    // Build 3D elevation profile for inclined 1-lap runs (snow_recta & party_park)!
     let ys: number[] = new Array(pts.length).fill(0.05);
-    if (theme === 'snow_recta') {
+    if (isInclinedTrack(theme)) {
       const curv: number[] = new Array(pts.length).fill(0);
       for (let i = 1; i < pts.length - 1; i++) {
         const ax = pts[i][0] - pts[i - 1][0];
@@ -2023,7 +2102,6 @@ export function buildKartTrack({
         const dot = Math.max(-1, Math.min(1, (ax * bx + az * bz) / (la * lb)));
         curv[i] = Math.acos(dot);
       }
-      // Compute smoothed curvature so transitions between downhill straights & curves feel buttery-smooth!
       const smoothSlope: number[] = new Array(pts.length).fill(-0.28);
       for (let i = 0; i < pts.length; i++) {
         let sumC = 0;
@@ -2035,10 +2113,8 @@ export function buildKartTrack({
         }
         const avgC = sumC / Math.max(1, cnt);
         const bendFactor = Math.min(1, avgC / 0.085);
-        // True readable alpine slopes: straights plunge ~18° (-0.32), curves reverse slightly upward (+0.07) to check speed!
         smoothSlope[i] = THREE.MathUtils.lerp(-0.32, 0.07, bendFactor);
       }
-      // Integrate real physical height without squashing angles, shifting finish valley cleanly to Y=0.05!
       const rawY: number[] = [0];
       for (let i = 1; i < pts.length; i++) {
         const segLen = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
@@ -2064,16 +2140,15 @@ export function buildKartTrack({
   let SEGMENTS = 560;
   const halfW = trackWidth / 2;
 
-  // Compute safe banked cross-section angles (curves on snow_recta reverse-tilt upward to contain speed!)
+  // Compute safe banked cross-section angles (curves on inclined tracks reverse-tilt upward to contain speed!)
   const computeBankAt = (c: THREE.CatmullRomCurve3, t: number, theme: KartTrackTheme, open: boolean) => {
-    if (theme !== 'snow_recta') return 0;
+    if (!isInclinedTrack(theme)) return 0;
     const eps = 0.014;
     const t0 = open ? Math.max(0, t - eps) : (t - eps + 1) % 1;
     const t1 = open ? Math.min(1, t + eps) : (t + eps) % 1;
     const a = c.getTangentAt(t0);
     const b = c.getTangentAt(t1);
     const crossY = a.z * b.x - a.x * b.z;
-    // Smooth outward-tilted berm bank up to ~15° so bends cradle fast downhill speed cleanly
     return THREE.MathUtils.clamp(crossY * 1.15, -0.26, 0.26);
   };
 
@@ -2171,9 +2246,7 @@ export function buildKartTrack({
   const buildRoadGeoFromCurve = (
     c: THREE.CatmullRomCurve3,
     theme: KartTrackTheme,
-    open: boolean,
-    gapStart: number,
-    gapEnd: number
+    open: boolean
   ) => {
     const segs = SEGMENTS;
     const { centers, leftPts, rightPts } = sampleSafeRibbonFrames(c, halfW, theme, open);
@@ -2196,7 +2269,7 @@ export function buildKartTrack({
       uvs.push(1, t);
       if (i < segs) {
         const midT = (i + 0.5) / segs;
-        if (gapStart >= 0 && midT > gapStart && midT < gapEnd) continue; // Carve real ravine gap!
+        if (isTInGap(midT)) continue; // Carve chasm/void gaps cleanly!
         const a = i * 2;
         const b = i * 2 + 1;
         const cc = (i + 1) * 2;
@@ -2217,7 +2290,7 @@ export function buildKartTrack({
     g.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     g.setIndex(indices);
-    if (theme === 'snow_recta') {
+    if (isInclinedTrack(theme)) {
       g.computeVertexNormals();
     }
     return g;
@@ -2228,9 +2301,7 @@ export function buildKartTrack({
     c: THREE.CatmullRomCurve3,
     side: 1 | -1,
     theme: KartTrackTheme,
-    open: boolean,
-    gapStart: number,
-    gapEnd: number
+    open: boolean
   ) => {
     const segs = SEGMENTS;
     const innerR = sampleSafeRibbonFrames(c, halfW - 0.12, theme, open);
@@ -2246,13 +2317,13 @@ export function buildKartTrack({
       const bankLiftIn = Math.sin(f.bank) * (halfW - 0.12) * side;
       const bankLiftOut = Math.sin(f.bank) * (halfW + 1.25) * side;
       kp.push(inEdge[i][0], f.y + 0.105 + bankLiftIn, inEdge[i][1]);
-      kp.push(outEdge[i][0], f.y + (theme === 'snow_recta' ? 0.55 : 0.21) + bankLiftOut, outEdge[i][1]);
+      kp.push(outEdge[i][0], f.y + (isInclinedTrack(theme) ? 0.55 : 0.21) + bankLiftOut, outEdge[i][1]);
       kn.push(0, 1, 0, 0, 1, 0);
       const alt = Math.floor(i / 4) % 2 === 0 ? 1 : 0;
       kc.push(alt, alt, alt, alt, alt, alt);
       if (i < segs) {
         const midT = (i + 0.5) / segs;
-        if (gapStart >= 0 && midT > gapStart && midT < gapEnd) continue;
+        if (isTInGap(midT)) continue;
         const a = i * 2;
         const b = i * 2 + 1;
         const cc = (i + 1) * 2;
@@ -2266,7 +2337,7 @@ export function buildKartTrack({
     g.setAttribute('normal', new THREE.Float32BufferAttribute(kn, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(kc, 3));
     g.setIndex(ki);
-    if (theme === 'snow_recta') {
+    if (isInclinedTrack(theme)) {
       g.computeVertexNormals();
     }
     return g;
@@ -2839,11 +2910,10 @@ export function buildKartTrack({
     disturbed: boolean;
   }> = [];
   const _tmpDummy = new THREE.Object3D();
-  let lampVolCones: THREE.Mesh[] = [];
   let lampPoolMeshes: THREE.Mesh[] = [];
-  let lampPointLights: THREE.PointLight[] = [];
-  let activeLampVolMat: THREE.MeshBasicMaterial | null = null;
+  let lampHaloMeshes: THREE.Mesh[] = [];
   let activeLampHaloMat: THREE.MeshBasicMaterial | null = null;
+  let activeLampBulbGlowMat: THREE.MeshBasicMaterial | null = null;
   let activeLampGlobeMat: THREE.MeshStandardMaterial | null = null;
   let activeGantryLightMat: THREE.MeshBasicMaterial | null = null;
   let activeSkySunGroup: THREE.Group | null = null;
@@ -2855,29 +2925,24 @@ export function buildKartTrack({
     currentDayCycle = cycle;
     const isNight = cycle === 'night';
     const isAfternoon = cycle === 'afternoon';
-    // Lamps strictly ON at night, completely OFF during afternoon sunset so sunlight shines cleanly
-    if (activeLampVolMat) {
-      activeLampVolMat.opacity = isNight ? 0.30 : 0.0;
-    }
+    // Precalculated baked light pools strictly ON at night, OFF during afternoon sunset
     if (activeLampHaloMat) {
-      activeLampHaloMat.opacity = isNight ? 0.36 : 0.0;
+      activeLampHaloMat.opacity = isNight ? 0.48 : 0.0;
     }
-    for (let i = 0; i < lampVolCones.length; i++) {
-      lampVolCones[i].visible = isNight;
+    if (activeLampBulbGlowMat) {
+      activeLampBulbGlowMat.opacity = isNight ? 0.36 : 0.0;
     }
     for (let i = 0; i < lampPoolMeshes.length; i++) {
       lampPoolMeshes[i].visible = isNight;
+    }
+    for (let i = 0; i < lampHaloMeshes.length; i++) {
+      lampHaloMeshes[i].visible = isNight;
     }
     if (activeLampGlobeMat) {
       activeLampGlobeMat.emissiveIntensity = isNight ? 3.2 : 0.0;
     }
     if (activeGantryLightMat) {
       activeGantryLightMat.opacity = isNight ? 1.0 : 0.14;
-    }
-    const plInt = isNight ? 24 : 0;
-    for (let i = 0; i < lampPointLights.length; i++) {
-      lampPointLights[i].intensity = plInt;
-      lampPointLights[i].visible = isNight;
     }
     if (activeSkySunGroup) {
       activeSkySunGroup.visible = !isNight;
@@ -2908,13 +2973,12 @@ export function buildKartTrack({
     activeRoadTex = null;
     activeRoadMat = null;
     activeCannonZone = null;
-    activeGapStartT = -1;
-    activeGapEndT = -1;
-    lampVolCones = [];
+    activeTrampolineZones = [];
+    activeGapSpans = [];
     lampPoolMeshes = [];
-    lampPointLights = [];
-    activeLampVolMat = null;
+    lampHaloMeshes = [];
     activeLampHaloMat = null;
+    activeLampBulbGlowMat = null;
     activeLampGlobeMat = null;
     activeGantryLightMat = null;
     activeSkySunGroup = null;
@@ -3077,7 +3141,7 @@ export function buildKartTrack({
         }
       }
       if (chosenX === 0 && chosenZ === 0) {
-        const safeT = isTInGap(bestT) ? (activeGapStartT - 0.03) : bestT;
+        const safeT = getSafePostGapT(bestT);
         const p = curve.getPointAt(clampT(safeT));
         const tg = curve.getTangentAt(clampT(safeT));
         const hl = Math.max(0.001, Math.hypot(tg.x, tg.z));
@@ -3097,7 +3161,7 @@ export function buildKartTrack({
       }
     });
 
-    // 2. Place ALL pickups strictly away from ramps, turbo pads, ravine gap, start line, and each other
+    // 2. Place ALL pickups strictly away from ramps, turbo pads, ravine gaps, start line, and each other
     const pickupExclusions: Array<{ x: number; z: number; minDist: number }> = [
       ...jumpRamps.map((r) => ({ x: r.x, z: r.z, minDist: 14.5 })),
       ...turboPads.map((p) => ({ x: p.x, z: p.z, minDist: 12.5 })),
@@ -3121,7 +3185,7 @@ export function buildKartTrack({
           return { x: sx, y: p.y, z: sz };
         }
       }
-      const safeT = clampT(isTInGap(prefT) ? activeGapStartT - 0.04 : prefT);
+      const safeT = clampT(getSafePostGapT(prefT));
       const p = curve.getPointAt(safeT);
       const tg = curve.getTangentAt(safeT);
       const hl = Math.max(0.001, Math.hypot(tg.x, tg.z));
@@ -3185,17 +3249,23 @@ export function buildKartTrack({
     const pal = ROAD_PALETTES[theme];
     curve = makeCurveForTheme(theme);
 
-    // For Salto del Bosque: compute exact ravine chasm span between control point 15 & 16!
+    // Carve chasm/void gaps for special jump tracks!
     if (theme === 'autumn_jump') {
       const ptsCount = TRACK_SHAPES.autumn_jump.length;
-      activeGapStartT = 15.05 / ptsCount;
-      activeGapEndT = 16.05 / ptsCount;
+      activeGapSpans.push({ startT: 15.05 / ptsCount, endT: 16.05 / ptsCount });
+    } else if (theme === 'party_park') {
+      // Three exciting voids on straightaways: Gap 1 & 3 = Trampoline Ragdoll Vaults; Gap 2 = Jump Ramp over Ball-Pit Void!
+      activeGapSpans.push(
+        { startT: 0.142, endT: 0.172 },
+        { startT: 0.495, endT: 0.514 },
+        { startT: 0.805, endT: 0.835 }
+      );
     }
     rebuildCurveLut();
     jumpRamps.length = 0;
 
     // 1. High-Detail Procedural Asphalt Surface (1024px + bump + roughness maps!)
-    const roadGeo = dtg(buildRoadGeoFromCurve(curve, theme, activeIsOpen, activeGapStartT, activeGapEndT));
+    const roadGeo = dtg(buildRoadGeoFromCurve(curve, theme, activeIsOpen));
     const roadTex = dtt(createDetailedRoadTexture(theme, maxAnisotropy));
     roadTex.repeat.set(1, activeIsOpen ? 160 : 48);
     activeRoadTex = roadTex;
@@ -3222,13 +3292,15 @@ export function buildKartTrack({
               ? 0.48
               : theme === 'snow_recta'
                 ? 0.76
-                : theme === 'ocean'
-                  ? 0.62
-                  : theme === 'sky'
-                    ? 0.94
-                    : theme === 'dessert'
-                      ? 0.72
-                      : 0.86,
+                : theme === 'party_park'
+                  ? 0.72
+                  : theme === 'ocean'
+                    ? 0.62
+                    : theme === 'sky'
+                      ? 0.94
+                      : theme === 'dessert'
+                        ? 0.72
+                        : 0.86,
         metalness: theme === 'jelly' ? 0.14 : theme === 'ocean' ? 0.1 : theme === 'volcano' ? 0.08 : 0.03,
         side: THREE.DoubleSide,
         polygonOffset: true,
@@ -3242,8 +3314,8 @@ export function buildKartTrack({
     themeGroup.add(roadMesh);
 
     // 2. 3D Vertex-Colored Rumble Kerbs on BOTH inner & outer edges (shared non-folding ribbon!)
-    const kerbLeftGeo = dtg(buildKerbGeo(curve, -1, theme, activeIsOpen, activeGapStartT, activeGapEndT));
-    const kerbRightGeo = dtg(buildKerbGeo(curve, 1, theme, activeIsOpen, activeGapStartT, activeGapEndT));
+    const kerbLeftGeo = dtg(buildKerbGeo(curve, -1, theme, activeIsOpen));
+    const kerbRightGeo = dtg(buildKerbGeo(curve, 1, theme, activeIsOpen));
     recolorKerbGeo(kerbLeftGeo, pal.kerbA, pal.kerbB);
     recolorKerbGeo(kerbRightGeo, pal.kerbA, pal.kerbB);
     const kerbMat = dtm(
@@ -3397,8 +3469,7 @@ export function buildKartTrack({
     const rampCount = RAMP_SLOTS.length;
     for (let ri = 0; ri < rampCount; ri++) {
       const rt = activeIsOpen ? 0.07 + (ri / Math.max(1, rampCount - 1)) * 0.85 : RAMP_SLOTS[ri];
-      if (isTInGap(rt)) continue;
-      if (activeGapStartT >= 0 && (Math.abs(rt - activeGapStartT) < 0.04 || Math.abs(rt - activeGapEndT) < 0.04)) {
+      if (isTInGap(rt) || isNearAnyGapEdge(rt, 0.04)) {
         continue;
       }
       const rp = curve.getPointAt(rt);
@@ -3677,6 +3748,25 @@ export function buildKartTrack({
           isLog: true,
         });
         continue;
+      } else if (theme === 'party_park') {
+        // Festive rainbow play-park wedge ramp with neon party stripes!
+        const wedge = new THREE.Mesh(baseRampGeo, cakeCherryMat);
+        wedge.receiveShadow = true;
+        wedge.castShadow = true;
+        rGroup.add(wedge);
+        [-rampW / 2 + 0.25, rampW / 2 - 0.25].forEach((sx) => {
+          const trim = new THREE.Mesh(railBoxGeo, cloudGoldMat);
+          trim.position.set(sx, rampH * 0.5 + 0.14, 0);
+          trim.rotation.x = slopeAng;
+          rGroup.add(trim);
+        });
+        [-1.4, 0.2, 1.8].forEach((sz, si) => {
+          const yOnSlope = ((sz + rampLen / 2) / rampLen) * rampH;
+          const stripe = new THREE.Mesh(chevGeo, sprinkleMats[(ri + si) % sprinkleMats.length]);
+          stripe.position.set(0, yOnSlope + 0.08, sz);
+          stripe.rotation.x = slopeAng;
+          rGroup.add(stripe);
+        });
       } else {
         // Sky: Fluffy sculpted cloud ramp with golden sunlit wing rails
         const wedge = new THREE.Mesh(baseRampGeo, cloudRampMat);
@@ -3709,6 +3799,48 @@ export function buildKartTrack({
       jumpRamps.push({ x: rx, z: rz, yaw: ryaw, width: rampW, length: rampLen, height: rampH, baseY: rp.y });
     }
 
+    // Add dedicated Gap Ramp ("Rampa con vacío") centered on the edge before Gap 2 of Parque de Fiestas!
+    if (theme === 'party_park' && activeGapSpans.length >= 2) {
+      const gap2 = activeGapSpans[1];
+      const rt = gap2.startT - 0.004;
+      const rp = curve.getPointAt(rt);
+      const rtgRaw = curve.getTangentAt(rt);
+      const rHl = Math.max(0.001, Math.hypot(rtgRaw.x, rtgRaw.z));
+      const ryaw = Math.atan2(rtgRaw.x / rHl, rtgRaw.z / rHl);
+      const rPitch = Math.atan2(rtgRaw.y, rHl);
+      const rBank = computeBankAt(curve, rt, theme, true);
+      const gapRampW = trackWidth * 0.86;
+      const gapRampLen = 9.0;
+      const gapRampH = 2.6;
+      const gGeo = dtg(makeJumpRampGeometry(gapRampW, gapRampLen, gapRampH));
+      const gMesh = new THREE.Mesh(
+        gGeo,
+        dtm(new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0x9f1239, emissiveIntensity: 0.35, roughness: 0.35 }))
+      );
+      const gGroup = new THREE.Group();
+      gGroup.position.set(rp.x, rp.y, rp.z);
+      gGroup.rotation.order = 'YXZ';
+      gGroup.rotation.set(-rPitch, ryaw, -rBank);
+      gGroup.add(gMesh);
+      const lipStrip = new THREE.Mesh(
+        dtg(new THREE.BoxGeometry(gapRampW, 0.25, 1.1)),
+        cloudGoldMat
+      );
+      lipStrip.position.set(0, gapRampH - 0.05, gapRampLen * 0.5 - 0.55);
+      gGroup.add(lipStrip);
+      themeGroup.add(gGroup);
+      jumpRamps.push({
+        x: rp.x,
+        z: rp.z,
+        yaw: ryaw,
+        width: gapRampW,
+        length: gapRampLen,
+        height: gapRampH,
+        baseY: rp.y,
+        isLog: true,
+      });
+    }
+
     // Place turbo pads & ALL pickups strictly away from ramps and each other!
     repositionTrackItemsForCurve();
 
@@ -3723,20 +3855,21 @@ export function buildKartTrack({
       snow_recta: 0xe6f2ff,
       lava_fire: 0x260906,
       autumn_jump: 0x5c6b2f,
+      party_park: 0x5ac96f,
     };
-    if (theme === 'snow_recta') {
-      // Vast snowy alpine valley beneath the entire 2.9km mountain run
-      const valleyGeo = dtg(new THREE.PlaneGeometry(4200, 1800));
-      const valleyMat = dtm(new THREE.MeshStandardMaterial({ color: infieldColorMap.snow_recta, roughness: 0.92 }));
+    if (theme === 'snow_recta' || theme === 'party_park') {
+      // Vast valley beneath the entire downhill run
+      const valleyGeo = dtg(new THREE.PlaneGeometry(4600, 2000));
+      const valleyMat = dtm(new THREE.MeshStandardMaterial({ color: infieldColorMap[theme], roughness: 0.92 }));
       const valley = new THREE.Mesh(valleyGeo, valleyMat);
       valley.rotation.x = -Math.PI / 2;
-      valley.position.set(0, -65, 0);
+      valley.position.set(0, -68, 0);
       valley.receiveShadow = true;
       themeGroup.add(valley);
-    } else if (theme === 'autumn_jump' && activeGapStartT >= 0) {
+    } else if (theme === 'autumn_jump' && activeGapSpans.length > 0) {
       // Subdivided terrain with a DEEP RAVINE CHASM carved between the cannon launch and landing!
-      const pGapA = curve.getPointAt(activeGapStartT);
-      const pGapB = curve.getPointAt(activeGapEndT);
+      const pGapA = curve.getPointAt(activeGapSpans[0].startT);
+      const pGapB = curve.getPointAt(activeGapSpans[0].endT);
       const gMidX = (pGapA.x + pGapB.x) * 0.5;
       const gMidZ = (pGapA.z + pGapB.z) * 0.5;
       const gDx = pGapB.x - pGapA.x;
@@ -3834,6 +3967,7 @@ export function buildKartTrack({
       snow_recta: 0x0284c7,
       lava_fire: 0xea580c,
       autumn_jump: 0xb45309,
+      party_park: 0xff4fa3,
     };
     const startArchT = activeIsOpen ? 0.015 : 0;
     const curStartPt = curve.getPointAt(startArchT);
@@ -3897,39 +4031,49 @@ export function buildKartTrack({
         roughness: 0.15,
       })
     );
+    const haloRgb = new THREE.Color(pal.lampHalo);
+    const bakedLampPoolTex = dtt(
+      createBakedLightPoolTexture(
+        `${Math.round(haloRgb.r * 255)}, ${Math.round(haloRgb.g * 255)}, ${Math.round(haloRgb.b * 255)}`,
+        2
+      )
+    );
     const lampHaloMat = dtm(
       new THREE.MeshBasicMaterial({
+        map: bakedLampPoolTex,
         color: pal.lampHalo,
         transparent: true,
-        opacity: 0.16,
+        opacity: 0.48,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
       })
     );
-    const lampVolumetricMat = dtm(
+    const lampBulbGlowMat = dtm(
       new THREE.MeshBasicMaterial({
-        color: pal.lampHalo,
+        map: bakedLampPoolTex,
+        color: pal.lampGlow,
         transparent: true,
-        opacity: 0.14,
+        opacity: 0.36,
         depthWrite: false,
-        side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
       })
     );
     activeLampGlobeMat = lampGlobeMat;
     activeLampHaloMat = lampHaloMat;
-    activeLampVolMat = lampVolumetricMat;
+    activeLampBulbGlowMat = lampBulbGlowMat;
 
     const lampBaseGeo = dtg(new THREE.CylinderGeometry(0.42, 0.52, 0.6, 8));
     const lampShaftGeo = dtg(new THREE.CylinderGeometry(0.11, 0.16, 6.2, 8));
     const lampArmGeo = dtg(new THREE.BoxGeometry(0.16, 0.16, 2.3));
     const lampHoodGeo = dtg(new THREE.BoxGeometry(0.55, 0.18, 0.85));
     const lampBulbGeo = dtg(new THREE.BoxGeometry(0.42, 0.12, 0.68));
-    const lampPoolGeo = dtg(new THREE.CircleGeometry(5.0, 16));
-    const lampConeGeo = dtg(new THREE.ConeGeometry(3.6, 6.25, 12, 1, true));
+    const lampPoolGeo = dtg(new THREE.PlaneGeometry(11.8, 11.8));
+    const lampGlowPlaneGeo = dtg(new THREE.PlaneGeometry(3.4, 3.4));
 
-    const LAMP_COUNT = activeIsOpen ? 36 : 26;
-    let pointLightsPlaced = 0;
+    const LAMP_COUNT = activeIsOpen ? 30 : 24;
     for (let i = 0; i < LAMP_COUNT; i++) {
       const t = activeIsOpen ? 0.02 + (i / (LAMP_COUNT - 1)) * 0.96 : i / LAMP_COUNT;
       if (isTInGap(t)) continue;
@@ -3973,27 +4117,17 @@ export function buildKartTrack({
       const bulb = new THREE.Mesh(lampBulbGeo, lampGlobeMat);
       bulb.position.set(0, 6.3, 2.05);
 
-      // Volumetric light cone beaming down from lamp head onto the road (ON only at night!)
-      const volCone = new THREE.Mesh(lampConeGeo, lampVolumetricMat);
-      volCone.position.set(0, 3.18, 2.15);
-      lampVolCones.push(volCone);
+      // Precalculated baked glow halo & ground light-pool decal (ON only at night, zero volumetric cones or PointLights!)
+      const bulbGlow = new THREE.Mesh(lampGlowPlaneGeo, lampBulbGlowMat);
+      bulbGlow.position.set(0, 6.2, 2.05);
+      lampHaloMeshes.push(bulbGlow);
 
       const pool = new THREE.Mesh(lampPoolGeo, lampHaloMat);
       pool.rotation.x = -Math.PI / 2;
-      pool.position.set(0, 0.085, 2.25);
+      pool.position.set(0, 0.095, 2.35);
       lampPoolMeshes.push(pool);
 
-      lamp.add(base, shaft, arm, hood, bulb, volCone, pool);
-
-      // Up to 6 real dynamic PointLights evenly placed around every circuit (modulated by day cycle)
-      if (i % 4 === 0 && pointLightsPlaced < 6) {
-        const pl = new THREE.PointLight(pal.lampHalo, 12, 48, 1.4);
-        pl.position.set(0, 5.8, 2.1);
-        lamp.add(pl);
-        lampPointLights.push(pl);
-        pointLightsPlaced += 1;
-      }
-
+      lamp.add(base, shaft, arm, hood, bulb, bulbGlow, pool);
       themeGroup.add(lamp);
     }
 
@@ -4735,14 +4869,14 @@ export function buildKartTrack({
       addInst(pineConeGeo, pineMat, pineUpperMatrices);
       addInst(pineCapGeo, snowMat, pineCapMatrices);
 
-      // Falling Snowflakes (THREE.Points wrapping smoothly around the lead kart!)
-      const SNOW_COUNT = 360;
+      // Crisp larger snowflakes (cut micro-flake count for smoothness)
+      const SNOW_COUNT = 100;
       const snowPos = new Float32Array(SNOW_COUNT * 3);
       const snowOffsets = new Float32Array(SNOW_COUNT * 3);
       for (let si = 0; si < SNOW_COUNT; si++) {
-        const ox = (Math.random() - 0.5) * 90;
-        const oy = (Math.random() - 0.2) * 44;
-        const oz = (Math.random() - 0.5) * 90;
+        const ox = (Math.random() - 0.5) * 86;
+        const oy = (Math.random() - 0.2) * 42;
+        const oz = (Math.random() - 0.5) * 86;
         snowOffsets[si * 3] = ox;
         snowOffsets[si * 3 + 1] = oy;
         snowOffsets[si * 3 + 2] = oz;
@@ -4755,9 +4889,9 @@ export function buildKartTrack({
       const snowPtMat = dtm(
         new THREE.PointsMaterial({
           color: 0xffffff,
-          size: 0.72,
+          size: 0.96,
           transparent: true,
-          opacity: 0.88,
+          opacity: 0.9,
           depthWrite: false,
         })
       );
@@ -4918,9 +5052,9 @@ export function buildKartTrack({
       });
 
       // Giant Composite Cannon spanning the ravine chasm!
-      if (activeGapStartT >= 0 && activeGapEndT >= 0) {
-        const pEntry = curve.getPointAt(activeGapStartT);
-        const pExit = curve.getPointAt(activeGapEndT);
+      if (activeGapSpans.length > 0) {
+        const pEntry = curve.getPointAt(activeGapSpans[0].startT);
+        const pExit = curve.getPointAt(activeGapSpans[0].endT);
         const dx = pExit.x - pEntry.x;
         const dz = pExit.z - pEntry.z;
         const exitYaw = Math.atan2(dx, dz);
@@ -4993,7 +5127,7 @@ export function buildKartTrack({
           exitY: pExit.y,
           exitZ: pExit.z,
           exitYaw,
-          exitT: activeGapEndT + 0.012,
+          exitT: activeGapSpans[0].endT + 0.012,
           peakY: Math.max(pEntry.y, pExit.y) + 46,
           flightDuration: 1.95,
         };
@@ -5053,6 +5187,313 @@ export function buildKartTrack({
       if (leavesMesh.instanceColor) leavesMesh.instanceColor.needsUpdate = true;
       themeGroup.add(leavesMesh);
       activeLeavesMesh = leavesMesh;
+    } else if (theme === 'party_park') {
+      // PARQUE DE FIESTAS: Trampolines ragdoll sobre vacíos, tinas de pelotas, pasamanos y túneles de colores!
+      const rainbowHex = [0xff4d6d, 0xf97316, 0xfacc15, 0x22c55e, 0x38bdf8, 0xa855f7, 0xec4899];
+      const rainbowMats = rainbowHex.map((hex) =>
+        dtm(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.36 }))
+      );
+      const glowRingMat = dtm(
+        new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide })
+      );
+      const trampBedMat = dtm(
+        new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.65 })
+      );
+      const trampPadMat = dtm(
+        new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.35 })
+      );
+      const chromeSteelMat = dtm(
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.72, roughness: 0.25 })
+      );
+
+      // 1. Overhead Rainbow Color Tunnels ("Túnel de Colores") along clean straightaways!
+      const tunnelTStarts = [0.24, 0.61];
+      const archTubeGeo = dtg(new THREE.TorusGeometry(13.0, 1.15, 10, 22, Math.PI));
+      const archLegGeo = dtg(new THREE.CylinderGeometry(1.15, 1.25, 2.4, 10));
+      tunnelTStarts.forEach((baseT) => {
+        for (let seg = 0; seg < 7; seg++) {
+          const tt = baseT + seg * 0.0082;
+          const pt = curve.getPointAt(tt);
+          const tgRaw = curve.getTangentAt(tt);
+          const hl = Math.max(0.001, Math.hypot(tgRaw.x, tgRaw.z));
+          const tYaw = Math.atan2(tgRaw.x / hl, tgRaw.z / hl);
+          const tPitch = Math.atan2(tgRaw.y, hl);
+          const archG = new THREE.Group();
+          archG.position.set(pt.x, pt.y + 0.1, pt.z);
+          archG.rotation.order = 'YXZ';
+          archG.rotation.set(-tPitch, tYaw, 0);
+          const ringMat = rainbowMats[seg % rainbowMats.length];
+          const ringMesh = new THREE.Mesh(archTubeGeo, ringMat);
+          ringMesh.position.y = 1.9;
+          const postL = new THREE.Mesh(archLegGeo, ringMat);
+          postL.position.set(-13.0, 0.9, 0);
+          const postR = new THREE.Mesh(archLegGeo, ringMat);
+          postR.position.set(13.0, 0.9, 0);
+          archG.add(ringMesh, postL, postR);
+          themeGroup.add(archG);
+        }
+      });
+
+      // 2. Trampolines (Gaps 0 & 2 -> ballistic ragdoll launch across void) + Bullseye Landing Cushions!
+      const trampFrameGeo = dtg(new THREE.TorusGeometry(8.8, 0.78, 10, 24));
+      const trampMatGeo = dtg(new THREE.CylinderGeometry(8.2, 8.2, 0.28, 22));
+      const trampChevronGeo = dtg(new THREE.RingGeometry(4.2, 5.4, 22));
+      const landOuterGeo = dtg(new THREE.CylinderGeometry(7.8, 8.2, 0.2, 20));
+      const landInnerGeo = dtg(new THREE.CylinderGeometry(4.2, 4.2, 0.24, 16));
+
+      [0, 2].forEach((gapIdx, zi) => {
+        const gap = activeGapSpans[gapIdx];
+        if (!gap) return;
+        const entryT = gap.startT - 0.002;
+        const pEntry = curve.getPointAt(entryT);
+        const pExit = curve.getPointAt(gap.endT + 0.008);
+        const dx = pExit.x - pEntry.x;
+        const dz = pExit.z - pEntry.z;
+        const exitYaw = Math.atan2(dx, dz);
+
+        const trGroup = new THREE.Group();
+        trGroup.position.set(pEntry.x, pEntry.y + 0.16, pEntry.z);
+        trGroup.rotation.y = exitYaw;
+
+        const padFrame = new THREE.Mesh(trampFrameGeo, zi === 0 ? trampPadMat : rainbowMats[0]);
+        padFrame.rotation.x = Math.PI / 2;
+        padFrame.position.y = 0.28;
+        const matBed = new THREE.Mesh(trampMatGeo, trampBedMat);
+        matBed.position.y = 0.24;
+        const glowRing = new THREE.Mesh(trampChevronGeo, glowRingMat);
+        glowRing.rotation.x = -Math.PI / 2;
+        glowRing.position.y = 0.42;
+        trGroup.add(padFrame, matBed, glowRing);
+        themeGroup.add(trGroup);
+
+        // Landing bounce cushion across the void!
+        const landG = new THREE.Group();
+        landG.position.set(pExit.x, pExit.y + 0.08, pExit.z);
+        const lOut = new THREE.Mesh(landOuterGeo, rainbowMats[5]);
+        const lIn = new THREE.Mesh(landInnerGeo, glowRingMat);
+        landG.add(lOut, lIn);
+        themeGroup.add(landG);
+
+        activeTrampolineZones.push({
+          entryX: pEntry.x,
+          entryY: pEntry.y,
+          entryZ: pEntry.z,
+          entryRadius: 10.6,
+          exitX: pExit.x,
+          exitY: pExit.y,
+          exitZ: pExit.z,
+          exitYaw,
+          exitT: gap.endT + 0.012,
+          peakY: Math.max(pEntry.y, pExit.y) + 34,
+          flightDuration: 1.85,
+          isRagdoll: true,
+        });
+      });
+
+      // 3. Giant Ball Pits ("Tinas de Pelotas") directly under all 3 voids + beside play zones (InstancedMesh!)
+      const pitCenters: Array<{ x: number; y: number; z: number; rx: number; rz: number }> = [];
+      activeGapSpans.forEach((gap) => {
+        const pA = curve.getPointAt(gap.startT);
+        const pB = curve.getPointAt(gap.endT);
+        pitCenters.push({
+          x: (pA.x + pB.x) * 0.5,
+          y: Math.min(pA.y, pB.y) - 18,
+          z: (pA.z + pB.z) * 0.5,
+          rx: 28,
+          rz: 28,
+        });
+      });
+      [0.09, 0.36, 0.72, 0.91].forEach((ptT, idx) => {
+        const p = curve.getPointAt(ptT);
+        const tg = curve.getTangentAt(ptT);
+        const hl = Math.max(0.001, Math.hypot(tg.x, tg.z));
+        const nx = -tg.z / hl;
+        const nz = tg.x / hl;
+        const side = idx % 2 === 0 ? 1 : -1;
+        pitCenters.push({
+          x: p.x + nx * side * (halfW + 19),
+          y: p.y - 1.4,
+          z: p.z + nz * side * (halfW + 19),
+          rx: 13,
+          rz: 13,
+        });
+      });
+
+      const ballMatrices: THREE.Matrix4[] = [];
+      const ballColors: THREE.Color[] = [];
+      const ballPalette = rainbowHex.map((h) => new THREE.Color(h));
+      const wallPitMat = dtm(new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.48 }));
+      const wallPitAltMat = dtm(new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.48 }));
+      const pitFloorMat = dtm(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 }));
+
+      pitCenters.forEach((pit, pIdx) => {
+        const wallH = pit.rx > 20 ? 5.2 : 3.2;
+        const floorM = new THREE.Mesh(
+          dtg(new THREE.BoxGeometry(pit.rx * 2, 0.6, pit.rz * 2)),
+          pitFloorMat
+        );
+        floorM.position.set(pit.x, pit.y, pit.z);
+        themeGroup.add(floorM);
+        const pitMat = pIdx % 2 === 0 ? wallPitMat : wallPitAltMat;
+        const wLong = dtg(new THREE.BoxGeometry(pit.rx * 2 + 2.4, wallH, 1.4));
+        const wSide = dtg(new THREE.BoxGeometry(1.4, wallH, pit.rz * 2 + 2.4));
+        const wN = new THREE.Mesh(wLong, pitMat);
+        wN.position.set(pit.x, pit.y + wallH * 0.5, pit.z - pit.rz);
+        const wS = new THREE.Mesh(wLong, pitMat);
+        wS.position.set(pit.x, pit.y + wallH * 0.5, pit.z + pit.rz);
+        const wE = new THREE.Mesh(wSide, pitMat);
+        wE.position.set(pit.x + pit.rx, pit.y + wallH * 0.5, pit.z);
+        const wW = new THREE.Mesh(wSide, pitMat);
+        wW.position.set(pit.x - pit.rx, pit.y + wallH * 0.5, pit.z);
+        themeGroup.add(wN, wS, wE, wW);
+
+        // Pack colorful spheres inside the basin
+        const cols = pit.rx > 20 ? 8 : 5;
+        const rows = pit.rz > 20 ? 8 : 5;
+        for (let ix = 0; ix < cols; ix++) {
+          for (let iz = 0; iz < rows; iz++) {
+            const fx = (ix + 0.5) / cols - 0.5;
+            const fz = (iz + 0.5) / rows - 0.5;
+            const bx = pit.x + fx * (pit.rx * 1.75);
+            const bz = pit.z + fz * (pit.rz * 1.75);
+            const by = pit.y + 1.3 + ((ix + iz) % 2) * 0.65;
+            _tmpDummy.position.set(bx, by, bz);
+            _tmpDummy.rotation.set(0, 0, 0);
+            _tmpDummy.scale.setScalar(pit.rx > 20 ? 2.15 : 1.45);
+            _tmpDummy.updateMatrix();
+            ballMatrices.push(_tmpDummy.matrix.clone());
+            ballColors.push(ballPalette[(ix * 3 + iz * 5 + pIdx) % ballPalette.length]);
+          }
+        }
+      });
+      if (ballMatrices.length > 0) {
+        const ballGeo = dtg(new THREE.SphereGeometry(0.95, 8, 6));
+        const ballMat = dtm(new THREE.MeshStandardMaterial({ roughness: 0.25, metalness: 0.08 }));
+        const ballInst = new THREE.InstancedMesh(ballGeo, ballMat, ballMatrices.length);
+        for (let bi = 0; bi < ballMatrices.length; bi++) {
+          ballInst.setMatrixAt(bi, ballMatrices[bi]);
+          ballInst.setColorAt(bi, ballColors[bi]);
+        }
+        ballInst.instanceMatrix.needsUpdate = true;
+        if (ballInst.instanceColor) ballInst.instanceColor.needsUpdate = true;
+        ballInst.frustumCulled = false;
+        themeGroup.add(ballInst);
+      }
+
+      // 4. Overhead Monkey Bars ("Pasamanos") + Colorful Playground Side Safety Handrails (Instanced!)
+      const railPostMats: THREE.Matrix4[] = [];
+      const railBarMats: THREE.Matrix4[] = [];
+      const railBarCols: THREE.Color[] = [];
+      const monkeyPosts: THREE.Matrix4[] = [];
+      const monkeyRungs: THREE.Matrix4[] = [];
+
+      const RAIL_STEPS = 72;
+      for (let i = 0; i < RAIL_STEPS; i++) {
+        const t = 0.02 + (i / (RAIL_STEPS - 1)) * 0.96;
+        if (isTInGap(t)) continue;
+        const p = curve.getPointAt(t);
+        const tg = curve.getTangentAt(t);
+        const hl = Math.max(0.001, Math.hypot(tg.x, tg.z));
+        const tx = tg.x / hl;
+        const tz = tg.z / hl;
+        const nx = -tz;
+        const nz = tx;
+        const yaw = Math.atan2(tx, tz);
+        const bank = computeBankAt(curve, t, 'party_park', true);
+
+        [-1, 1].forEach((side) => {
+          const edgeY = p.y + Math.sin(bank) * (halfW + 1.1) * side;
+          const rx = p.x + nx * side * (halfW + 1.35);
+          const rz = p.z + nz * side * (halfW + 1.35);
+          _tmpDummy.position.set(rx, edgeY + 1.2, rz);
+          _tmpDummy.rotation.set(0, yaw, 0);
+          _tmpDummy.scale.set(1, 1, 1);
+          _tmpDummy.updateMatrix();
+          railPostMats.push(_tmpDummy.matrix.clone());
+
+          _tmpDummy.position.set(rx, edgeY + 2.25, rz);
+          _tmpDummy.rotation.set(0, yaw, 0);
+          _tmpDummy.scale.set(1, 1, 1);
+          _tmpDummy.updateMatrix();
+          railBarMats.push(_tmpDummy.matrix.clone());
+          railBarCols.push(ballPalette[(i + (side > 0 ? 0 : 3)) % ballPalette.length]);
+        });
+      }
+
+      // 5 Giant Overhead Playground Monkey-Bar Spans ("Pasamanos aéreos") across track straights!
+      [0.10, 0.33, 0.44, 0.69, 0.89].forEach((mt) => {
+        const p = curve.getPointAt(mt);
+        const tg = curve.getTangentAt(mt);
+        const hl = Math.max(0.001, Math.hypot(tg.x, tg.z));
+        const tx = tg.x / hl;
+        const tz = tg.z / hl;
+        const nx = -tz;
+        const nz = tx;
+        const yaw = Math.atan2(tx, tz);
+        [-1, 1].forEach((side) => {
+          _tmpDummy.position.set(p.x + nx * side * (halfW + 2.4), p.y + 6.5, p.z + nz * side * (halfW + 2.4));
+          _tmpDummy.rotation.set(0, yaw, 0);
+          _tmpDummy.scale.set(1, 1, 1);
+          _tmpDummy.updateMatrix();
+          monkeyPosts.push(_tmpDummy.matrix.clone());
+        });
+        for (let r = -2; r <= 2; r++) {
+          _tmpDummy.position.set(p.x + tx * r * 2.4, p.y + 12.6, p.z + tz * r * 2.4);
+          _tmpDummy.rotation.set(0, yaw, Math.PI / 2);
+          _tmpDummy.scale.set(1, 1, 1);
+          _tmpDummy.updateMatrix();
+          monkeyRungs.push(_tmpDummy.matrix.clone());
+        }
+      });
+
+      const addInstParty = (
+        geo: THREE.BufferGeometry,
+        mat: THREE.Material,
+        mats: THREE.Matrix4[],
+        cols?: THREE.Color[]
+      ) => {
+        if (mats.length === 0) return;
+        const im = new THREE.InstancedMesh(geo, mat, mats.length);
+        for (let k = 0; k < mats.length; k++) {
+          im.setMatrixAt(k, mats[k]);
+          if (cols) im.setColorAt(k, cols[k]);
+        }
+        im.instanceMatrix.needsUpdate = true;
+        if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        im.frustumCulled = false;
+        themeGroup.add(im);
+      };
+      addInstParty(dtg(new THREE.CylinderGeometry(0.18, 0.22, 2.4, 8)), chromeSteelMat, railPostMats);
+      addInstParty(
+        dtg(new THREE.BoxGeometry(0.26, 0.28, 36)),
+        dtm(new THREE.MeshStandardMaterial({ roughness: 0.35 })),
+        railBarMats,
+        railBarCols
+      );
+      addInstParty(dtg(new THREE.CylinderGeometry(0.45, 0.55, 13.0, 8)), rainbowMats[4], monkeyPosts);
+      addInstParty(dtg(new THREE.CylinderGeometry(0.32, 0.32, trackWidth + 5.2, 8)), rainbowMats[2], monkeyRungs);
+
+      // 5. Trackside Party Pennant Towers & Giant Balloons
+      const balloonGeo = dtg(new THREE.SphereGeometry(2.6, 12, 10));
+      const poleBGeo = dtg(new THREE.CylinderGeometry(0.14, 0.18, 11.0, 6));
+      const propSpots = collectSafePropSpots(28, 22, 42);
+      propSpots.forEach(([sx, sy, sz], idx) => {
+        if (idx % 3 === 0) return;
+        const bGroup = new THREE.Group();
+        bGroup.position.set(sx, sy, sz);
+        const pole = new THREE.Mesh(poleBGeo, chromeSteelMat);
+        pole.position.y = 5.5;
+        const bMat = rainbowMats[idx % rainbowMats.length];
+        const b1 = new THREE.Mesh(balloonGeo, bMat);
+        b1.scale.set(1, 1.2, 1);
+        b1.position.y = 12.2;
+        const b2 = new THREE.Mesh(balloonGeo, rainbowMats[(idx + 2) % rainbowMats.length]);
+        b2.scale.set(0.85, 1.05, 0.85);
+        b2.position.set(2.1, 10.6, 0);
+        bGroup.add(pole, b1, b2);
+        themeGroup.add(bGroup);
+        animatedFloaters.push({ mesh: b1, baseY: 12.2, speed: 1.8, phase: idx * 0.8, amp: 0.65 });
+      });
     }
 
     // Apply current dynamic day/afternoon/night mood to all lamps & sun immediately
@@ -5185,6 +5626,9 @@ export function buildKartTrack({
     get cannonZone() {
       return activeCannonZone;
     },
+    get trampolineZones() {
+      return activeTrampolineZones;
+    },
     getStartTransform: (slotIndex: number) => {
       const s = Math.max(0, Math.min(3, Math.floor(slotIndex)));
       const row = Math.floor(s / 2);
@@ -5232,7 +5676,7 @@ export function buildKartTrack({
       const segSq = Math.max(0.0001, sx * sx + sz * sz);
       const frac = THREE.MathUtils.clamp(((x - p0.x) * sx + (z - p0.z) * sz) / segSq, 0, 1);
       const cy = THREE.MathUtils.lerp(p0.y, p1.y, frac);
-      if (currentTheme !== 'snow_recta') return cy;
+      if (!isInclinedTrack(currentTheme)) return cy;
       const cpx = THREE.MathUtils.lerp(p0.x, p1.x, frac);
       const cpz = THREE.MathUtils.lerp(p0.z, p1.z, frac);
       const tx = THREE.MathUtils.lerp(lutTans[bestIdx].x, lutTans[nextIdx].x, frac);
@@ -5307,16 +5751,16 @@ export function buildKartTrack({
         -halfW,
         halfW
       );
-      const surfaceY =
-        currentTheme === 'snow_recta'
-          ? best.py + 0.055 + latSigned * Math.sin(bank)
-          : best.py;
+      const inclined = isInclinedTrack(currentTheme);
+      const surfaceY = inclined
+        ? best.py + 0.055 + latSigned * Math.sin(bank)
+        : best.py;
 
       // Exact upward unit normal = R × T (R = banked lateral right vector, T = 3D road tangent)
       let normX = 0;
       let normY = 1;
       let normZ = 0;
-      if (currentTheme === 'snow_recta') {
+      if (inclined) {
         const cosP = Math.cos(pitch);
         const t3x = tx * cosP;
         const t3y = Math.sin(pitch);

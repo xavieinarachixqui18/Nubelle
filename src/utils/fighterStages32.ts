@@ -17,6 +17,7 @@ export const FIGHTER_STAGES: FighterStageChoice[] = [
   { id: 'snow_recta', label: 'Recta Nevada', emoji: '❄️', accent: '#9ae2ff' },
   { id: 'lava_fire', label: 'Núcleo de Fuego', emoji: '🔥', accent: '#ff7c1a' },
   { id: 'autumn_jump', label: 'Cañón de Otoño', emoji: '🍂', accent: '#f58a38' },
+  { id: 'party_park', label: 'Parque de Fiestas', emoji: '🎪', accent: '#ff52a8' },
 ];
 
 function drawLamp(
@@ -398,6 +399,68 @@ export function drawFighterStage32(
     }
     drawLamp(ctx, w * 0.16, groundY, 128, '#9ae2ff', t, 0.3);
     drawLamp(ctx, w * 0.84, groundY, 128, '#9ae2ff', t, 2.0);
+  } else if (theme === 'party_park') {
+    // party_park — Parque de Fiestas con túnel de colores, tina de pelotas, pasamanos y globos!
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, '#44b8ff');
+    sky.addColorStop(0.65, '#8ee0ff');
+    sky.addColorStop(1, '#ffe4f4');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Rainbow Color Tunnel arches in background
+    const tunnelCols = ['#ff477e', '#ff9f1c', '#ffe647', '#38d968', '#33b5ff', '#9c52ff'];
+    for (let i = 0; i < tunnelCols.length; i++) {
+      ctx.strokeStyle = tunnelCols[i];
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.arc(w * 0.5 + px(0.28), groundY, 145 - i * 15, Math.PI, 0);
+      ctx.stroke();
+    }
+
+    // Overhead colorful monkey bars (Pasamanos)
+    ctx.fillStyle = '#2a1f47';
+    ctx.fillRect(w * 0.12 + px(0.45), groundY - 148, w * 0.76, 8);
+    for (let b = 0; b < 9; b++) {
+      const bx = w * 0.15 + b * (w * 0.088) + px(0.45);
+      ctx.fillStyle = tunnelCols[b % tunnelCols.length];
+      ctx.fillRect(bx - 5, groundY - 152, 10, 20);
+    }
+
+    // Giant trackside ball pit (Tina de pelotas)
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(w * 0.04, groundY - 34, w * 0.24, 34);
+    for (let p = 0; p < 18; p++) {
+      const bx = w * 0.06 + (p % 6) * 26 + ((p >> 2) % 2) * 8;
+      const by = groundY - 10 - Math.floor(p / 6) * 10 + Math.sin(t * 4 + p) * 2;
+      ctx.fillStyle = tunnelCols[p % tunnelCols.length];
+      ctx.beginPath();
+      ctx.arc(bx, by, 9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Floating party balloons
+    for (let i = 0; i < 6; i++) {
+      const bx = ((w * 0.14 + i * w * 0.15 + px(0.3)) % (w + 40)) - 20;
+      const by = 48 + (i % 3) * 24 + Math.sin(t * 2.2 + i) * 7;
+      ctx.fillStyle = tunnelCols[(i + 2) % tunnelCols.length];
+      ctx.beginPath();
+      ctx.ellipse(bx, by, 12, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Bright confetti carnival runway
+    ctx.fillStyle = '#3f2e6e';
+    ctx.fillRect(0, groundY, w, h - groundY);
+    ctx.fillStyle = '#ff52a8';
+    ctx.fillRect(0, groundY, w, 8);
+    for (let i = -2; i < 16; i++) {
+      const rx = ((i * 96 + px(1.0)) % (w + 192)) - 96;
+      ctx.fillStyle = tunnelCols[(i + 6) % tunnelCols.length];
+      ctx.fillRect(rx, groundY + 24, 42, 8);
+    }
+    drawLamp(ctx, w * 0.16, groundY, 128, '#ff70c8', t, 0.5);
+    drawLamp(ctx, w * 0.84, groundY, 128, '#4be3ff', t, 2.2);
   } else {
     // autumn_jump — Cañón de Otoño con cañón gigante!
     const sky = ctx.createLinearGradient(0, 0, 0, h);

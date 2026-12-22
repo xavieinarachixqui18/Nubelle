@@ -37,9 +37,9 @@ import {
 import {
   buildCampusLuminarias,
   CampusDayCycle,
-  createCobblestoneCourtyardTexture,
+  createGrassGroundTexture,
   createRealisticAsphaltTexture,
-  createStonePaverTexture,
+  createWoodPlankFloorTexture,
 } from './buildCampusMaterialsAndLamps';
 import {
   AABB,
@@ -554,8 +554,18 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     fadeMatCache.set(mat, clone);
     return clone;
   };
+  const edgeGeoCache = new Map<THREE.BufferGeometry, Map<number, THREE.EdgesGeometry>>();
   const addDarkEdges = (mesh: THREE.Mesh, thresholdAngle = 18) => {
-    const edgeGeo = trackGeo(new THREE.EdgesGeometry(mesh.geometry, thresholdAngle));
+    let byAngle = edgeGeoCache.get(mesh.geometry);
+    if (!byAngle) {
+      byAngle = new Map();
+      edgeGeoCache.set(mesh.geometry, byAngle);
+    }
+    let edgeGeo = byAngle.get(thresholdAngle);
+    if (!edgeGeo) {
+      edgeGeo = trackGeo(new THREE.EdgesGeometry(mesh.geometry, thresholdAngle));
+      byAngle.set(thresholdAngle, edgeGeo);
+    }
     const lines = new THREE.LineSegments(edgeGeo, darkEdgeMat);
     mesh.add(lines);
   };
@@ -581,15 +591,8 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     fadeOccluders.push({ ...box, entries, doorColliderIndex });
   };
 
-  const courtyardCobbleTex = trackTex(
-    createCobblestoneCourtyardTexture(maxAnisotropy, 16, 13)
-  );
-  const walkwayPaverTex = trackTex(
-    createStonePaverTexture(maxAnisotropy, 6, 14, '#f2dde7')
-  );
-  const sidewalkPaverTex = trackTex(
-    createStonePaverTexture(maxAnisotropy, 18, 14, '#d9e0ea')
-  );
+  const grassTex = trackTex(createGrassGroundTexture(maxAnisotropy, 56, 56));
+  const woodFloorTex = trackTex(createWoodPlankFloorTexture(maxAnisotropy, 3, 3));
   const asphaltHorizTex = trackTex(
     createRealisticAsphaltTexture(maxAnisotropy, true, 16)
   );
@@ -597,22 +600,13 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     createRealisticAsphaltTexture(maxAnisotropy, false, 16)
   );
   const grassMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xb9efc1, roughness: 0.92, metalness: 0 })
-  );
-  const courtyardMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: courtyardCobbleTex, roughness: 0.86, metalness: 0.03 })
-  );
-  const walkwayMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: walkwayPaverTex, roughness: 0.8, metalness: 0.03 })
+    new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.92, metalness: 0 })
   );
   const asphaltMat = trackMat(
     new THREE.MeshStandardMaterial({ map: asphaltHorizTex, roughness: 0.92, metalness: 0.05 })
   );
   const asphaltVertMat = trackMat(
     new THREE.MeshStandardMaterial({ map: asphaltVertTex, roughness: 0.92, metalness: 0.05 })
-  );
-  const sidewalkMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: sidewalkPaverTex, roughness: 0.84, metalness: 0.03 })
   );
   const whiteMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.05 })
@@ -670,7 +664,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     new THREE.MeshStandardMaterial({ color: 0xd4ccff, roughness: 0.55, metalness: 0.05 })
   );
   const roomFloorMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xfffaf2, roughness: 0.78, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ map: woodFloorTex, roughness: 0.72, metalness: 0.03 })
   );
   const bathFloorMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xe6f2ff, roughness: 0.45, metalness: 0.05 })
@@ -724,92 +718,9 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   westRoad.receiveShadow = true;
   group.add(westRoad);
 
-  // Real street & courtyard luminarias with dynamic day-cycle lighting
-  const campusLuminarias = buildCampusLuminarias({ trackGeo, trackMat });
+  // Street & campus luminarias using precalculated baked lightmaps (no dynamic PointLights)
+  const campusLuminarias = buildCampusLuminarias({ trackGeo, trackMat, trackTex });
   group.add(campusLuminarias.group);
-
-  // Sidewalks around school block
-  const sidewalk = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(216, 172)),
-    sidewalkMat
-  );
-  sidewalk.rotation.x = -Math.PI / 2;
-  sidewalk.position.set(0, -0.01, 0);
-  sidewalk.receiveShadow = true;
-  addDarkEdges(sidewalk);
-  group.add(sidewalk);
-
-  // Main campus courtyard ground inside the fence
-  const campusFloor = new THREE.Mesh(
-    trackGeo(
-      new THREE.PlaneGeometry(
-        CAMPUS_BOUNDS.maxX - CAMPUS_BOUNDS.minX,
-        CAMPUS_BOUNDS.maxZ - CAMPUS_BOUNDS.minZ
-      )
-    ),
-    courtyardMat
-  );
-  campusFloor.rotation.x = -Math.PI / 2;
-  campusFloor.position.set(0, 0, 0);
-  campusFloor.receiveShadow = true;
-  addDarkEdges(campusFloor);
-  group.add(campusFloor);
-
-  // Pastel walkways connecting wings, park & gates with crisp dark borders
-  const walkwayNS = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(19.2, 148)),
-    walkwayMat
-  );
-  walkwayNS.rotation.x = -Math.PI / 2;
-  walkwayNS.position.set(-16.8, 0.008, 0);
-  walkwayNS.receiveShadow = true;
-  addDarkEdges(walkwayNS);
-  group.add(walkwayNS);
-
-  const walkwayEW = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(184, 15.2)),
-    walkwayMat
-  );
-  walkwayEW.rotation.x = -Math.PI / 2;
-  walkwayEW.position.set(0, 0.008, 4.2);
-  walkwayEW.receiveShadow = true;
-  addDarkEdges(walkwayEW);
-  group.add(walkwayEW);
-
-  const walkwaySouth = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(104, 12.4)),
-    walkwayMat
-  );
-  walkwaySouth.rotation.x = -Math.PI / 2;
-  walkwaySouth.position.set(11.2, 0.008, 38.0);
-  walkwaySouth.receiveShadow = true;
-  addDarkEdges(walkwaySouth);
-  group.add(walkwaySouth);
-
-  const walkwayPark = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(32, 10.4)),
-    walkwayMat
-  );
-  walkwayPark.rotation.x = -Math.PI / 2;
-  walkwayPark.position.set(-39.0, 0.008, 43.0);
-  walkwayPark.receiveShadow = true;
-  addDarkEdges(walkwayPark);
-  group.add(walkwayPark);
-
-  // Flat flush ground flower emblem at the central plaza (zero colliders so Nubelle walks freely!)
-  const plazaRing = new THREE.Mesh(
-    trackGeo(new THREE.RingGeometry(4.1, 4.5, 28)),
-    darkTrimMat
-  );
-  plazaRing.rotation.x = -Math.PI / 2;
-  plazaRing.position.set(-19.0, 0.013, 4.2);
-  const plazaDisc = new THREE.Mesh(
-    trackGeo(new THREE.CircleGeometry(4.1, 28)),
-    trackMat(new THREE.MeshStandardMaterial({ color: 0xffd7ea, roughness: 0.7 }))
-  );
-  plazaDisc.rotation.x = -Math.PI / 2;
-  plazaDisc.position.set(-19.0, 0.012, 4.2);
-  group.add(plazaDisc, plazaRing);
 
   // Street signposts matching map names
   CAMPUS_STREETS.forEach((st) => {
@@ -1627,7 +1538,6 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
         })
       )
     );
-    addDarkEdges(notebook);
     const pencil = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 0.34, 8)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0xffe066, roughness: 0.4 }))
@@ -1845,6 +1755,10 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   const populateLibrary = (room: RoomSpec) => {
     const shelfMat = woodMat;
     const bookColors = [0xff94bd, 0xffe07d, 0x9ce8a8, 0x9cd6ff, 0xc9a8ff];
+    const bookGeo = trackGeo(new THREE.BoxGeometry(0.46, 0.72, 0.7));
+    const bookMats = bookColors.map((col) =>
+      trackMat(new THREE.MeshStandardMaterial({ color: col, roughness: 0.6 }))
+    );
     const shelfX = [-11.0, 11.0];
     shelfX.forEach((ox, si) => {
       const shelfG = new THREE.Group();
@@ -1861,16 +1775,10 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       for (let row = 0; row < 4; row++) {
         for (let b = 0; b < 7; b++) {
           const book = new THREE.Mesh(
-            trackGeo(new THREE.BoxGeometry(0.46, 0.72, 0.7)),
-            trackMat(
-              new THREE.MeshStandardMaterial({
-                color: bookColors[(row + b + si) % bookColors.length],
-                roughness: 0.6,
-              })
-            )
+            bookGeo,
+            bookMats[(row + b + si) % bookMats.length]
           );
           book.position.set(-1.7 + b * 0.56, 0.85 + row * 0.96, 0.25);
-          addDarkEdges(book);
           shelfG.add(book);
         }
       }
@@ -2130,14 +2038,13 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       })
     );
 
-    // Room floor slab with dark perimeter edge
+    // Room floor slab (wood planks in classrooms/halls, tile in restrooms)
     const floor = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(room.width, 0.1, room.depth)),
       room.kind === 'restroom' ? bathFloorMat : roomFloorMat
     );
     floor.position.set(room.cx, 0.04, room.cz);
     floor.receiveShadow = true;
-    addDarkEdges(floor);
     group.add(floor);
 
     // 4 Perimeter Walls with real doorway openings & see-through windows
@@ -2509,14 +2416,14 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     const distSq = cdx * cdx + cdz * cdz;
     const cNear = 15 + e.radius;
     if (distSq <= cNear * cNear) return true;
-    // Tight free-roam radius cap (~82m beyond object extent)
-    const maxDist = 82 + e.radius;
+    // Lean free-roam radius cap (~58m beyond object extent)
+    const maxDist = 58 + e.radius;
     if (distSq > maxDist * maxDist) return false;
     // Hide objects strictly behind the camera view cone
     const dist = Math.sqrt(distSq);
     if (dist > 0.001) {
       const dot = (cdx * fwdX + cdz * fwdZ) / dist;
-      const coneTol = -0.18 - Math.min(0.95, (e.radius + 5.5) / dist);
+      const coneTol = -0.14 - Math.min(0.9, (e.radius + 4.5) / dist);
       if (dot < coneTol) return false;
     }
     return true;

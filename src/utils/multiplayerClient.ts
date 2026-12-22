@@ -2485,11 +2485,12 @@ export class OnlineRoomClient {
             'snow_recta',
             'lava_fire',
             'autumn_jump',
+            'party_park',
           ].includes(rawChoice)
             ? rawChoice
             : 'random'
         ) as KartTrackChoice;
-        const allShuffled = generateRandomTrackSequence(9);
+        const allShuffled = generateRandomTrackSequence(10);
         const trackSequence: KartTrackTheme[] =
           trackChoice === 'random'
             ? allShuffled.slice(0, 3)
@@ -3376,6 +3377,7 @@ export class OnlineRoomClient {
         'snow_recta',
         'lava_fire',
         'autumn_jump',
+        'party_park',
       ].includes(String(msg.trackTheme || ''))
         ? (String(msg.trackTheme) as KartTrackChoice)
         : undefined;
@@ -3385,7 +3387,7 @@ export class OnlineRoomClient {
         trackTheme,
       });
     } else if (kind === 'race:start') {
-      const validThemes = ['volcano', 'ocean', 'dessert', 'cemetery', 'sky', 'jelly', 'snow_recta', 'lava_fire', 'autumn_jump'];
+      const validThemes = ['volcano', 'ocean', 'dessert', 'cemetery', 'sky', 'jelly', 'snow_recta', 'lava_fire', 'autumn_jump', 'party_park'];
       const trackTheme = validThemes.includes(String(msg.trackTheme || ''))
         ? (String(msg.trackTheme) as KartTrackTheme)
         : undefined;
@@ -3491,7 +3493,7 @@ export class OnlineRoomClient {
         laps: (msg.laps as Record<string, number>) || {},
       });
     } else if (kind === 'race:next_track') {
-      const validThemes = ['volcano', 'ocean', 'dessert', 'cemetery', 'sky', 'jelly', 'snow_recta', 'lava_fire', 'autumn_jump'];
+      const validThemes = ['volcano', 'ocean', 'dessert', 'cemetery', 'sky', 'jelly', 'snow_recta', 'lava_fire', 'autumn_jump', 'party_park'];
       const finishedTrack = validThemes.includes(String(msg.finishedTrack || ''))
         ? (String(msg.finishedTrack) as KartTrackTheme)
         : 'volcano';

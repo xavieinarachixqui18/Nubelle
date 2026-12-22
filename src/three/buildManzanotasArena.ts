@@ -235,7 +235,7 @@ export function buildManzanotasArena(): ManzanotasArenaSystem {
     group.add(wL, wR);
   });
 
-  // Overhead warm classroom lighting panels + 2 subtle fill lights
+  // Overhead warm classroom lighting panels
   const panelGeo = tg(new THREE.BoxGeometry(8, 0.3, 2.2));
   const panelMat = tm(new THREE.MeshBasicMaterial({ color: 0xfff8dc }));
   [-18, 18].forEach((lx) => {
@@ -245,11 +245,6 @@ export function buildManzanotasArena(): ManzanotasArenaSystem {
       group.add(p);
     });
   });
-  const roomLightA = new THREE.PointLight(0xfff4d6, 1.35, 95, 1.1);
-  roomLightA.position.set(cx - 16, height - 2, cz - 8);
-  const roomLightB = new THREE.PointLight(0xfff4d6, 1.35, 95, 1.1);
-  roomLightB.position.set(cx + 16, height - 2, cz + 8);
-  group.add(roomLightA, roomLightB);
 
   const solids: SolidBox[] = [];
   const registerSolid = (x: number, yBase: number, z: number, sx: number, sy: number, sz: number) => {
