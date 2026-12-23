@@ -276,6 +276,24 @@ function drawStarIcon(
   ctx.stroke();
 }
 
+let _flashCanvas: HTMLCanvasElement | null = null;
+let _flashCtx: CanvasRenderingContext2D | null = null;
+
+function getFlashScratchCanvas(): {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+} | null {
+  if (typeof document === 'undefined') return null;
+  if (!_flashCanvas) {
+    _flashCanvas = document.createElement('canvas');
+    _flashCanvas.width = 420;
+    _flashCanvas.height = 360;
+    _flashCtx = _flashCanvas.getContext('2d');
+  }
+  if (!_flashCtx) return null;
+  return { canvas: _flashCanvas, ctx: _flashCtx };
+}
+
 /**
  * Draws a TALL, richly detailed 32-bit character sprite closely faithful to
  * its 3D model, facing RIGHT. Origin `(0, 0)` is the ground center between feet.
@@ -290,8 +308,38 @@ export function drawFighterSprite32(
   facing: 1 | -1,
   isBotGray = false,
   flashWhite = false,
-  ultraActive = false
+  ultraActive = false,
+  chargeProgress = 0
 ) {
+  // Isolate hit-flash onto a dedicated offscreen scratch canvas so `source-atop`
+  // NEVER paints a white rectangle over the stage background!
+  if (flashWhite) {
+    const scratch = getFlashScratchCanvas();
+    if (scratch) {
+      const { canvas: sc, ctx: sctx } = scratch;
+      sctx.clearRect(0, 0, sc.width, sc.height);
+      sctx.save();
+      sctx.translate(210, 290);
+      drawFighterSprite32(
+        sctx,
+        character,
+        rawPose,
+        poseTime,
+        animTime,
+        facing,
+        isBotGray,
+        false,
+        ultraActive,
+        chargeProgress
+      );
+      sctx.globalCompositeOperation = 'source-atop';
+      sctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+      sctx.fillRect(-210, -290, sc.width, sc.height);
+      sctx.restore();
+      ctx.drawImage(sc, -210, -290);
+      return;
+    }
+  }
   // Support legacy pose aliases gracefully for net sync compatibility
   const pose: FighterPose =
     rawPose === 'jab1'
@@ -331,6 +379,13 @@ export function drawFighterSprite32(
   let smearColor: string | null = null;
   let smearType: 'short' | 'long' | 'kick' | 'spin' | 'grab' | 'blast' | null = null;
 
+  const strikeNorm = (dur: number) => {
+    const t = Math.max(0, Math.min(1, 1 - poseTime / dur));
+    if (t < 0.2) return t / 0.2;
+    if (t < 0.72) return 1;
+    return Math.max(0, 1 - (t - 0.72) / 0.28);
+  };
+
   switch (pose) {
     case 'crouch':
       bodyY = 28;
@@ -356,42 +411,55 @@ export function drawFighterSprite32(
       frontArmAng = -0.92;
       backArmAng = -1.25;
       break;
-    case 'short_punch':
-      bodyX = 14;
-      bodyRot = 0.14;
-      frontArmAng = 0.02;
-      frontArmExt = 34;
-      backArmAng = -0.78;
-      smearColor = meta.accentColor;
-      smearType = 'short';
+    case 'short_punch': {
+      const k = strikeNorm(0.17);
+      bodyX = 14 * k;
+      bodyRot = 0.15 * k;
+      frontArmAng = 0.24 * (1 - k) + 0.02 * k;
+      frontArmExt = 38 * k;
+      backArmAng = -0.34 - 0.44 * k;
+      if (k > 0.35) {
+        smearColor = meta.accentColor;
+        smearType = 'short';
+      }
       break;
-    case 'long_punch':
-      bodyX = 26;
-      bodyRot = 0.28;
-      frontArmAng = -0.02;
-      frontArmExt = 76;
-      backArmAng = -1.1;
-      frontLegX = 28;
-      backLegX = -22;
-      smearColor = meta.primaryColor;
-      smearType = 'long';
+    }
+    case 'long_punch': {
+      const k = strikeNorm(0.25);
+      bodyX = 28 * k;
+      bodyRot = 0.28 * k;
+      frontArmAng = -0.02 * k;
+      frontArmExt = 82 * k;
+      backArmAng = -0.34 - 0.76 * k;
+      frontLegX = 15 + 15 * k;
+      backLegX = -15 - 8 * k;
+      if (k > 0.3) {
+        smearColor = meta.primaryColor;
+        smearType = 'long';
+      }
       break;
-    case 'kick':
-      bodyX = 16;
-      bodyY = -8;
-      bodyRot = -0.22;
-      frontLegKickAng = -1.42;
-      frontLegKickExt = 36;
-      frontLegLift = 18;
+    }
+    case 'kick': {
+      const k = strikeNorm(0.24);
+      bodyX = 16 * k;
+      bodyY = -8 * k;
+      bodyRot = -0.24 * k;
+      frontLegKickAng = -1.46 * k;
+      frontLegKickExt = 38 * k;
+      frontLegLift = 18 * k;
       backLegX = -10;
-      frontArmAng = -0.65;
-      backArmAng = 0.72;
-      smearColor = meta.accentColor;
-      smearType = 'kick';
+      frontArmAng = -0.65 * k;
+      backArmAng = 0.72 * k;
+      if (k > 0.35) {
+        smearColor = meta.accentColor;
+        smearType = 'kick';
+      }
       break;
+    }
     case 'spin_kick': {
       const spinPhase = Math.max(0, 1 - poseTime / 0.36) * Math.PI * 2;
-      spinFlipX = Math.cos(spinPhase) >= 0 ? 1 : -1;
+      const c = Math.cos(spinPhase);
+      spinFlipX = c >= 0 ? Math.max(0.25, c) : Math.min(-0.25, c);
       bodyX = 22;
       bodyY = -22;
       bodyRot = -0.18;
@@ -427,33 +495,44 @@ export function drawFighterSprite32(
       smearColor = meta.ultraColor;
       smearType = 'spin';
       break;
-    case 'energy':
-      bodyX = 12;
-      bodyRot = 0.14;
-      frontArmAng = -0.02;
-      frontArmExt = 34;
+    case 'energy': {
+      const k = strikeNorm(0.28);
+      bodyX = 12 * k;
+      bodyRot = 0.16 * k;
+      frontArmAng = -0.05;
+      frontArmExt = 36 * k;
       backArmAng = 0.08;
-      backArmExt = 28;
+      backArmExt = 30 * k;
       smearColor = meta.auraColor;
       smearType = 'blast';
       break;
-    case 'ultra_charge':
-      bodyY = -10 + Math.sin(animTime * 48) * 4;
-      squashX = 1.07;
+    }
+    case 'ultra_charge': {
+      const cp = Math.max(0, Math.min(1, chargeProgress));
+      bodyX = -10;
+      bodyY = -6 + Math.sin(animTime * 46) * (2.5 + cp * 3.5);
+      bodyRot = -0.08 - cp * 0.08;
+      squashX = 1.05 + cp * 0.04;
       squashY = 0.96;
-      frontArmAng = -1.55;
-      backArmAng = -1.72;
+      // Cup both hands forward & slightly upward to cradle the swelling Ultra orb!
+      frontArmAng = -0.24 - cp * 0.18;
+      backArmAng = -0.46 - cp * 0.18;
+      frontArmExt = 26 + cp * 16;
+      backArmExt = 24 + cp * 14;
       break;
+    }
     case 'hurt':
-      bodyX = -16;
-      bodyRot = -0.26;
+      bodyX = -16 + Math.sin(animTime * 52) * 4;
+      bodyRot = -0.26 + Math.sin(animTime * 40) * 0.05;
       frontArmAng = -0.9;
       backArmAng = -0.6;
       break;
-    case 'knockdown':
-      bodyY = -24;
-      bodyRot = -1.42;
+    case 'knockdown': {
+      const k = Math.max(0, Math.min(1, 1 - poseTime / 0.6));
+      bodyY = -28 * (1 - k * 0.45);
+      bodyRot = -0.65 - 0.85 * Math.min(1, k * 1.4);
       break;
+    }
     case 'victory':
       bodyY = -Math.abs(Math.sin(animTime * 6.5)) * 16;
       frontArmAng = -2.35;
@@ -1228,16 +1307,42 @@ export function drawFighterSprite32(
     ctx.restore();
   }
 
-  // Hit flash overlay
-  if (flashWhite) {
-    ctx.globalCompositeOperation = 'source-atop';
-    ctx.fillStyle = 'rgba(255,255,255,0.78)';
-    ctx.fillRect(-120, -220, 260, 240);
+  // === 7. IN-HAND GROWING ULTRA POWER CHARGE EFFECT ===
+  if (pose === 'ultra_charge') {
+    const cp = Math.max(0.05, Math.min(1, chargeProgress));
+    const handOrbX = 62 + cp * 26;
+    const handOrbY = -114 - cp * 12;
+    const growR = 24 + cp * 108;
+
+    // Intense light flare right in the fighter's cupped hands!
+    const hg = ctx.createRadialGradient(handOrbX, handOrbY, 4, handOrbX, handOrbY, growR * 1.65);
+    hg.addColorStop(0, '#ffffff');
+    hg.addColorStop(0.38, meta.ultraColor + 'ee');
+    hg.addColorStop(0.75, meta.auraColor + '66');
+    hg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = hg;
+    ctx.beginPath();
+    ctx.arc(handOrbX, handOrbY, growR * 1.65, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Expanding shock rings converging & pulsing around the growing hand sphere
+    ctx.save();
+    ctx.strokeStyle = '#fff59e';
+    ctx.lineWidth = 3.5;
+    for (let rIdx = 0; rIdx < 3; rIdx++) {
+      const pulse = ((animTime * 3.4 + rIdx * 0.33) % 1);
+      ctx.globalAlpha = (1 - pulse) * 0.85;
+      ctx.beginPath();
+      ctx.arc(handOrbX, handOrbY, growR * (0.65 + pulse * 1.15), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    drawEnergyOrb32(ctx, character, handOrbX, handOrbY, growR, animTime * 1.4, 1, true);
   }
 
   ctx.restore();
   ctx.restore();
-  void poseTime;
 }
 
 /**

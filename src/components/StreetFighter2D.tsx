@@ -175,6 +175,10 @@ function createFighter(
 
 class ArcadeFightAudio {
   private ctx: AudioContext | null = null;
+  private bgmTimer: number | null = null;
+  private bgmStep = 0;
+  private bgmVol = 0.75;
+
   private ensure(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
@@ -188,6 +192,202 @@ class ArcadeFightAudio {
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     return this.ctx;
   }
+
+  private playPianoNote(
+    ctx: AudioContext,
+    freq: number,
+    when: number,
+    dur: number,
+    gainLevel: number,
+    bright = true
+  ) {
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+
+    // Rock-piano tone: percussive hammered attack with warm + bright harmonics
+    osc1.type = 'triangle';
+    osc2.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(freq, when);
+    osc2.frequency.setValueAtTime(freq * 1.003, when);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(bright ? 3600 : 1500, when);
+    filter.frequency.exponentialRampToValueAtTime(bright ? 950 : 420, when + dur);
+
+    const amp = Math.max(0.0005, gainLevel);
+    g.gain.setValueAtTime(0.0005, when);
+    g.gain.linearRampToValueAtTime(amp, when + 0.008);
+    g.gain.exponentialRampToValueAtTime(amp * 0.35, when + Math.min(0.09, dur * 0.45));
+    g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+
+    osc1.connect(filter);
+    osc2.connect(filter);
+    filter.connect(g);
+    g.connect(ctx.destination);
+
+    osc1.start(when);
+    osc2.start(when);
+    osc1.stop(when + dur + 0.02);
+    osc2.stop(when + dur + 0.02);
+  }
+
+  private playRockDrum(ctx: AudioContext, isKick: boolean, when: number, gainLevel: number) {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    if (isKick) {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(145, when);
+      osc.frequency.exponentialRampToValueAtTime(46, when + 0.11);
+      g.gain.setValueAtTime(Math.max(0.0005, gainLevel * 1.15), when);
+      g.gain.exponentialRampToValueAtTime(0.0001, when + 0.12);
+    } else {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(240, when);
+      osc.frequency.exponentialRampToValueAtTime(110, when + 0.055);
+      g.gain.setValueAtTime(Math.max(0.0005, gainLevel * 0.55), when);
+      g.gain.exponentialRampToValueAtTime(0.0001, when + 0.06);
+    }
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(when);
+    osc.stop(when + 0.13);
+  }
+
+  startRockPianoBgm(vol: number) {
+    this.bgmVol = vol;
+    if (this.bgmTimer !== null) return;
+    const ctx = this.ensure();
+    if (!ctx) return;
+
+    // Energetic 160 BPM rock-'n'-roll piano progression (Am -> F -> G -> E7)
+    const bassProg = [
+      110, 220, 110, 220, 130.81, 261.63, 146.83, 293.66, // Am boogie walk
+      87.31, 174.61, 87.31, 174.61, 98.0, 196.0, 110, 220, // F -> G lift
+      98.0, 196.0, 98.0, 196.0, 110, 220, 123.47, 246.94, // G rock drive
+      82.41, 164.81, 98.0, 196.0, 103.83, 207.65, 123.47, 246.94, // E7 turnaround
+    ];
+    const chordProg: (number[] | null)[] = [
+      [440, 523.25, 659.25], null, [440, 523.25, 659.25], [440, 523.25, 659.25],
+      null, [523.25, 659.25, 783.99], [440, 523.25, 659.25], null,
+      [349.23, 440, 523.25], null, [349.23, 440, 523.25], [392.0, 493.88, 587.33],
+      null, [392.0, 493.88, 587.33], [440, 523.25, 659.25], null,
+      [392.0, 493.88, 587.33], null, [392.0, 493.88, 587.33], [392.0, 493.88, 587.33],
+      null, [493.88, 587.33, 783.99], [392.0, 493.88, 587.33], null,
+      [329.63, 415.3, 493.88, 659.25], null, [415.3, 493.88, 659.25], null,
+      [523.25, 659.25, 830.61], [493.88, 587.33, 783.99], [440, 523.25, 659.25], [415.3, 493.88, 659.25],
+    ];
+    const leadRiff = [
+      880, 0, 1046.5, 987.77, 880, 783.99, 880, 0,
+      698.46, 0, 880, 783.99, 698.46, 659.25, 783.99, 0,
+      783.99, 987.77, 1174.66, 0, 1046.5, 987.77, 880, 783.99,
+      659.25, 830.61, 987.77, 1318.51, 1174.66, 1046.5, 987.77, 830.61,
+    ];
+
+    this.bgmStep = 0;
+    const stepMs = 108;
+    const tickStep = () => {
+      if (!this.ctx) return;
+      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      const idx = this.bgmStep % 32;
+      const t = this.ctx.currentTime + 0.02;
+      const master = Math.max(0.01, this.bgmVol * 0.14);
+
+      // Driving left-hand rock piano octave bass
+      this.playPianoNote(this.ctx, bassProg[idx], t, 0.16, master * 0.65, false);
+
+      // Syncopated hammered rock-piano chords
+      const chord = chordProg[idx];
+      if (chord) {
+        chord.forEach((f) => {
+          this.playPianoNote(this.ctx!, f, t, 0.19, master * 0.34, true);
+        });
+      }
+
+      // High energetic rock-piano lead licks
+      const lead = leadRiff[idx];
+      if (lead > 0) {
+        this.playPianoNote(this.ctx, lead, t, 0.14, master * 0.32, true);
+      }
+
+      // Kick on 1 & 3, crisp snare pulse on 2 & 4
+      if (idx % 4 === 0) this.playRockDrum(this.ctx, true, t, master * 0.6);
+      else if (idx % 4 === 2) this.playRockDrum(this.ctx, false, t, master * 0.55);
+
+      this.bgmStep = (this.bgmStep + 1) % 32;
+    };
+
+    tickStep();
+    this.bgmTimer = window.setInterval(tickStep, stepMs);
+  }
+
+  setRockPianoVolume(vol: number) {
+    this.bgmVol = vol;
+  }
+
+  stopRockPianoBgm() {
+    if (this.bgmTimer !== null) {
+      window.clearInterval(this.bgmTimer);
+      this.bgmTimer = null;
+    }
+  }
+
+  playUltraShout(powerLabel: string, enabled: boolean, vol: number) {
+    if (!enabled) return;
+    const ctx = this.ensure();
+    if (ctx) {
+      const now = ctx.currentTime;
+      // High-pitched energetic anime battle cry formant sweep
+      const osc = ctx.createOscillator();
+      const mod = ctx.createOscillator();
+      const modG = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(680, now);
+      osc.frequency.exponentialRampToValueAtTime(1280, now + 0.18);
+      osc.frequency.exponentialRampToValueAtTime(980, now + 0.55);
+
+      mod.type = 'sine';
+      mod.frequency.setValueAtTime(28, now);
+      modG.gain.setValueAtTime(42, now);
+      mod.connect(modG);
+      modG.connect(osc.frequency);
+
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1650, now);
+      filter.Q.setValueAtTime(2.6, now);
+
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(Math.max(0.002, 0.13 * vol), now + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.62);
+
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      mod.start(now);
+      osc.stop(now + 0.64);
+      mod.stop(now + 0.64);
+    }
+
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(`¡${powerLabel}!`);
+        utter.lang = 'es-MX';
+        utter.pitch = 2.0;
+        utter.rate = 1.18;
+        utter.volume = Math.min(1, Math.max(0.2, vol));
+        window.speechSynthesis.speak(utter);
+      } catch {
+        // Ignore speech synthesis failures on restricted devices
+      }
+    }
+  }
+
   playHit(heavy: boolean, enabled: boolean, vol: number) {
     if (!enabled) return;
     const ctx = this.ensure();
@@ -318,6 +518,12 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
   const [hudUltra, setHudUltra] = useState({ p1: 25, p2: 25 });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasBoxRef = useRef<HTMLDivElement | null>(null);
+  const viewportSizeRef = useRef<{ w: number; h: number; dpr: number }>({
+    w: LOGICAL_W,
+    h: LOGICAL_H,
+    dpr: 1,
+  });
   const joystickBaseRef = useRef<HTMLDivElement | null>(null);
   const joystickKnobRef = useRef<HTMLDivElement | null>(null);
   const joystickJumpLockRef = useRef(false);
@@ -347,7 +553,6 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
     hitstop: number;
     shake: number;
     ultraFreeze: number;
-    ultraBanner: { char: CharacterId; name: string; isP1: boolean } | null;
     speedLinesTimer: number;
     speedLinesColor: string;
     animTime: number;
@@ -357,6 +562,48 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
   } | null>(null);
 
   const audioOn = !muted;
+
+  // Rock-piano arcade BGM lifecycle
+  useEffect(() => {
+    if (phase === 'playing' && audioOn) {
+      fightAudio.setRockPianoVolume(volume);
+      fightAudio.startRockPianoBgm(volume);
+    } else {
+      fightAudio.stopRockPianoBgm();
+    }
+    return () => {
+      fightAudio.stopRockPianoBgm();
+    };
+  }, [audioOn, phase, volume]);
+
+  // Keep canvas buffer synced edge-to-edge with full viewport without aspect distortion
+  useEffect(() => {
+    if (phase === 'select') return;
+    const box = canvasBoxRef.current;
+    const canvas = canvasRef.current;
+    if (!box || !canvas) return;
+    const updateSize = () => {
+      const rect = box.getBoundingClientRect();
+      const cw = Math.max(320, Math.round(rect.width));
+      const ch = Math.max(240, Math.round(rect.height));
+      const dpr = Math.min(1.75, window.devicePixelRatio || 1);
+      viewportSizeRef.current = { w: cw, h: ch, dpr };
+      const targetW = Math.floor(cw * dpr);
+      const targetH = Math.floor(ch * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+    };
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(box);
+    window.addEventListener('resize', updateSize);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', updateSize);
+    };
+  }, [phase]);
 
   const initRound = useCallback(
     (roundNum: number, prevP1Wins = 0, prevP2Wins = 0) => {
@@ -395,7 +642,6 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
         hitstop: 0,
         shake: 0,
         ultraFreeze: 0,
-        ultraBanner: null,
         speedLinesTimer: 0,
         speedLinesColor: '#ffffff',
         animTime: gameRef.current?.animTime || 0,
@@ -580,20 +826,16 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
       attacker.pose = 'ultra_charge';
       attacker.poseTimer = 1.25;
       attacker.ultraFirePending = true;
-      attacker.invuln = 1.15;
+      attacker.invuln = 1.3;
       attacker.vx = 0;
-      g.ultraFreeze = 1.02;
-      g.speedLinesTimer = 1.45;
+      g.ultraFreeze = 1.25;
+      g.speedLinesTimer = 1.55;
       g.speedLinesColor = meta.ultraColor;
-      g.shake = 26;
-      g.ultraBanner = {
-        char: attacker.char,
-        name: meta.ultraName,
-        isP1: attacker === g.p1,
-      };
-      spawnBurst(attacker.x, GROUND_Y - attacker.y - 102, meta.ultraColor, 48, 660, true);
-      spawnBurst(attacker.x, GROUND_Y - attacker.y - 102, '#fff59e', 24, 480, true);
+      g.shake = 22;
+      spawnBurst(attacker.x, GROUND_Y - attacker.y - 102, meta.ultraColor, 42, 620, true);
+      spawnBurst(attacker.x, GROUND_Y - attacker.y - 102, '#fff59e', 20, 440, true);
       fightAudio.playEnergy(true, audioOn, volume);
+      fightAudio.playUltraShout(meta.energyName, audioOn, volume);
       if (isLocalActor && isOnline) {
         onSendAction?.({ kind: 'ultra' });
       }
@@ -743,17 +985,24 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
         }
       }
 
-      // Super-freeze animation phase for Ultra cut-in!
+      // Super-freeze animation phase for growing Ultra sphere in hands!
       let dt = rawDt;
       if (g.ultraFreeze > 0) {
         g.ultraFreeze = Math.max(0, g.ultraFreeze - rawDt);
         dt = 0;
+        // Advance poseTimer on charging fighter so in-hand orb swells smoothly 0 -> 1!
+        [g.p1, g.p2].forEach((f) => {
+          if (f.pose === 'ultra_charge' && f.poseTimer > 0) {
+            f.poseTimer = Math.max(0, f.poseTimer - rawDt);
+          }
+        });
         if (g.ultraFreeze <= 0) {
-          g.ultraBanner = null;
           // Fire pending Giant Ultra energy blast!
           [g.p1, g.p2].forEach((f, idx) => {
             if (f.ultraFirePending) {
               f.ultraFirePending = false;
+              f.pose = 'energy';
+              f.poseTimer = 0.28;
               fireEnergyOrb(f, idx === 0, true);
               g.shake = 28;
             }
@@ -1166,45 +1415,65 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
         setHudUltra({ p1: Math.round(me.ultra), p2: Math.round(opp.ultra) });
       }
 
-      // ==================== RENDER 32-BIT ARCADE FRAME ====================
-      const camOffsetX = ((g.p1.x + g.p2.x) * 0.5 - LOGICAL_W * 0.5) * 0.25;
+      // ==================== RENDER FULL-SCREEN 32-BIT ARCADE FRAME ====================
+      const { w: cw, h: ch, dpr } = viewportSizeRef.current;
+      const span = Math.max(600, Math.abs(g.p1.x - g.p2.x) + 280);
+      const worldScale = Math.min(ch / LOGICAL_H, cw / span);
+      const viewW = cw / worldScale;
+      const viewH = ch / worldScale;
+      const worldOffsetY = (viewH - LOGICAL_H) * 0.56;
+      const groundScreenY = GROUND_Y + worldOffsetY;
+      const midX = (g.p1.x + g.p2.x) * 0.5;
+      const worldOffsetX =
+        viewW >= LOGICAL_W
+          ? (viewW - LOGICAL_W) * 0.5
+          : Math.max(viewW - LOGICAL_W, Math.min(0, viewW * 0.5 - midX));
+      const camOffsetX = (midX - LOGICAL_W * 0.5) * 0.28;
       const shakeX = g.shake > 0 ? (Math.random() - 0.5) * g.shake * 1.4 : 0;
       const shakeY = g.shake > 0 ? (Math.random() - 0.5) * g.shake * 1.4 : 0;
 
       ctx.save();
+      ctx.setTransform(dpr * worldScale, 0, 0, dpr * worldScale, 0, 0);
       ctx.translate(shakeX, shakeY);
 
-      // 1. Parallax 32-bit race-track stage
+      // 1. Full-bleed Parallax 32-bit race-track stage
       drawFighterStage32(
         ctx,
         stageTheme,
-        LOGICAL_W,
-        LOGICAL_H,
-        GROUND_Y,
+        viewW,
+        viewH,
+        groundScreenY,
         g.animTime,
         camOffsetX
       );
 
       // 2. Super-freeze dramatic dark vignette & anime speed lines
       if (g.ultraFreeze > 0) {
-        ctx.fillStyle = 'rgba(10, 4, 24, 0.72)';
-        ctx.fillRect(-30, -30, LOGICAL_W + 60, LOGICAL_H + 60);
+        ctx.fillStyle = 'rgba(10, 4, 24, 0.62)';
+        ctx.fillRect(-30, -30, viewW + 60, viewH + 60);
       }
       if (g.speedLinesTimer > 0) {
         ctx.save();
         ctx.strokeStyle = g.speedLinesColor;
-        ctx.globalAlpha = Math.min(0.65, g.speedLinesTimer * 0.85);
+        ctx.globalAlpha = Math.min(0.6, g.speedLinesTimer * 0.8);
+        const cx = viewW * 0.5;
+        const cy = viewH * 0.5;
+        const rMax = Math.hypot(viewW, viewH) * 0.65;
         for (let i = 0; i < 24; i++) {
           const a = (i / 24) * Math.PI * 2 + g.animTime * 4;
           const r0 = 180 + (i % 3) * 40;
           ctx.lineWidth = i % 2 === 0 ? 4 : 2;
           ctx.beginPath();
-          ctx.moveTo(LOGICAL_W * 0.5 + Math.cos(a) * r0, LOGICAL_H * 0.5 + Math.sin(a) * r0);
-          ctx.lineTo(LOGICAL_W * 0.5 + Math.cos(a) * 680, LOGICAL_H * 0.5 + Math.sin(a) * 680);
+          ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+          ctx.lineTo(cx + Math.cos(a) * rMax, cy + Math.sin(a) * rMax);
           ctx.stroke();
         }
         ctx.restore();
       }
+
+      // World-space entities (fighters, shadows, afterimages, energy orbs, particles)
+      ctx.save();
+      ctx.translate(worldOffsetX, worldOffsetY);
 
       // 3. Contact Shadows on floor
       [g.p1, g.p2].forEach((f) => {
@@ -1215,17 +1484,19 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
         ctx.fill();
       });
 
-      // 4. Afterimages
+      // 4. Clean translucent motion afterimages (NEVER flashWhite!)
       g.afterimages.forEach((ai) => {
         ctx.save();
-        ctx.globalAlpha = ai.alpha;
+        ctx.globalAlpha = ai.alpha * 0.65;
         ctx.translate(ai.x, GROUND_Y - ai.y);
-        drawFighterSprite32(ctx, ai.char, ai.pose, 0, g.animTime, ai.facing, false, true, false);
+        drawFighterSprite32(ctx, ai.char, ai.pose, 0, g.animTime, ai.facing, false, false, false, 0);
         ctx.restore();
       });
 
-      // 5. Detailed 32-Bit Fighters
+      // 5. Detailed 32-Bit Fighters (with growing in-hand Ultra charge!)
       [g.p1, g.p2].forEach((f) => {
+        const chargeProgress =
+          f.pose === 'ultra_charge' ? Math.max(0.05, Math.min(1, 1 - f.poseTimer / 1.25)) : 0;
         ctx.save();
         ctx.translate(f.x, GROUND_Y - f.y);
         drawFighterSprite32(
@@ -1237,7 +1508,8 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
           f.facing,
           f.isBotGray,
           f.flash > 0,
-          f.ultra >= 100 || f.pose === 'ultra_charge'
+          f.ultra >= 100 || f.pose === 'ultra_charge',
+          chargeProgress
         );
         ctx.restore();
       });
@@ -1276,53 +1548,57 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
         ctx.restore();
       });
 
-      // 8. Top Classic Arcade HUD (Health bars, delayed damage trail, timer, Ultra bars, rounds!)
-      const barW = 376;
+      ctx.restore(); // End world-space transform
+
+      // 8. Top Classic Arcade HUD (adapted cleanly to full-screen viewW/viewH!)
+      const marginX = Math.max(20, viewW * 0.032);
+      const timerW = 78;
+      const barW = Math.min(370, Math.max(150, (viewW - marginX * 2 - timerW - 36) * 0.5));
       const drawHealthBar = (f: FighterState, isLeft: boolean) => {
-        const bx = isLeft ? 44 : LOGICAL_W - 44 - barW;
-        const by = 30;
-        ctx.fillStyle = '#181024';
+        const bx = isLeft ? marginX : viewW - marginX - barW;
+        const by = 48;
+        ctx.fillStyle = 'rgba(24, 16, 36, 0.82)';
         ctx.strokeStyle = '#ffd966';
-        ctx.lineWidth = 4;
-        ctx.fillRect(bx - 3, by - 3, barW + 6, 30);
-        ctx.strokeRect(bx - 3, by - 3, barW + 6, 30);
+        ctx.lineWidth = 3.5;
+        ctx.fillRect(bx - 3, by - 3, barW + 6, 26);
+        ctx.strokeRect(bx - 3, by - 3, barW + 6, 26);
 
         const trailW = (Math.max(0, f.trailHp) / MAX_HP) * barW;
         const hpW = (Math.max(0, f.hp) / MAX_HP) * barW;
         ctx.fillStyle = '#ff3655';
-        ctx.fillRect(isLeft ? bx + barW - trailW : bx, by, trailW, 24);
-        const hg = ctx.createLinearGradient(bx, by, bx, by + 24);
+        ctx.fillRect(isLeft ? bx + barW - trailW : bx, by, trailW, 20);
+        const hg = ctx.createLinearGradient(bx, by, bx, by + 20);
         hg.addColorStop(0, f.hp > 250 ? '#ffe659' : '#ff6b52');
         hg.addColorStop(1, f.hp > 250 ? '#f59e0b' : '#dc2626');
         ctx.fillStyle = hg;
-        ctx.fillRect(isLeft ? bx + barW - hpW : bx, by, hpW, 24);
+        ctx.fillRect(isLeft ? bx + barW - hpW : bx, by, hpW, 20);
 
         // Name & Round victory gems
-        ctx.font = 'bold 20px sans-serif';
+        ctx.font = 'bold 18px sans-serif';
         ctx.textAlign = isLeft ? 'left' : 'right';
         ctx.fillStyle = '#fff7d6';
-        ctx.fillText(f.name.toUpperCase(), isLeft ? bx : bx + barW, by + 48);
+        ctx.fillText(f.name.toUpperCase(), isLeft ? bx : bx + barW, by + 44);
 
         for (let r = 0; r < 2; r++) {
-          const rx = isLeft ? bx + barW - 14 - r * 26 : bx + 14 + r * 26;
+          const rx = isLeft ? bx + barW - 12 - r * 22 : bx + 12 + r * 22;
           ctx.fillStyle = r < f.roundsWon ? '#ffe04d' : '#2a2238';
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.arc(rx, by + 42, 8, 0, Math.PI * 2);
+          ctx.arc(rx, by + 39, 7, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         }
 
-        // Ultra Power Gauge at bottom corners!
-        const uy = LOGICAL_H - 42;
-        const uw = 280;
-        const ux = isLeft ? 44 : LOGICAL_W - 44 - uw;
-        ctx.fillStyle = '#120a21';
+        // Ultra Power Gauge cleanly under name so bottom controls never overlap it!
+        const uy = by + 56;
+        const uw = Math.min(240, barW * 0.85);
+        const ux = isLeft ? bx : bx + barW - uw;
+        ctx.fillStyle = 'rgba(18, 10, 33, 0.78)';
         ctx.strokeStyle = f.ultra >= 100 ? '#fff066' : '#7a52a8';
-        ctx.lineWidth = 3;
-        ctx.fillRect(ux, uy, uw, 20);
-        ctx.strokeRect(ux, uy, uw, 20);
+        ctx.lineWidth = 2.5;
+        ctx.fillRect(ux, uy, uw, 14);
+        ctx.strokeRect(ux, uy, uw, 14);
         const uFill = (f.ultra / 100) * (uw - 4);
         const ug = ctx.createLinearGradient(ux, uy, ux + uw, uy);
         if (f.ultra >= 100) {
@@ -1334,26 +1610,26 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
           ug.addColorStop(1, '#a855f7');
         }
         ctx.fillStyle = ug;
-        ctx.fillRect(isLeft ? ux + 2 : ux + uw - 2 - uFill, uy + 2, uFill, 16);
-        ctx.font = 'bold 13px sans-serif';
+        ctx.fillRect(isLeft ? ux + 2 : ux + uw - 2 - uFill, uy + 2, uFill, 10);
+        ctx.font = 'bold 12px sans-serif';
         ctx.textAlign = isLeft ? 'left' : 'right';
         ctx.fillStyle = f.ultra >= 100 ? '#ffe66d' : '#e2d9ff';
         ctx.fillText(
-          f.ultra >= 100 ? '¡ULTRA LISTO! (U / Espacio)' : `ULTRA ${Math.round(f.ultra)}%`,
+          f.ultra >= 100 ? '¡ULTRA LISTO!' : `ULTRA ${Math.round(f.ultra)}%`,
           isLeft ? ux : ux + uw,
-          uy - 7
+          uy + 28
         );
 
         // Combo counter
         if (f.comboCount >= 2) {
-          ctx.font = '900 32px sans-serif';
+          ctx.font = '900 30px sans-serif';
           ctx.textAlign = isLeft ? 'left' : 'right';
           ctx.fillStyle = '#ffe04d';
           ctx.strokeStyle = '#1a0612';
           ctx.lineWidth = 5;
           const label = `${f.comboCount} HITS!`;
-          ctx.strokeText(label, isLeft ? 54 : LOGICAL_W - 54, 154);
-          ctx.fillText(label, isLeft ? 54 : LOGICAL_W - 54, 154);
+          ctx.strokeText(label, isLeft ? marginX + 6 : viewW - marginX - 6, uy + 62);
+          ctx.fillText(label, isLeft ? marginX + 6 : viewW - marginX - 6, uy + 62);
         }
       };
 
@@ -1361,70 +1637,28 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
       drawHealthBar(g.p2, false);
 
       // Center Arcade Timer Box
-      ctx.fillStyle = '#1c102e';
+      ctx.fillStyle = 'rgba(28, 16, 46, 0.88)';
       ctx.strokeStyle = '#ffd966';
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 3.5;
       ctx.beginPath();
-      ctx.roundRect(LOGICAL_W * 0.5 - 48, 18, 96, 58, 12);
+      ctx.roundRect(viewW * 0.5 - timerW * 0.5, 38, timerW, 48, 10);
       ctx.fill();
       ctx.stroke();
-      ctx.font = '900 36px sans-serif';
+      ctx.font = '900 30px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = g.roundTimer <= 15 ? '#ff4d6d' : '#fff7c2';
-      ctx.fillText(String(Math.ceil(g.roundTimer)).padStart(2, '0'), LOGICAL_W * 0.5, 48);
-
-      // Dramatic Ultra Cut-In Banner!
-      if (g.ultraBanner) {
-        const meta = FIGHTER_META[g.ultraBanner.char];
-        const bandH = 176;
-        const bandY = LOGICAL_H * 0.5 - bandH * 0.5 - 12;
-        const bg = ctx.createLinearGradient(0, bandY, LOGICAL_W, bandY + bandH);
-        bg.addColorStop(0, '#120521ee');
-        bg.addColorStop(0.5, meta.ultraColor + 'f0');
-        bg.addColorStop(1, '#120521ee');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, bandY, LOGICAL_W, bandH);
-        // Bright gold & white neon frame bars
-        ctx.fillStyle = '#fff59e';
-        ctx.fillRect(0, bandY, LOGICAL_W, 6);
-        ctx.fillRect(0, bandY + bandH - 6, LOGICAL_W, 6);
-
-        // Giant glowing emblem of the character's Ultra energy inside the cut-in!
-        const emblemX = g.ultraBanner.isP1 ? 148 : LOGICAL_W - 148;
-        drawEnergyOrb32(
-          ctx,
-          g.ultraBanner.char,
-          emblemX,
-          bandY + bandH * 0.5,
-          64,
-          g.animTime,
-          g.ultraBanner.isP1 ? 1 : -1,
-          true
-        );
-
-        ctx.font = '900 22px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#fff59e';
-        ctx.fillText(`🔥 PODER ULTRA · ${meta.name.toUpperCase()} 🔥`, LOGICAL_W * 0.5, bandY + 46);
-
-        ctx.font = '900 44px sans-serif';
-        ctx.fillStyle = '#ffffff';
-        ctx.strokeStyle = '#18051a';
-        ctx.lineWidth = 9;
-        ctx.strokeText(`⚡ ${g.ultraBanner.name} ⚡`, LOGICAL_W * 0.5, bandY + 114);
-        ctx.fillText(`⚡ ${g.ultraBanner.name} ⚡`, LOGICAL_W * 0.5, bandY + 114);
-      }
+      ctx.fillText(String(Math.ceil(g.roundTimer)).padStart(2, '0'), viewW * 0.5, 62);
 
       // Round / FIGHT / K.O. Banner
       if (g.roundBannerTimer > 0 && g.roundBanner) {
-        ctx.font = '900 72px sans-serif';
+        ctx.font = '900 68px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = g.roundBanner === '¡K.O.!' ? '#ff3b5c' : '#ffe659';
         ctx.strokeStyle = '#16061a';
-        ctx.lineWidth = 12;
-        ctx.strokeText(g.roundBanner, LOGICAL_W * 0.5, LOGICAL_H * 0.42);
-        ctx.fillText(g.roundBanner, LOGICAL_W * 0.5, LOGICAL_H * 0.42);
+        ctx.lineWidth = 11;
+        ctx.strokeText(g.roundBanner, viewW * 0.5, viewH * 0.42);
+        ctx.fillText(g.roundBanner, viewW * 0.5, viewH * 0.42);
       }
 
       ctx.restore();
@@ -1469,19 +1703,25 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-[#0d0718] flex flex-col items-center justify-center select-none overflow-hidden">
-      {/* Top Bar */}
-      <div className="w-full max-w-[1060px] px-3 py-1.5 flex items-center justify-between text-white shrink-0">
+      {/* Top Bar (Floating translucent during fight so canvas fills 100% of screen!) */}
+      <div
+        className={
+          phase === 'select'
+            ? 'w-full max-w-[1060px] px-3 py-1.5 flex items-center justify-between text-white shrink-0'
+            : 'pointer-events-none absolute top-1.5 left-0 right-0 z-30 px-3 flex items-center justify-between text-white'
+        }
+      >
         <div className="flex items-center gap-2 min-w-0">
-          <span className="font-pixel text-xs sm:text-sm text-[#ffe066] truncate">
-            🥊 Lucha 32-Bit · {FIGHTER_STAGES.find((s) => s.id === stageTheme)?.label}
+          <span className="font-pixel text-[11px] sm:text-xs text-[#ffe066] truncate bg-[#140b26]/45 px-2.5 py-1 border border-white/20">
+            🥊 {FIGHTER_STAGES.find((s) => s.id === stageTheme)?.label}
           </span>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="pointer-events-auto flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setMuted((m) => !m)}
             aria-label="Silenciar audio"
-            className="w-9 h-9 bg-[#231438] border-2 border-[#7e54bd] flex items-center justify-center text-white"
+            className="w-8 h-8 bg-[#231438]/55 hover:bg-[#231438]/80 border border-white/30 flex items-center justify-center text-white"
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
@@ -1489,9 +1729,9 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Salir de Lucha 32-Bit"
-            className="h-9 px-3 bg-[#47162a] hover:bg-[#66203c] border-2 border-[#ff4d7d] font-pixel text-[11px] flex items-center gap-1"
+            className="h-8 px-2.5 bg-[#47162a]/60 hover:bg-[#66203c]/85 border border-[#ff4d7d]/70 font-pixel text-[10px] flex items-center gap-1"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
             <span>Salir</span>
           </button>
         </div>
@@ -1598,20 +1838,17 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
         </div>
       )}
 
-      {/* ACTIVE FIGHTING CANVAS */}
+      {/* FULL-SCREEN ACTIVE FIGHTING CANVAS (Edge-to-edge, never squashed!) */}
       {phase !== 'select' && (
-        <div className="relative w-full max-w-[1040px] flex-1 flex items-center justify-center px-2 min-h-0">
+        <div ref={canvasBoxRef} className="relative w-full h-full flex-1 overflow-hidden">
           <canvas
             ref={canvasRef}
-            width={LOGICAL_W}
-            height={LOGICAL_H}
-            className="w-full h-auto max-h-full aspect-video border-4 border-[#ffd966] bg-black shadow-[0_12px_40px_rgba(0,0,0,0.75)]"
-            style={{ imageRendering: 'pixelated' }}
+            className="block w-full h-full bg-black"
           />
 
           {/* Match End Overlay */}
           {phase === 'match_end' && matchBanner && (
-            <div className="absolute inset-0 bg-[#0d061a]/78 flex flex-col items-center justify-center p-4 space-y-4">
+            <div className="absolute inset-0 z-40 bg-[#0d061a]/75 flex flex-col items-center justify-center p-4 space-y-4">
               <p className="font-pixel text-3xl sm:text-4xl text-[#ffe04d] text-center">
                 {matchBanner.iWon ? '🏆 ¡VICTORIA! 🏆' : '💥 ¡DERROTA! 💥'}
               </p>
@@ -1652,11 +1889,11 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
         </div>
       )}
 
-      {/* Modern Arcade Joystick ("Palanca") & Action Buttons */}
+      {/* Translucent Floating Arcade Joystick ("Palanca") & Action Buttons */}
       {phase === 'playing' && (
-        <div className="w-full max-w-[1040px] px-3 py-2 flex items-center justify-between gap-3 shrink-0">
-          {/* Modern Interactive Arcade Stick ("Palanca") */}
-          <div className="flex items-center gap-3">
+        <div className="pointer-events-none absolute bottom-2 sm:bottom-3 left-0 right-0 z-30 px-3 sm:px-5 flex items-end justify-between gap-2">
+          {/* Translucent Interactive Arcade Stick ("Palanca") */}
+          <div className="pointer-events-auto flex items-center gap-2">
             <div
               ref={joystickBaseRef}
               role="slider"
@@ -1740,64 +1977,58 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
                   joystickKnobRef.current.style.transform = 'translate(0px, 0px)';
                 }
               }}
-              className={`relative w-28 h-28 sm:w-32 sm:h-32 rounded-full touch-none select-none cursor-grab active:cursor-grabbing flex items-center justify-center border-[3px] transition-colors ${
+              className={`relative w-24 h-24 sm:w-28 sm:h-28 rounded-full touch-none select-none cursor-grab active:cursor-grabbing flex items-center justify-center border-2 transition-colors ${
                 joyActive
-                  ? 'border-[#4bf0ff] bg-[#1a1033] shadow-[0_0_22px_rgba(75,240,255,0.45),inset_0_0_18px_rgba(125,82,255,0.45)]'
-                  : 'border-[#7c56bd] bg-[#140b26] shadow-[0_6px_18px_rgba(0,0,0,0.65),inset_0_0_14px_rgba(90,55,155,0.35)]'
+                  ? 'border-[#4bf0ff]/80 bg-[#1a1033]/45 shadow-[0_0_18px_rgba(75,240,255,0.4)]'
+                  : 'border-white/30 bg-[#140b26]/30 shadow-[0_4px_14px_rgba(0,0,0,0.4)]'
               }`}
             >
-              {/* Octagonal/Arcade Gate Ring + Subtle Direction Indicators */}
               <div className="pointer-events-none absolute inset-2.5 rounded-full border border-dashed border-white/20" />
-              <span className="pointer-events-none absolute top-1.5 left-1/2 -translate-x-1/2 text-[9px] font-pixel text-[#9fe8ff]/70">
+              <span className="pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 text-[9px] font-pixel text-[#9fe8ff]/65">
                 ▲
               </span>
-              <span className="pointer-events-none absolute bottom-1.5 left-1/2 -translate-x-1/2 text-[9px] font-pixel text-[#c9b4f5]/60">
+              <span className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 text-[9px] font-pixel text-white/50">
                 ▼
               </span>
-              <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[9px] font-pixel text-[#c9b4f5]/70">
+              <span className="pointer-events-none absolute left-1.5 top-1/2 -translate-y-1/2 text-[9px] font-pixel text-white/55">
                 ◀
               </span>
-              <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[9px] font-pixel text-[#c9b4f5]/70">
+              <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[9px] font-pixel text-white/55">
                 ▶
               </span>
 
-              {/* Dust washer base */}
-              <div className="pointer-events-none w-9 h-9 rounded-full bg-[#090412] border border-[#5d3d99]" />
+              <div className="pointer-events-none w-8 h-8 rounded-full bg-[#090412]/50 border border-white/25" />
 
-              {/* Glossy Arcade Ball-Top Joystick Knob */}
               <div
                 ref={joystickKnobRef}
-                className="pointer-events-none absolute w-12 h-12 sm:w-14 sm:h-14 rounded-full border-2 border-white/90 shadow-[0_6px_14px_rgba(0,0,0,0.75),0_0_14px_rgba(255,77,125,0.5)] transition-transform duration-75"
+                className="pointer-events-none absolute w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 border-white/75 opacity-80 shadow-[0_4px_12px_rgba(0,0,0,0.55)] transition-transform duration-75"
                 style={{
                   background:
-                    'radial-gradient(circle at 32% 28%, #ffffff 0%, #ff6b9d 28%, #d91b5c 72%, #6e062b 100%)',
+                    'radial-gradient(circle at 32% 28%, rgba(255,255,255,0.9) 0%, rgba(255,107,157,0.8) 32%, rgba(217,27,92,0.75) 75%, rgba(110,6,43,0.8) 100%)',
                 }}
               />
             </div>
-            <span className="hidden sm:inline-block font-pixel text-[10px] text-[#c8b5f5] max-w-[110px] leading-tight">
-              Palanca Arcade
-            </span>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap justify-end">
+          <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
             <button
               type="button"
               onPointerDown={() => handleTouchAction('strike')}
-              className="px-3.5 h-12 bg-[#ff4d7d] border-2 border-[#ffd966] font-pixel text-[11px] text-white active:scale-95 shadow-[0_3px_0_#851132]"
+              className="px-3 sm:px-3.5 h-11 bg-[#ff4d7d]/55 hover:bg-[#ff4d7d]/75 border-2 border-[#ffd966]/75 font-pixel text-[10px] sm:text-[11px] text-white active:scale-95"
             >
               Golpe
             </button>
             <button
               type="button"
               onPointerDown={() => handleTouchAction('grab')}
-              className="px-3.5 h-12 bg-[#ff8c24] border-2 border-[#fff2a6] font-pixel text-[11px] text-white active:scale-95 shadow-[0_3px_0_#8c4400]"
+              className="px-3 sm:px-3.5 h-11 bg-[#ff8c24]/55 hover:bg-[#ff8c24]/75 border-2 border-[#fff2a6]/75 font-pixel text-[10px] sm:text-[11px] text-white active:scale-95"
             >
               Agarre
             </button>
             <button
               type="button"
               onPointerDown={() => handleTouchAction('energy')}
-              className="px-3.5 h-12 bg-[#29b8ff] border-2 border-[#d4f4ff] font-pixel text-[11px] text-[#05243b] active:scale-95 shadow-[0_3px_0_#0b5885]"
+              className="px-3 sm:px-3.5 h-11 bg-[#29b8ff]/55 hover:bg-[#29b8ff]/75 border-2 border-[#d4f4ff]/75 font-pixel text-[10px] sm:text-[11px] text-white active:scale-95"
             >
               Energía
             </button>
@@ -1805,10 +2036,10 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
               type="button"
               disabled={hudUltra.p1 < 100}
               onPointerDown={() => handleTouchAction('ultra')}
-              className={`px-4 h-12 border-2 font-pixel text-[11px] active:scale-95 transition-all ${
+              className={`px-3.5 h-11 border-2 font-pixel text-[10px] sm:text-[11px] active:scale-95 transition-all ${
                 hudUltra.p1 >= 100
-                  ? 'bg-gradient-to-r from-[#ff2e6e] via-[#ffe04d] to-[#3df4ff] border-white text-[#240a18] animate-pulse shadow-[0_0_16px_rgba(255,224,77,0.85)]'
-                  : 'bg-[#2a2238] border-[#52436e] text-[#9b8cb8] opacity-70'
+                  ? 'bg-gradient-to-r from-[#ff2e6e]/80 via-[#ffe04d]/85 to-[#3df4ff]/80 border-white text-[#240a18] animate-pulse shadow-[0_0_16px_rgba(255,224,77,0.75)]'
+                  : 'bg-[#2a2238]/40 border-white/25 text-white/60'
               }`}
             >
               {hudUltra.p1 >= 100 ? '¡ULTRA!' : `Ultra ${hudUltra.p1}%`}
