@@ -6645,7 +6645,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               }
               k1.turboTimer = 0;
               k1.stinkSlowTimer = 0;
-              k1.spinTimer = Math.max(k1.spinTimer, 2.0);
+              k1.spinTimer = Math.max(k1.spinTimer, 1.0);
               k1.spinAccum = 0;
               k1.speed = Math.min(k1.speed, 4.8);
               k1.hitImmunityTimer = Math.max(k1.hitImmunityTimer ?? 0, 2.0);
@@ -6662,7 +6662,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 settingsRef.current.volume
               );
               triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 36);
-              showToast(`🍅💥 ¡${payload.attackerName} estalló un tomate sobre ti! Resbalón 2s + 2s inmune`);
+              showToast(`🍅💥 ¡${payload.attackerName} estalló un tomate sobre ti! Resbalón 1s + 2s inmune`);
             }
           },
           onRaceRottenDrop: (payload) => {
@@ -13632,20 +13632,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           world.setWindowDuelOnlyMode(false);
         }
         const targetFar = inWindowDuelOnly
-          ? 260
+          ? 338
           : inManzanotasOnly
-            ? 180
+            ? 234
             : inLavaOnly
-              ? 190
+              ? 247
               : inKartRace
-                ? 310
+                ? 403
                 : inScreamOnly
-                  ? 195
+                  ? 254
                   : inEquilibrionOnly
-                    ? 220
+                    ? 286
                     : inParkourOnly
-                      ? 240
-                      : 118;
+                      ? 312
+                      : 154;
         if (Math.abs(camera.far - targetFar) > 0.5) {
           camera.far = targetFar;
           camera.updateProjectionMatrix();
@@ -15756,9 +15756,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             const sx = kState.x + fwdX * spawnDist;
             const sy = throwingGiant ? 1.65 : 1.15;
             const sz = kState.z + fwdZ * spawnDist;
-            const launchSpeed = throwingGiant
-              ? 58.0
-              : Math.max(65.6, Math.abs(kState.speed) * 2.55);
+            const isInclinedThrowTrack =
+              kr.trackTheme === 'snow_recta' || kr.trackTheme === 'party_park';
+            const throwSpeedMult = isInclinedThrowTrack ? 1.5 : 1.0;
+            const launchSpeed =
+              (throwingGiant
+                ? 58.0
+                : Math.max(65.6, Math.abs(kState.speed) * 2.55)) *
+              throwSpeedMult;
             const vx = fwdX * launchSpeed;
             const vy = 0;
             const vz = fwdZ * launchSpeed;
@@ -16082,11 +16087,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             kState.spinAccum += delta * 4.5;
           } else if (kState.spinTimer > 0) {
             kState.spinTimer = Math.max(0, kState.spinTimer - delta);
-            kState.spinAccum += delta * ((Math.PI * 4) / 1.5);
+            kState.spinAccum += delta * (Math.PI * 4);
             kState.speed *= Math.exp(-2.4 * delta);
           } else {
             kState.spinAccum = 0;
-            // Big green stink cloud halves speed for MAX 2s, then grants 2s immunity
+            // Big green stink cloud halves speed for 1s, then grants 2s immunity
             const kartImmuneNow =
               kState.shieldTimer > 0 ||
               kState.missileTimer > 0 ||
@@ -16101,8 +16106,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               (kState.stinkSlowTimer ?? 0) <= 0 &&
               (kState.stinkSlowCd ?? 0) <= 0
             ) {
-              kState.stinkSlowTimer = 2.0;
-              kState.stinkSlowCd = 4.0;
+              kState.stinkSlowTimer = 1.0;
+              kState.stinkSlowCd = 3.0;
             }
             const inStinkCloud = touchingStinkCloud && (kState.stinkSlowTimer ?? 0) > 0;
             const stinkMult = inStinkCloud ? 0.5 : 1.0;
@@ -16672,7 +16677,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             if (a.missileTimer > 0 && !isImmuneKart(b) && pushBoth) {
               b.turboTimer = 0;
               b.stinkSlowTimer = 0;
-              b.spinTimer = Math.max(b.spinTimer, 1.2);
+              b.spinTimer = Math.max(b.spinTimer, 1.0);
               b.spinAccum = 0;
               b.speed = Math.min(b.speed, 6.0);
               b.hitImmunityTimer = Math.max(b.hitImmunityTimer ?? 0, 2.0);
@@ -16680,7 +16685,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             } else if (b.missileTimer > 0 && !isImmuneKart(a)) {
               a.turboTimer = 0;
               a.stinkSlowTimer = 0;
-              a.spinTimer = Math.max(a.spinTimer, 1.2);
+              a.spinTimer = Math.max(a.spinTimer, 1.0);
               a.spinAccum = 0;
               a.speed = Math.min(a.speed, 6.0);
               a.hitImmunityTimer = Math.max(a.hitImmunityTimer ?? 0, 2.0);
@@ -16761,7 +16766,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     settingsRef.current.sfxEnabled,
                     settingsRef.current.volume
                   );
-                  showToast(`🤢 ¡${label} entró en la nube de peste! Ralentizado 2s`);
+                  showToast(`🤢 ¡${label} entró en la nube de peste! Ralentizado 1s`);
                 }
               }
             };
@@ -16794,7 +16799,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               } else {
                 kState.turboTimer = 0;
                 kState.stinkSlowTimer = 0;
-                kState.spinTimer = Math.max(kState.spinTimer, 2.0);
+                kState.spinTimer = Math.max(kState.spinTimer, 1.0);
                 kState.spinAccum = 0;
                 kState.speed = Math.min(kState.speed, 4.8);
                 kState.hitImmunityTimer = Math.max(kState.hitImmunityTimer ?? 0, 2.0);
@@ -16805,8 +16810,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 34);
                 showToast(
                   isJelly
-                    ? `🟣 ¡${label} resbaló en la jalea morada por 2s! (+2s inmune)`
-                    : `🍅 ¡${label} resbaló en el charco de jalea por 2s! (+2s inmune)`
+                    ? `🟣 ¡${label} resbaló en la jalea morada por 1s! (+2s inmune)`
+                    : `🍅 ¡${label} resbaló en el charco de jalea por 1s! (+2s inmune)`
                 );
               }
               return true;
@@ -18349,7 +18354,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           tp.scale = Math.min(14.5, tp.scale + delta * 18.0);
           tp.group.scale.setScalar(tp.scale);
           const trackLen = Math.max(120, world.kartTrack.curve.getLength());
-          const chaseSpd = 56.0;
+          const isInclinedProj =
+            kartRaceRef.current.trackTheme === 'snow_recta' ||
+            kartRaceRef.current.trackTheme === 'party_park';
+          const chaseSpd = 56.0 * (isInclinedProj ? 1.5 : 1.0);
           tp.trackT = world.kartTrack.isOpenTrack
             ? Math.min(0.999, tp.trackT + (chaseSpd * delta) / trackLen)
             : (tp.trackT + (chaseSpd * delta) / trackLen) % 1;
@@ -18409,7 +18417,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
           if (tp.phase === 'track') {
             const trackLen = Math.max(120, world.kartTrack.curve.getLength());
-            const chaseSpd = 62.0;
+            const isInclinedProj =
+              kr.trackTheme === 'snow_recta' || kr.trackTheme === 'party_park';
+            const chaseSpd = 62.0 * (isInclinedProj ? 1.5 : 1.0);
             const stepT = (chaseSpd * delta) / trackLen;
             if (world.kartTrack.isOpenTrack && targetEntry) {
               const targetT = world.kartTrack.sampleProgressAt(targetEntry.k.x, targetEntry.k.z).t;
@@ -18483,12 +18493,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   } else {
                     hk.turboTimer = 0;
                     hk.stinkSlowTimer = 0;
-                    hk.spinTimer = Math.max(hk.spinTimer, 2.0);
+                    hk.spinTimer = Math.max(hk.spinTimer, 1.0);
                     hk.spinAccum = 0;
                     hk.speed = Math.min(hk.speed, 4.8);
                     hk.hitImmunityTimer = Math.max(hk.hitImmunityTimer ?? 0, 2.0);
                     showToast(
-                      `🍅💥 ¡El tomate estalló sobre ${hoverEntry.label}! Resbalón 2s + 2s inmune`
+                      `🍅💥 ¡El tomate estalló sobre ${hoverEntry.label}! Resbalón 1s + 2s inmune`
                     );
                   }
                 } else if (!tp.isRemote) {
@@ -18564,22 +18574,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 );
                 if (targetId === leaderId) despawnProj = true;
               } else {
-                // Knocks back every enemy along centerline; explodes covering 1st place in purple jelly (max 2s)!
+                // Knocks back every enemy along centerline; explodes covering 1st place in purple jelly (1s effect)!
                 const isLeader = targetId === leaderId;
                 targetK.turboTimer = 0;
                 targetK.stinkSlowTimer = 0;
-                targetK.spinTimer = isLeader ? 2.0 : 1.4;
+                targetK.spinTimer = 1.0;
                 targetK.spinAccum = 0;
                 targetK.speed = Math.min(targetK.speed, isLeader ? 4.5 : 8.0);
                 targetK.hitImmunityTimer = Math.max(targetK.hitImmunityTimer ?? 0, 2.0);
                 retroAudio.playSillySlip(settingsRef.current.sfxEnabled, settingsRef.current.volume);
                 triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 36);
                 if (isLeader) {
-                  targetK.purpleJellyTimer = 2.0;
+                  targetK.purpleJellyTimer = 1.0;
                   targetK.purpleJellyTrailAccum = 0.25;
                   spawnShards(tp.x, 1.4, tp.z, 'purpleHeart', 18);
                   spawnKartExhaustFx(targetK.x, 0.8, targetK.z, targetK.yaw, 10, true);
-                  showToast('🟣💥 ¡El Tomate Morado explotó en 1er lugar! Jalea 2s + 2s inmune');
+                  showToast('🟣💥 ¡El Tomate Morado explotó en 1er lugar! Jalea 1s + 2s inmune');
                   despawnProj = true;
                 } else {
                   spawnShards(targetK.x, 1.0, targetK.z, 'purpleHeart', 8);
@@ -18634,10 +18644,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               ) {
                 kr.p1.turboTimer = 0;
                 kr.p1.stinkSlowTimer = 0;
-                kr.p1.spinTimer = Math.max(kr.p1.spinTimer, 2.0);
+                kr.p1.spinTimer = Math.max(kr.p1.spinTimer, 1.0);
                 kr.p1.spinAccum = 0;
                 kr.p1.speed = Math.min(kr.p1.speed, 4.5);
-                kr.p1.purpleJellyTimer = 2.0;
+                kr.p1.purpleJellyTimer = 1.0;
                 kr.p1.purpleJellyTrailAccum = 0.25;
                 kr.p1.hitImmunityTimer = Math.max(kr.p1.hitImmunityTimer ?? 0, 2.0);
                 despawnProj = true;

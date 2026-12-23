@@ -1946,17 +1946,18 @@ export function buildKartTrack({
       // --- Deep Ravine Chasm between [-112, -6] and [-46, 6] (Giant Cannon launches rock kart across!) ---
       [-46, 6], [2, 2], [-30, 34], [-86, 42], [-132, 66], [-108, 94],
     ],
-    // 10. Parque de Fiestas -> Long inclined adventure park run with straightaways for trampolines, voids & tunnels
+    // 10. Parque de Fiestas -> Long inclined adventure park run with dedicated flat-tangent straightaways for trampolines, voids & tunnels
     party_park: (() => {
       const base: Array<[number, number]> = [
-        [0, 0], [180, 0], [340, 0], [490, 8],
-        [600, 68], [670, 155], [785, 195], [965, 198],
-        [1140, 195], [1265, 145], [1345, 55], [1465, -20],
-        [1650, -24], [1840, -20], [1970, 35], [2055, 120],
-        [2180, 165], [2355, 168], [2510, 158], [2630, 85],
-        [2740, 20], [2910, 4],
+        [0, 0], [180, 0], [360, 0], [540, 0],
+        [650, 58], [720, 150], [835, 196], [1015, 198],
+        [1185, 195], [1310, 145], [1390, 55],
+        [1490, -22], [1690, -22], [1890, -22],
+        [2010, 38], [2095, 125],
+        [2210, 166], [2400, 166], [2590, 166],
+        [2720, 105], [2840, 12], [3040, 12], [3220, 12],
       ];
-      return base.map(([bx, bz]): [number, number] => [bx - 1450, bz - 85]);
+      return base.map(([bx, bz]): [number, number] => [bx - 1500, bz - 85]);
     })(),
   };
 
@@ -3254,11 +3255,11 @@ export function buildKartTrack({
       const ptsCount = TRACK_SHAPES.autumn_jump.length;
       activeGapSpans.push({ startT: 15.05 / ptsCount, endT: 16.05 / ptsCount });
     } else if (theme === 'party_park') {
-      // Three exciting voids on straightaways: Gap 1 & 3 = Trampoline Ragdoll Vaults; Gap 2 = Jump Ramp over Ball-Pit Void!
+      // Three voids strictly inside long straightaways: Gap 0 & 2 = Trampoline Ragdoll Vaults; Gap 1 = Jump Ramp over Ball-Pit Void!
       activeGapSpans.push(
-        { startT: 0.142, endT: 0.172 },
-        { startT: 0.495, endT: 0.514 },
-        { startT: 0.805, endT: 0.835 }
+        { startT: 0.095, endT: 0.122 },
+        { startT: 0.556, endT: 0.576 },
+        { startT: 0.785, endT: 0.812 }
       );
     }
     rebuildCurveLut();
@@ -3488,6 +3489,7 @@ export function buildKartTrack({
 
       const rGroup = new THREE.Group();
       rGroup.position.set(rx, rSurfY, rz);
+      rGroup.rotation.order = 'YXZ';
       rGroup.rotation.y = ryaw;
       if (activeIsOpen) {
         rGroup.rotation.x = -rPitch;
@@ -5207,7 +5209,7 @@ export function buildKartTrack({
       );
 
       // 1. Overhead Rainbow Color Tunnels ("Túnel de Colores") along clean straightaways!
-      const tunnelTStarts = [0.24, 0.61];
+      const tunnelTStarts = [0.305, 0.905];
       const archTubeGeo = dtg(new THREE.TorusGeometry(13.0, 1.15, 10, 22, Math.PI));
       const archLegGeo = dtg(new THREE.CylinderGeometry(1.15, 1.25, 2.4, 10));
       tunnelTStarts.forEach((baseT) => {
@@ -5234,43 +5236,64 @@ export function buildKartTrack({
         }
       });
 
-      // 2. Trampolines (Gaps 0 & 2 -> ballistic ragdoll launch across void) + Bullseye Landing Cushions!
-      const trampFrameGeo = dtg(new THREE.TorusGeometry(8.8, 0.78, 10, 24));
-      const trampMatGeo = dtg(new THREE.CylinderGeometry(8.2, 8.2, 0.28, 22));
-      const trampChevronGeo = dtg(new THREE.RingGeometry(4.2, 5.4, 22));
-      const landOuterGeo = dtg(new THREE.CylinderGeometry(7.8, 8.2, 0.2, 20));
-      const landInnerGeo = dtg(new THREE.CylinderGeometry(4.2, 4.2, 0.24, 16));
+      // 2. Trampolines (Gaps 0 & 2 on dead-straight stretches -> pitch-aligned flush above asphalt so ZERO clipping occurs!)
+      const trampFrameGeo = dtg(new THREE.TorusGeometry(7.0, 0.56, 10, 24));
+      const trampMatGeo = dtg(new THREE.CylinderGeometry(6.6, 6.6, 0.22, 22));
+      const trampChevronGeo = dtg(new THREE.RingGeometry(3.4, 4.5, 22));
+      const trampLegGeo = dtg(new THREE.CylinderGeometry(0.22, 0.28, 0.42, 8));
+      const landOuterGeo = dtg(new THREE.CylinderGeometry(6.6, 7.0, 0.18, 20));
+      const landInnerGeo = dtg(new THREE.CylinderGeometry(3.6, 3.6, 0.22, 16));
 
       [0, 2].forEach((gapIdx, zi) => {
         const gap = activeGapSpans[gapIdx];
         if (!gap) return;
-        const entryT = gap.startT - 0.002;
+        const entryT = gap.startT - 0.0032;
+        const exitPadT = gap.endT + 0.0042;
         const pEntry = curve.getPointAt(entryT);
-        const pExit = curve.getPointAt(gap.endT + 0.008);
-        const dx = pExit.x - pEntry.x;
-        const dz = pExit.z - pEntry.z;
-        const exitYaw = Math.atan2(dx, dz);
+        const tgEntry = curve.getTangentAt(entryT);
+        const hlEntry = Math.max(0.001, Math.hypot(tgEntry.x, tgEntry.z));
+        const yawEntry = Math.atan2(tgEntry.x / hlEntry, tgEntry.z / hlEntry);
+        const pitchEntry = Math.atan2(tgEntry.y, hlEntry);
+
+        const pExit = curve.getPointAt(exitPadT);
+        const tgExit = curve.getTangentAt(exitPadT);
+        const hlExit = Math.max(0.001, Math.hypot(tgExit.x, tgExit.z));
+        const yawExit = Math.atan2(tgExit.x / hlExit, tgExit.z / hlExit);
+        const pitchExit = Math.atan2(tgExit.y, hlExit);
+
+        const exitYaw = Math.atan2(pExit.x - pEntry.x, pExit.z - pEntry.z);
 
         const trGroup = new THREE.Group();
-        trGroup.position.set(pEntry.x, pEntry.y + 0.16, pEntry.z);
-        trGroup.rotation.y = exitYaw;
+        trGroup.position.set(pEntry.x, pEntry.y + 0.06, pEntry.z);
+        trGroup.rotation.order = 'YXZ';
+        trGroup.rotation.set(-pitchEntry, yawEntry, 0);
 
+        for (let li = 0; li < 8; li++) {
+          const ang = (li / 8) * Math.PI * 2;
+          const leg = new THREE.Mesh(trampLegGeo, chromeSteelMat);
+          leg.position.set(Math.cos(ang) * 6.8, 0.21, Math.sin(ang) * 6.8);
+          trGroup.add(leg);
+        }
         const padFrame = new THREE.Mesh(trampFrameGeo, zi === 0 ? trampPadMat : rainbowMats[0]);
         padFrame.rotation.x = Math.PI / 2;
-        padFrame.position.y = 0.28;
+        padFrame.position.y = 0.44;
         const matBed = new THREE.Mesh(trampMatGeo, trampBedMat);
-        matBed.position.y = 0.24;
+        matBed.position.y = 0.41;
         const glowRing = new THREE.Mesh(trampChevronGeo, glowRingMat);
         glowRing.rotation.x = -Math.PI / 2;
-        glowRing.position.y = 0.42;
+        glowRing.position.y = 0.54;
         trGroup.add(padFrame, matBed, glowRing);
         themeGroup.add(trGroup);
 
-        // Landing bounce cushion across the void!
+        // Landing bounce cushion across the void, pitch-aligned flush on the straightaway!
         const landG = new THREE.Group();
-        landG.position.set(pExit.x, pExit.y + 0.08, pExit.z);
+        landG.position.set(pExit.x, pExit.y + 0.06, pExit.z);
+        landG.rotation.order = 'YXZ';
+        landG.rotation.set(-pitchExit, yawExit, 0);
         const lOut = new THREE.Mesh(landOuterGeo, rainbowMats[5]);
+        lOut.position.y = 0.09;
         const lIn = new THREE.Mesh(landInnerGeo, glowRingMat);
+        lIn.position.y = 0.11;
         landG.add(lOut, lIn);
         themeGroup.add(landG);
 
@@ -5278,12 +5301,12 @@ export function buildKartTrack({
           entryX: pEntry.x,
           entryY: pEntry.y,
           entryZ: pEntry.z,
-          entryRadius: 10.6,
+          entryRadius: 8.6,
           exitX: pExit.x,
           exitY: pExit.y,
           exitZ: pExit.z,
           exitYaw,
-          exitT: gap.endT + 0.012,
+          exitT: gap.endT + 0.008,
           peakY: Math.max(pEntry.y, pExit.y) + 34,
           flightDuration: 1.85,
           isRagdoll: true,
@@ -5420,8 +5443,8 @@ export function buildKartTrack({
         });
       }
 
-      // 5 Giant Overhead Playground Monkey-Bar Spans ("Pasamanos aéreos") across track straights!
-      [0.10, 0.33, 0.44, 0.69, 0.89].forEach((mt) => {
+      // 5 Giant Overhead Playground Monkey-Bar Spans ("Pasamanos aéreos") across clean track straights!
+      [0.055, 0.22, 0.44, 0.615, 0.755].forEach((mt) => {
         const p = curve.getPointAt(mt);
         const tg = curve.getTangentAt(mt);
         const hl = Math.max(0.001, Math.hypot(tg.x, tg.z));

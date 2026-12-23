@@ -2409,15 +2409,15 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     // Always keep immediate surroundings visible around player or camera
     const pdx = e.x - pX;
     const pdz = e.z - pZ;
-    const pNear = 18 + e.radius;
+    const pNear = 24 + e.radius;
     if (pdx * pdx + pdz * pdz <= pNear * pNear) return true;
     const cdx = e.x - camX;
     const cdz = e.z - camZ;
     const distSq = cdx * cdx + cdz * cdz;
-    const cNear = 15 + e.radius;
+    const cNear = 20 + e.radius;
     if (distSq <= cNear * cNear) return true;
-    // Lean free-roam radius cap (~58m beyond object extent)
-    const maxDist = 58 + e.radius;
+    // Free-roam draw distance (+30% over previous 58m radius)
+    const maxDist = 76 + e.radius;
     if (distSq > maxDist * maxDist) return false;
     // Hide objects strictly behind the camera view cone
     const dist = Math.sqrt(distSq);
