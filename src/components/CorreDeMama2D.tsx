@@ -193,6 +193,7 @@ interface ThrownProp {
   vx: number;
   vy: number;
   rot: number;
+  kind: string;
   color: string;
   accent: string;
   label: string;
@@ -274,6 +275,69 @@ function makeSoundPlayer() {
       tone(150, 480, 0.36, 'sawtooth', 0.18, en, v);
       setTimeout(() => tone(520, 110, 0.42, 'sawtooth', 0.2, en, v), 180);
     },
+    // Wild Cat + Godzilla hybrid scream telegraph before Mom throws something!
+    catZillaScream: (en: boolean, v: number) => {
+      if (!en || v <= 0.01) return;
+      const ac = ensure();
+      if (!ac) return;
+      const now = ac.currentTime;
+
+      // Layer 1: Godzilla low booming resonant roar (sawtooth sweep + bandpass)
+      const roarOsc = ac.createOscillator();
+      const roarSub = ac.createOscillator();
+      const roarFilter = ac.createBiquadFilter();
+      const roarGain = ac.createGain();
+      roarOsc.type = 'sawtooth';
+      roarSub.type = 'square';
+      roarOsc.frequency.setValueAtTime(145, now);
+      roarOsc.frequency.exponentialRampToValueAtTime(240, now + 0.16);
+      roarOsc.frequency.exponentialRampToValueAtTime(72, now + 0.68);
+      roarSub.frequency.setValueAtTime(72, now);
+      roarSub.frequency.exponentialRampToValueAtTime(118, now + 0.18);
+      roarSub.frequency.exponentialRampToValueAtTime(42, now + 0.68);
+      roarFilter.type = 'bandpass';
+      roarFilter.frequency.setValueAtTime(460, now);
+      roarFilter.frequency.exponentialRampToValueAtTime(980, now + 0.18);
+      roarFilter.frequency.exponentialRampToValueAtTime(240, now + 0.68);
+      roarFilter.Q.value = 3.2;
+      roarGain.gain.setValueAtTime(0.001, now);
+      roarGain.gain.linearRampToValueAtTime(0.24 * v, now + 0.06);
+      roarGain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+      roarOsc.connect(roarFilter);
+      roarSub.connect(roarFilter);
+      roarFilter.connect(roarGain);
+      roarGain.connect(ac.destination);
+      roarOsc.start(now);
+      roarSub.start(now);
+      roarOsc.stop(now + 0.74);
+      roarSub.stop(now + 0.74);
+
+      // Layer 2: Crazy angry cat yowl / screech with fast vibrato!
+      const catOsc = ac.createOscillator();
+      const catVib = ac.createOscillator();
+      const catVibGain = ac.createGain();
+      const catGain = ac.createGain();
+      catOsc.type = 'sawtooth';
+      catOsc.frequency.setValueAtTime(690, now);
+      catOsc.frequency.exponentialRampToValueAtTime(1640, now + 0.14);
+      catOsc.frequency.exponentialRampToValueAtTime(580, now + 0.34);
+      catOsc.frequency.exponentialRampToValueAtTime(1320, now + 0.48);
+      catOsc.frequency.exponentialRampToValueAtTime(360, now + 0.68);
+      catVib.frequency.setValueAtTime(28, now);
+      catVibGain.gain.setValueAtTime(65, now);
+      catVib.connect(catVibGain);
+      catVibGain.connect(catOsc.frequency);
+      catGain.gain.setValueAtTime(0.001, now);
+      catGain.gain.linearRampToValueAtTime(0.14 * v, now + 0.05);
+      catGain.gain.setValueAtTime(0.13 * v, now + 0.36);
+      catGain.gain.exponentialRampToValueAtTime(0.001, now + 0.70);
+      catOsc.connect(catGain);
+      catGain.connect(ac.destination);
+      catOsc.start(now);
+      catVib.start(now);
+      catOsc.stop(now + 0.72);
+      catVib.stop(now + 0.72);
+    },
     endingSweet: (en: boolean, v: number) => {
       const notes = [523.25, 659.25, 783.99, 1046.5];
       notes.forEach((n, idx) => {
@@ -294,9 +358,10 @@ function buildCourseData(): { obstacles: ObstacleItem[]; powerUps: PowerUpItem[]
     Array<{ kind: string; label: string; w: number; h: number; high: boolean; color: string; accent: string }>
   > = {
     habitacion: [
-      { kind: 'toys', label: 'Juguetes', w: 46, h: 36, high: false, color: '#ec4899', accent: '#fde047' },
-      { kind: 'laundry', label: 'Ropa', w: 50, h: 46, high: false, color: '#8b5cf6', accent: '#e9d5ff' },
-      { kind: 'pillow', label: 'Almohada', w: 58, h: 30, high: true, color: '#f8fafc', accent: '#93c5fd' },
+      { kind: 'chair', label: 'Silla', w: 46, h: 56, high: false, color: '#9a5b2c', accent: '#d6a46f' },
+      { kind: 'toys', label: 'Juguetes', w: 50, h: 42, high: false, color: '#ec4899', accent: '#fde047' },
+      { kind: 'laundry', label: 'Ropa', w: 52, h: 46, high: false, color: '#8b5cf6', accent: '#e9d5ff' },
+      { kind: 'pillow', label: 'Almohada', w: 62, h: 32, high: true, color: '#f8fafc', accent: '#93c5fd' },
     ],
     calle: [
       { kind: 'cone', label: 'Cono', w: 36, h: 48, high: false, color: '#f97316', accent: '#ffffff' },
@@ -491,9 +556,11 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       hurtFlash: 0,
     };
     const mom = {
-      x: -20,
+      x: -95,
       y: 0,
-      throwCd: 3.2,
+      throwCd: 4.4,
+      throwWarnTimer: 0,
+      pendingThrow: null as null | { kind: string; color: string; accent: string; label: string },
       pickTimer: 0,
       runCycle: 0,
     };
@@ -532,9 +599,11 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         hurtFlash: 0,
       });
       Object.assign(mom, {
-        x: -10,
+        x: -95,
         y: 0,
-        throwCd: 3.2,
+        throwCd: 4.4,
+        throwWarnTimer: 0,
+        pendingThrow: null,
         pickTimer: 0,
         runCycle: 0,
       });
@@ -1337,19 +1406,492 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       ctx.fillStyle = '#475569';
       ctx.fillRect(0, groundY - 4, w, 4);
 
+      // Rich, instantly recognizable 2D cartoon obstacle renderer!
+      const drawObstacleShape = (
+        kind: string,
+        ox: number,
+        oy: number,
+        ow: number,
+        oh: number,
+        label: string,
+        col: string,
+        acc: string
+      ) => {
+        ctx.save();
+        ctx.translate(ox, oy);
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+
+        switch (kind) {
+          case 'chair': {
+            // Wooden chair with slatted backrest, seat cushion, and 4 legs
+            ctx.fillStyle = '#5c3317';
+            ctx.strokeStyle = '#1e120a';
+            ctx.lineWidth = 2;
+            // Backrest legs & top bar
+            ctx.fillRect(4, 0, 7, oh);
+            ctx.strokeRect(4, 0, 7, oh);
+            ctx.fillRect(ow - 12, oh * 0.52, 7, oh * 0.48);
+            ctx.strokeRect(ow - 12, oh * 0.52, 7, oh * 0.48);
+            // Backrest slats
+            ctx.fillStyle = '#a0602e';
+            ctx.fillRect(3, 2, 16, 10);
+            ctx.strokeRect(3, 2, 16, 10);
+            ctx.fillRect(4, 15, 13, 8);
+            ctx.strokeRect(4, 15, 13, 8);
+            // Seat
+            drawRoundedRect(2, oh * 0.48, ow - 4, 10, 3, '#c68346', '#1e120a', 2);
+            // Seat cushion
+            drawRoundedRect(5, oh * 0.42, ow - 10, 7, 3, '#ef4444', '#7f1d1d', 1.4);
+            // Brace bar
+            ctx.fillStyle = '#73411e';
+            ctx.fillRect(8, oh * 0.78, ow - 18, 5);
+            break;
+          }
+          case 'toys': {
+            // Colorful toy blocks stacked + toy wagon wheels
+            drawRoundedRect(4, oh * 0.42, ow * 0.48, oh * 0.46, 4, '#ef4444', '#0f172a', 2);
+            drawRoundedRect(ow * 0.46, oh * 0.36, ow * 0.48, oh * 0.52, 4, '#3b82f6', '#0f172a', 2);
+            drawRoundedRect(ow * 0.24, oh * 0.04, ow * 0.46, oh * 0.42, 4, '#facc15', '#0f172a', 2);
+            // Letters on blocks
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 11px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('A', ow * 0.28, oh * 0.74);
+            ctx.fillText('B', ow * 0.70, oh * 0.70);
+            ctx.fillStyle = '#7c2d12';
+            ctx.fillText('C', ow * 0.47, oh * 0.32);
+            // Little ball
+            ctx.fillStyle = '#22c55e';
+            ctx.beginPath();
+            ctx.arc(ow - 8, oh - 9, 8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+            break;
+          }
+          case 'laundry': {
+            // Woven purple laundry basket overflowing with shirts & socks
+            ctx.fillStyle = '#f43f5e';
+            ctx.beginPath();
+            ctx.arc(ow * 0.32, oh * 0.22, 12, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.arc(ow * 0.64, oh * 0.2, 13, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.arc(ow * 0.5, oh * 0.14, 10, 0, Math.PI * 2);
+            ctx.fill();
+            // Trapezoid woven basket
+            ctx.fillStyle = '#7c3aed';
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(2, oh * 0.28);
+            ctx.lineTo(ow - 2, oh * 0.28);
+            ctx.lineTo(ow - 9, oh);
+            ctx.lineTo(9, oh);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Holes lattice
+            ctx.fillStyle = '#ddd6fe';
+            for (let rx = 10; rx < ow - 12; rx += 10) {
+              ctx.fillRect(rx, oh * 0.44, 5, 8);
+              ctx.fillRect(rx + 2, oh * 0.68, 5, 8);
+            }
+            break;
+          }
+          case 'pillow': {
+            // Fluffy stitched hanging pillow
+            drawRoundedRect(2, 4, ow - 4, oh - 8, 12, '#f8fafc', '#1e293b', 2);
+            drawRoundedRect(10, 7, ow - 20, oh - 14, 8, '#bfdbfe', '#60a5fa', 1.4);
+            // Stitched tuft buttons
+            ctx.fillStyle = '#3b82f6';
+            ctx.beginPath();
+            ctx.arc(ow * 0.34, oh * 0.5, 2.5, 0, Math.PI * 2);
+            ctx.arc(ow * 0.66, oh * 0.5, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+          }
+          case 'cone': {
+            // Classic orange traffic cone with reflective white stripes & black base
+            ctx.fillStyle = '#1e293b';
+            drawRoundedRect(0, oh - 8, ow, 8, 3, '#1e293b', '#0f172a', 1.6);
+            ctx.fillStyle = '#f97316';
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(ow * 0.36, 2);
+            ctx.lineTo(ow * 0.64, 2);
+            ctx.lineTo(ow - 4, oh - 8);
+            ctx.lineTo(4, oh - 8);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // White reflective stripes
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.moveTo(ow * 0.28, oh * 0.34);
+            ctx.lineTo(ow * 0.72, oh * 0.34);
+            ctx.lineTo(ow * 0.78, oh * 0.48);
+            ctx.lineTo(ow * 0.22, oh * 0.48);
+            ctx.closePath();
+            ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(ow * 0.19, oh * 0.64);
+            ctx.lineTo(ow * 0.81, oh * 0.64);
+            ctx.lineTo(ow * 0.86, oh * 0.76);
+            ctx.lineTo(ow * 0.14, oh * 0.76);
+            ctx.closePath();
+            ctx.fill();
+            break;
+          }
+          case 'trash': {
+            // Ribbed metallic trash can with tilted lid
+            ctx.fillStyle = '#64748b';
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(6, 12);
+            ctx.lineTo(ow - 6, 12);
+            ctx.lineTo(ow - 10, oh);
+            ctx.lineTo(10, oh);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Vertical ribs
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 2;
+            for (let rx = 14; rx < ow - 12; rx += 8) {
+              ctx.beginPath();
+              ctx.moveTo(rx, 16);
+              ctx.lineTo(rx, oh - 4);
+              ctx.stroke();
+            }
+            // Tilted lid
+            ctx.save();
+            ctx.translate(ow / 2, 10);
+            ctx.rotate(-0.18);
+            drawRoundedRect(-ow / 2 + 2, -6, ow - 4, 8, 3, '#94a3b8', '#0f172a', 2);
+            ctx.fillStyle = '#475569';
+            ctx.fillRect(-5, -11, 10, 5);
+            ctx.restore();
+            break;
+          }
+          case 'cable': {
+            // Hanging tree branch with bright leaf clusters
+            ctx.strokeStyle = '#451a03';
+            ctx.lineWidth = 7;
+            ctx.beginPath();
+            ctx.moveTo(0, oh * 0.45);
+            ctx.quadraticCurveTo(ow * 0.5, oh * 0.25, ow, oh * 0.52);
+            ctx.stroke();
+            ctx.fillStyle = '#16a34a';
+            ctx.strokeStyle = '#052e16';
+            ctx.lineWidth = 1.6;
+            [0.2, 0.42, 0.64, 0.84].forEach((fx, idx) => {
+              ctx.beginPath();
+              ctx.ellipse(ow * fx, oh * (idx % 2 === 0 ? 0.34 : 0.62), 11, 7, idx % 2 === 0 ? -0.3 : 0.35, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            });
+            break;
+          }
+          case 'desk': {
+            // School desk: angled wood tabletop, chair seat, metal legs, notebook
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(8, oh * 0.38);
+            ctx.lineTo(6, oh);
+            ctx.moveTo(ow - 10, oh * 0.34);
+            ctx.lineTo(ow - 8, oh);
+            ctx.stroke();
+            // Chair seat attached on left
+            drawRoundedRect(2, oh * 0.52, 22, 8, 3, '#ca8a04', '#0f172a', 1.8);
+            // Slanted desk top on right
+            drawRoundedRect(20, oh * 0.18, ow - 22, 12, 3, '#b45309', '#0f172a', 2);
+            // Open notebook resting on desk
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(28, oh * 0.08, 18, 7);
+            break;
+          }
+          case 'backpack': {
+            // Rounded blue school backpack with front pocket & yellow zipper
+            drawRoundedRect(4, 6, ow - 8, oh - 6, 12, '#2563eb', '#0f172a', 2);
+            drawRoundedRect(9, oh * 0.46, ow - 18, oh * 0.42, 7, '#1d4ed8', '#0f172a', 1.6);
+            // Top loop
+            ctx.strokeStyle = '#facc15';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(ow / 2, 7, 6, Math.PI, Math.PI * 2);
+            ctx.stroke();
+            // Zipper stripe
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(11, oh * 0.54, ow - 22, 4);
+            break;
+          }
+          case 'banner': {
+            // Colorful hanging school pennant flags (papel picado!)
+            ctx.strokeStyle = '#e2e8f0';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, 6);
+            ctx.quadraticCurveTo(ow / 2, 16, ow, 6);
+            ctx.stroke();
+            const cols = ['#ef4444', '#facc15', '#22c55e', '#38bdf8', '#ec4899'];
+            const n = 5;
+            for (let k = 0; k < n; k++) {
+              const bx = (k / n) * ow + 2;
+              const bw = ow / n - 4;
+              ctx.fillStyle = cols[k];
+              ctx.strokeStyle = '#0f172a';
+              ctx.lineWidth = 1.2;
+              ctx.beginPath();
+              ctx.moveTo(bx, 10);
+              ctx.lineTo(bx + bw, 10);
+              ctx.lineTo(bx + bw / 2, oh - 2);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+            }
+            break;
+          }
+          case 'stretcher': {
+            // Hospital stretcher with caster wheels, white sheet, pillow & red cross!
+            ctx.fillStyle = '#64748b';
+            ctx.fillRect(6, oh * 0.55, ow - 12, 6);
+            ctx.fillRect(12, oh * 0.55, 5, oh * 0.34);
+            ctx.fillRect(ow - 17, oh * 0.55, 5, oh * 0.34);
+            // Wheels
+            ctx.fillStyle = '#0f172a';
+            ctx.beginPath();
+            ctx.arc(15, oh - 5, 5.5, 0, Math.PI * 2);
+            ctx.arc(ow - 15, oh - 5, 5.5, 0, Math.PI * 2);
+            ctx.fill();
+            // Mattress & blue blanket
+            drawRoundedRect(2, oh * 0.3, ow - 4, 15, 5, '#f8fafc', '#0f172a', 2);
+            drawRoundedRect(22, oh * 0.28, ow - 26, 15, 4, '#38bdf8', '#0369a1', 1.4);
+            // Pillow
+            drawRoundedRect(4, oh * 0.2, 16, 10, 4, '#ffffff', '#94a3b8', 1.4);
+            // Red cross badge
+            ctx.fillStyle = '#dc2626';
+            ctx.fillRect(ow * 0.62, oh * 0.33, 12, 4);
+            ctx.fillRect(ow * 0.62 + 4, oh * 0.29, 4, 12);
+            break;
+          }
+          case 'wetfloor': {
+            // Classic yellow A-frame Wet Floor sign with triangle & icon
+            ctx.fillStyle = '#facc15';
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(ow * 0.42, 2);
+            ctx.lineTo(ow * 0.58, 2);
+            ctx.lineTo(ow - 2, oh);
+            ctx.lineTo(2, oh);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#1e293b';
+            ctx.font = 'bold 16px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('!', ow / 2, oh * 0.66);
+            break;
+          }
+          case 'lamp': {
+            // Hanging surgical hospital lamp dome
+            ctx.strokeStyle = '#94a3b8';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(ow / 2, -16);
+            ctx.lineTo(ow / 2, 6);
+            ctx.stroke();
+            ctx.fillStyle = '#bae6fd';
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(ow / 2, oh * 0.65, ow * 0.36, Math.PI, Math.PI * 2);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(ow * 0.28, oh * 0.65, ow * 0.44, 4);
+            break;
+          }
+          case 'hydrant': {
+            // Iconic red fire hydrant with brass caps & dome
+            drawRoundedRect(2, oh - 9, ow - 4, 9, 2, '#991b1b', '#0f172a', 1.6);
+            drawRoundedRect(7, 14, ow - 14, oh - 22, 4, '#dc2626', '#0f172a', 2);
+            ctx.fillStyle = '#dc2626';
+            ctx.beginPath();
+            ctx.arc(ow / 2, 15, ow * 0.31, Math.PI, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            // Side brass caps & top nut
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(1, 20, 7, 10);
+            ctx.fillRect(ow - 8, 20, 7, 10);
+            ctx.fillRect(ow / 2 - 4, 0, 8, 6);
+            break;
+          }
+          case 'hose': {
+            // Coiled yellow fire hose with brass nozzle
+            ctx.fillStyle = '#eab308';
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 2;
+            for (let k = 0; k < 3; k++) {
+              drawRoundedRect(4 + k * 2, oh - 12 - k * 10, ow - 8 - k * 4, 11, 5, k % 2 === 0 ? '#facc15' : '#ca8a04', '#0f172a', 1.6);
+            }
+            ctx.fillStyle = '#f59e0b';
+            ctx.fillRect(ow - 12, 4, 12, 7);
+            break;
+          }
+          case 'ladder': {
+            // Horizontal hanging metal fire ladder with rungs
+            ctx.fillStyle = '#cbd5e1';
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 1.8;
+            ctx.fillRect(0, 4, ow, 5);
+            ctx.strokeRect(0, 4, ow, 5);
+            ctx.fillRect(0, oh - 9, ow, 5);
+            ctx.strokeRect(0, oh - 9, ow, 5);
+            for (let rx = 8; rx < ow - 4; rx += 14) {
+              ctx.fillRect(rx, 8, 4, oh - 16);
+            }
+            break;
+          }
+          case 'sack': {
+            // Bulging tied burlap corn sack
+            ctx.fillStyle = '#d6b180';
+            ctx.strokeStyle = '#451a03';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(ow * 0.3, 10);
+            ctx.quadraticCurveTo(0, oh * 0.45, 6, oh - 2);
+            ctx.lineTo(ow - 6, oh - 2);
+            ctx.quadraticCurveTo(ow, oh * 0.45, ow * 0.7, 10);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Tied rope collar
+            ctx.fillStyle = '#92400e';
+            ctx.fillRect(ow * 0.28, 7, ow * 0.44, 6);
+            // Golden corn emblem
+            ctx.fillStyle = '#facc15';
+            ctx.beginPath();
+            ctx.ellipse(ow / 2, oh * 0.62, 6, 10, 0.25, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+          }
+          case 'crate': {
+            // Wooden market crate filled with warm golden tortillas!
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.arc(ow * 0.32, 10, 10, Math.PI, Math.PI * 2);
+            ctx.arc(ow * 0.62, 9, 11, Math.PI, Math.PI * 2);
+            ctx.fill();
+            drawRoundedRect(2, 10, ow - 4, oh - 10, 3, '#b45309', '#451a03', 2);
+            ctx.fillStyle = '#78350f';
+            ctx.fillRect(4, 21, ow - 8, 4);
+            ctx.fillRect(4, 32, ow - 8, 4);
+            break;
+          }
+          case 'tarp': {
+            // Striped warm orange & cream market awning
+            const sw = ow / 5;
+            for (let k = 0; k < 5; k++) {
+              ctx.fillStyle = k % 2 === 0 ? '#f59e0b' : '#fef3c7';
+              ctx.fillRect(k * sw, 2, sw, oh - 6);
+              ctx.beginPath();
+              ctx.arc(k * sw + sw / 2, oh - 4, sw / 2, 0, Math.PI);
+              ctx.fill();
+            }
+            ctx.strokeStyle = '#78350f';
+            ctx.lineWidth = 1.6;
+            ctx.strokeRect(0, 2, ow, oh - 6);
+            break;
+          }
+          case 'basket': {
+            // Red OXXO shopping basket with raised handle!
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.arc(ow / 2, 13, ow * 0.36, Math.PI, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = '#dc2626';
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(2, 12);
+            ctx.lineTo(ow - 2, 12);
+            ctx.lineTo(ow - 8, oh);
+            ctx.lineTo(8, oh);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#fde047';
+            ctx.fillRect(10, 19, ow - 20, 6);
+            break;
+          }
+          case 'display': {
+            // OXXO red soda cooler / display rack with colorful cans!
+            drawRoundedRect(2, 2, ow - 4, oh - 2, 6, '#dc2626', '#0f172a', 2);
+            drawRoundedRect(6, 12, ow - 12, oh - 18, 4, '#e0f2fe', '#0284c7', 1.4);
+            const cans = ['#ef4444', '#22c55e', '#f97316', '#3b82f6'];
+            for (let row = 0; row < 2; row++) {
+              for (let c = 0; c < 4; c++) {
+                ctx.fillStyle = cans[(c + row) % cans.length];
+                ctx.fillRect(9 + c * 8.5, 16 + row * 17, 6.5, 11);
+              }
+            }
+            ctx.fillStyle = '#fde047';
+            ctx.font = 'bold 7px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('FRÍO', ow / 2, 10);
+            break;
+          }
+          case 'sign': {
+            // Hanging OXXO 2x1 promo sign
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(10, -14);
+            ctx.lineTo(10, 4);
+            ctx.moveTo(ow - 10, -14);
+            ctx.lineTo(ow - 10, 4);
+            ctx.stroke();
+            drawRoundedRect(2, 2, ow - 4, oh - 4, 6, '#facc15', '#b91c1c', 2.4);
+            ctx.fillStyle = '#b91c1c';
+            ctx.font = 'bold 12px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('2x1!', ow / 2, oh / 2 + 4);
+            break;
+          }
+          default: {
+            drawRoundedRect(0, 0, ow, oh, 6, col, '#0f172a', 2);
+            ctx.fillStyle = acc;
+            ctx.fillRect(4, 6, ow - 8, 7);
+            ctx.font = 'bold 9px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(label, ow / 2, oh / 2 + 6);
+          }
+        }
+        ctx.restore();
+      };
+
       for (let i = 0; i < course.obstacles.length; i++) {
         const ob = course.obstacles[i];
         if (ob.pickedByMom) continue;
         const sx = ob.x - camX;
         if (sx < -120 || sx > w + 120) continue;
         const sy = groundY - ob.y - ob.h;
-        drawRoundedRect(sx, sy, ob.w, ob.h, 6, ob.color, '#0f172a');
-        ctx.fillStyle = ob.accent;
-        ctx.fillRect(sx + 4, sy + 6, ob.w - 8, 8);
-        ctx.font = 'bold 9px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(ob.label, sx + ob.w / 2, sy + ob.h / 2 + 6);
+        drawObstacleShape(ob.kind, sx, sy, ob.w, ob.h, ob.label, ob.color, ob.accent);
       }
 
       for (let i = 0; i < course.powerUps.length; i++) {
@@ -1382,9 +1924,23 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.save();
         ctx.translate(sx, groundY - tp.y);
         ctx.rotate(tp.rot);
-        drawRoundedRect(-14, -12, 28, 24, 5, tp.color, '#0f172a');
-        ctx.fillStyle = tp.accent;
-        ctx.fillRect(-10, -8, 20, 5);
+        if (tp.kind === 'chancla') {
+          ctx.fillStyle = '#38bdf8';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 18, 8, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(-6, -2);
+          ctx.lineTo(8, 2);
+          ctx.stroke();
+        } else {
+          drawObstacleShape(tp.kind, -18, -18, 36, 36, tp.label, tp.color, tp.accent);
+        }
         ctx.restore();
       }
 
@@ -1449,8 +2005,28 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         p.invuln > 0 && Math.floor(time * 16) % 2 === 0
       );
 
-      // Detailed chasing 2D Mom matching photo!
-      drawMom(mom.x - camX, groundY - mom.y, 1.15, 1.0, mom.runCycle, mom.pickTimer > 0, 1, time);
+      // Detailed chasing 2D Mom matching photo + scream warning rings before throw!
+      const momSx = mom.x - camX;
+      drawMom(momSx, groundY - mom.y, 1.15, 1.0, mom.runCycle, mom.pickTimer > 0 || mom.throwWarnTimer > 0, 1, time);
+      if (mom.throwWarnTimer > 0) {
+        const wave = ((0.7 - mom.throwWarnTimer) * 4) % 1;
+        ctx.save();
+        ctx.strokeStyle = `rgba(253,224,71,${1 - wave * 0.7})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(momSx + 18, groundY - 98, 16 + wave * 34, -0.9, 0.9);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(239,68,68,${1 - wave * 0.7})`;
+        ctx.beginPath();
+        ctx.arc(momSx + 18, groundY - 98, 28 + wave * 42, -0.8, 0.8);
+        ctx.stroke();
+        drawRoundedRect(momSx - 48, groundY - 178, 96, 22, 6, '#dc2626', '#fde047', 2);
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fde047';
+        ctx.fillText('¡ROAAAR! ¡CUIDADO!', momSx, groundY - 163);
+        ctx.restore();
+      }
 
       for (let i = 0; i < particles.length; i++) {
         const pt = particles[i];
@@ -1556,37 +2132,53 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           buddy.vy -= 1280 * dt;
           buddy.y = Math.max(0, buddy.y + buddy.vy * dt);
 
-          const momSpeed = 206 + prog * 74;
-          const momDmg = Math.round(10 + prog * 18);
+          // Gradual "de menos a más" Mom speed ramp! Starts gently slower & builds to thrilling climax
+          const momSpeed = 148 + Math.pow(prog, 1.35) * 124;
+          const momDmg = Math.round(9 + prog * 19);
           mom.x += momSpeed * dt;
-          if (p.x - mom.x > 330) mom.x = p.x - 330;
-          mom.runCycle += dt * (1 + prog * 0.45);
+          const maxGap = 420 - prog * 110;
+          if (p.x - mom.x > maxGap) mom.x = p.x - maxGap;
+          mom.runCycle += dt * (0.85 + prog * 0.65);
           mom.pickTimer = Math.max(0, mom.pickTimer - dt);
-          mom.throwCd -= dt;
 
-          if (mom.throwCd <= 0) {
-            const nearby = course.obstacles.find(
-              (o) => !o.pickedByMom && o.x > mom.x - 40 && o.x < mom.x + 150
-            );
-            const col = nearby ? nearby.color : '#38bdf8';
-            const acc = nearby ? nearby.accent : '#fde047';
-            const lbl = nearby ? nearby.label : 'Chancla';
-            if (nearby) nearby.pickedByMom = true;
-            mom.pickTimer = 0.45;
-            mom.throwCd = Math.max(1.85, 3.8 - prog * 1.6);
-            thrownProps.push({
-              x: mom.x + 14,
-              y: 58,
-              vx: 380 + prog * 125,
-              vy: 235,
-              rot: 0,
-              color: col,
-              accent: acc,
-              label: lbl,
-              hit: false,
-              life: 0,
-            });
-            sound.throwProp(!mutedRef.current, cfg.volume);
+          // Cat + Godzilla scream telegraph BEFORE Mom throws so players can clearly dodge!
+          if (mom.throwWarnTimer > 0) {
+            mom.throwWarnTimer -= dt;
+            if (mom.throwWarnTimer <= 0 && mom.pendingThrow) {
+              const pt = mom.pendingThrow;
+              mom.pendingThrow = null;
+              mom.pickTimer = 0.25;
+              thrownProps.push({
+                x: mom.x + 18,
+                y: 62,
+                vx: 340 + prog * 155,
+                vy: 245,
+                rot: 0,
+                kind: pt.kind,
+                color: pt.color,
+                accent: pt.accent,
+                label: pt.label,
+                hit: false,
+                life: 0,
+              });
+              sound.throwProp(!mutedRef.current, cfg.volume);
+            }
+          } else {
+            mom.throwCd -= dt;
+            if (mom.throwCd <= 0) {
+              const nearby = course.obstacles.find(
+                (o) => !o.pickedByMom && o.x > mom.x - 40 && o.x < mom.x + 160
+              );
+              const kind = nearby ? nearby.kind : 'chancla';
+              const col = nearby ? nearby.color : '#38bdf8';
+              const acc = nearby ? nearby.accent : '#fde047';
+              const lbl = nearby ? nearby.label : 'Chancla';
+              if (nearby) nearby.pickedByMom = true;
+              mom.pendingThrow = { kind, color: col, accent: acc, label: lbl };
+              mom.throwWarnTimer = 0.72;
+              mom.throwCd = Math.max(2.3, 4.9 - prog * 2.3);
+              sound.catZillaScream(!mutedRef.current, cfg.volume);
+            }
           }
 
           if (mom.x >= p.x - 38 && p.invuln <= 0) {
@@ -1816,30 +2408,10 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         </div>
       </div>
 
-      {/* Bottom Translucent Touch Controls */}
+      {/* Very Clear Right-Side Action Buttons Cluster */}
       {phase === 'playing' && (
-        <div className="pointer-events-none fixed bottom-3 left-3 right-3 flex items-end justify-between z-10">
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              inputRef.current.duck = true;
-            }}
-            onPointerUp={() => {
-              inputRef.current.duck = false;
-            }}
-            onPointerCancel={() => {
-              inputRef.current.duck = false;
-            }}
-            onPointerLeave={() => {
-              inputRef.current.duck = false;
-            }}
-            className="pointer-events-auto min-h-[64px] min-w-[92px] bg-[#1e293b]/55 active:bg-[#334155]/80 border-2 border-white/60 rounded-xl font-pixel text-xs text-white"
-          >
-            ↓ Agachar
-          </button>
-
-          <div className="pointer-events-auto flex items-end gap-2">
+        <div className="pointer-events-auto fixed bottom-4 right-3 flex flex-col items-end gap-2.5 z-10">
+          <div className="flex items-end gap-2.5">
             <button
               type="button"
               onPointerDown={(e) => {
@@ -1852,9 +2424,13 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               onPointerCancel={() => {
                 inputRef.current.dash = false;
               }}
-              className="min-h-[58px] px-4 bg-[#0284c7]/60 active:bg-[#0369a1]/85 border-2 border-white/70 rounded-xl font-pixel text-xs text-white"
+              onPointerLeave={() => {
+                inputRef.current.dash = false;
+              }}
+              className="min-h-[60px] min-w-[88px] px-3 bg-[#0284c7]/80 active:bg-[#0369a1] active:scale-95 transition-transform border-[3px] border-white shadow-[0_4px_12px_rgba(2,132,199,0.5)] rounded-2xl font-pixel text-xs text-white flex flex-col items-center justify-center leading-tight"
             >
-              🥤 Dash
+              <span className="text-lg">🥤</span>
+              <span>DASH</span>
             </button>
             <button
               type="button"
@@ -1871,11 +2447,32 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               onPointerLeave={() => {
                 inputRef.current.jump = false;
               }}
-              className="min-h-[76px] min-w-[116px] bg-[#ec4899]/65 active:bg-[#db2777]/90 border-2 border-white/80 rounded-xl font-pixel text-sm text-white"
+              className="min-h-[82px] min-w-[104px] px-4 bg-[#ec4899]/85 active:bg-[#db2777] active:scale-95 transition-transform border-[3px] border-white shadow-[0_4px_14px_rgba(236,72,153,0.55)] rounded-2xl font-pixel text-sm text-white flex flex-col items-center justify-center leading-tight"
             >
-              ↑ Saltar
+              <span className="text-xl">⬆️</span>
+              <span>SALTAR</span>
             </button>
           </div>
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              inputRef.current.duck = true;
+            }}
+            onPointerUp={() => {
+              inputRef.current.duck = false;
+            }}
+            onPointerCancel={() => {
+              inputRef.current.duck = false;
+            }}
+            onPointerLeave={() => {
+              inputRef.current.duck = false;
+            }}
+            className="min-h-[62px] min-w-[198px] px-4 bg-[#f59e0b]/85 active:bg-[#d97706] active:scale-95 transition-transform border-[3px] border-white shadow-[0_4px_12px_rgba(245,158,11,0.5)] rounded-2xl font-pixel text-xs text-[#1c1002] flex items-center justify-center gap-2"
+          >
+            <span className="text-lg">⬇️</span>
+            <span>AGACHAR</span>
+          </button>
         </div>
       )}
 
