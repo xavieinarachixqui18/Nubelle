@@ -206,6 +206,16 @@ interface ThrownProp {
   life: number;
 }
 
+interface SorryShot {
+  x: number;
+  y: number;
+  vx: number;
+  life: number;
+  hit: boolean;
+}
+
+const RAINBOW_COLORS = ['#ef4444', '#f97316', '#facc15', '#22c55e', '#38bdf8', '#a855f7', '#ec4899'];
+
 interface Particle {
   x: number;
   y: number;
@@ -481,6 +491,16 @@ function makeSoundPlayer() {
       chirp(0, 1450, 2350, 1320);
       chirp(0.21, 1620, 2580, 1480);
     },
+    sorryLaunch: (en: boolean, v: number) => {
+      tone(587.33, 880, 0.16, 'triangle', 0.15, en, v);
+      setTimeout(() => tone(880, 1174.66, 0.14, 'sine', 0.12, en, v), 55);
+    },
+    sorryHit: (en: boolean, v: number) => {
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((n, idx) => {
+        setTimeout(() => tone(n, n * 1.04, 0.24, 'sine', 0.14, en, v), idx * 45);
+      });
+    },
     endingSweet: (en: boolean, v: number) => {
       const notes = [523.25, 659.25, 783.99, 1046.5];
       notes.forEach((n, idx) => {
@@ -528,7 +548,7 @@ function buildCourseData(): { obstacles: ObstacleItem[]; powerUps: PowerUpItem[]
       obstacles.push({
         id: oid++,
         x: absX,
-        y: isHigh ? 58 : 0,
+        y: isHigh ? 66 : 0,
         w: pick.w,
         h: pick.h,
         kind: pick.kind,
@@ -582,6 +602,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
     momDist: 160,
     bossPhase: 1 as 1 | 2 | 3,
     brokenCount: 0,
+    sorryCd: 0,
   });
 
   // Store ALL changing props & callbacks in refs so the game loop NEVER resets on parent re-render!
@@ -615,6 +636,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
   const mutedRef = useRef(!sfxEnabled);
   const restartRef = useRef<() => void>(() => {});
   const skipIntroRef = useRef<() => void>(() => {});
+  const sorryRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     mutedRef.current = muted;
@@ -709,6 +731,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       pendingThrow: null as null | { kind: string; color: string; accent: string; label: string },
       pickTimer: 0,
       runCycle: 0,
+      stunTimer: 0,
     };
     const buddy = {
       x: 120,
@@ -717,6 +740,8 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       runCycle: 0.9,
     };
     let thrownProps: ThrownProp[] = [];
+    let sorryShots: SorryShot[] = [];
+    let sorryCd = 0;
     let particles: Particle[] = [];
     let netSyncAccum = 0;
     let hudAccum = 0;
@@ -762,11 +787,14 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         pendingThrow: null,
         pickTimer: 0,
         runCycle: 0,
+        stunTimer: 0,
       });
       buddy.x = 126;
       buddy.y = 0;
       buddy.vy = 0;
       thrownProps = [];
+      sorryShots = [];
+      sorryCd = 0;
       particles = [];
       screenShake = 0;
       phaseRef.current = 'intro';
@@ -778,6 +806,21 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         phaseRef.current = 'playing';
         setPhase('playing');
       }
+    };
+    sorryRef.current = () => {
+      if (phaseRef.current !== 'playing') return;
+      if (getBossPhase(p.x) < 2) return;
+      if (sorryCd > 0) return;
+      sorryCd = 4.5;
+      sorryShots.push({
+        x: p.x - 16,
+        y: p.y + 48,
+        vx: -580,
+        life: 0,
+        hit: false,
+      });
+      sound.sorryLaunch(!mutedRef.current, propsRef.current.volume);
+      spawnParticles(p.x - 18, p.y + 48, 6, '#ec4899', 'heart', 95);
     };
 
     const spawnParticles = (
@@ -2248,18 +2291,30 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.fill();
         ctx.restore();
 
-        // Swirling magical de-transformation rings around Mom!
+        // Swirling rainbow hearts rings dissolving the Nahual transformation!
         ctx.save();
         ctx.translate(momX, floorY - 96);
-        ctx.strokeStyle = `rgba(253,224,71,${Math.sin(transformT * Math.PI) * 0.95})`;
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(0, 0, 44 + Math.sin(time * 14) * 18, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.strokeStyle = `rgba(244,114,182,${Math.sin(transformT * Math.PI) * 0.9})`;
-        ctx.beginPath();
-        ctx.arc(0, 0, 72 + Math.cos(time * 11) * 14, 0, Math.PI * 2);
-        ctx.stroke();
+        const fadeWave = Math.sin(transformT * Math.PI);
+        RAINBOW_COLORS.forEach((col, ri) => {
+          const ringR = 36 + ri * 15 + Math.sin(time * 9 + ri * 0.7) * 7;
+          ctx.strokeStyle = col;
+          ctx.globalAlpha = Math.max(0, fadeWave * 0.62);
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, ringR, time * 1.4 + ri * 0.5, time * 1.4 + ri * 0.5 + Math.PI * 1.35);
+          ctx.stroke();
+
+          // Orbiting rainbow hearts around Mom!
+          const ang = time * (2.1 - ri * 0.14) + (ri * Math.PI * 2) / RAINBOW_COLORS.length;
+          const hx = Math.cos(ang) * ringR;
+          const hy = Math.sin(ang) * ringR * 0.78;
+          ctx.globalAlpha = Math.max(0, fadeWave * 0.96);
+          ctx.fillStyle = col;
+          ctx.font = `${18 + (ri % 3) * 4}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('❤', hx, hy);
+        });
         ctx.restore();
       }
 
@@ -2271,41 +2326,72 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.restore();
       }
 
-      // Drawing floating smoothly from player to Mom once puppy starts calming her!
+      // Drawing/letter floating smoothly from player to Mom once puppy starts calming her!
       if (drawT > 0.01) {
         const dx = w * 0.35 + (w * 0.25) * drawT;
         const dy = floorY - 82 - Math.sin(drawT * Math.PI) * 42;
         drawDrawingProp(dx, dy, 1.05 + drawT * 0.2);
+
+        // Burst of extra concentric rainbow hearts radiating from Mom & the letter!
+        ctx.save();
+        ctx.translate(momX, floorY - 96);
+        const heartCount = 14;
+        for (let i = 0; i < heartCount; i++) {
+          const col = RAINBOW_COLORS[i % RAINBOW_COLORS.length];
+          const phaseA = time * 1.9 + (i * Math.PI * 2) / heartCount;
+          const rad = 52 + drawT * 64 + Math.sin(time * 5 + i) * 10;
+          ctx.globalAlpha = Math.min(0.95, drawT * 1.35) * (0.65 + 0.35 * Math.sin(time * 6 + i));
+          ctx.fillStyle = col;
+          ctx.font = `${16 + (i % 3) * 5}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('❤', Math.cos(phaseA) * rad, Math.sin(phaseA) * rad * 0.75);
+        }
+        ctx.restore();
       }
 
-      if (Math.random() < (totalT > 0.45 ? 0.36 : 0.18)) {
+      // Dense rising rainbow heart particles filling the air as Mom loses her transformation!
+      const spawnChance = transformT > 0 ? 0.68 : 0.24;
+      if (Math.random() < spawnChance) {
+        const rc = RAINBOW_COLORS[Math.floor(Math.random() * RAINBOW_COLORS.length)];
         spawnParticles(
-          w * 0.54 + (Math.random() - 0.5) * 220,
-          floorY - 95,
-          1,
-          totalT > 0.45 ? '#f472b6' : '#fde047',
+          momX + (Math.random() - 0.5) * 260 - 40,
+          floorY - 68 - Math.random() * 50,
+          transformT > 0 ? 2 : 1,
+          rc,
           'heart',
-          48
+          56
         );
       }
       particles.forEach((pt) => {
         ctx.save();
-        ctx.globalAlpha = Math.max(0, 1 - pt.life / pt.maxLife);
-        ctx.fillStyle = pt.color;
-        ctx.font = `${pt.size + 6}px sans-serif`;
-        ctx.fillText(totalT > 0.45 ? '❤' : '✨', pt.x, pt.y);
+        const alpha = Math.max(0, 1 - pt.life / pt.maxLife);
+        ctx.globalAlpha = alpha;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        if (transformT > 0.04 || pt.kind === 'heart') {
+          ctx.shadowColor = pt.color;
+          ctx.shadowBlur = 10;
+          ctx.fillStyle = pt.color;
+          ctx.font = `${pt.size + 10}px sans-serif`;
+          ctx.fillText('❤', pt.x, pt.y);
+        } else {
+          ctx.fillStyle = pt.color;
+          ctx.font = `${pt.size + 6}px sans-serif`;
+          ctx.fillText('✨', pt.x, pt.y);
+        }
         ctx.restore();
       });
 
       const msg =
-        endingTimer < 1.5
+        endingTimer < 1.4
           ? '🦴 ¡Sonó el juguete! Mira quién llegó...'
-          : endingTimer < 3.1
-            ? '🐶✨ ¡El perrito está calmando a mamá!'
-            : '🎨💕 ¡Le entregaste el dibujo y mamá volvió a sonreír!';
-      const cardW = Math.min(w - 24, 460);
-      drawRoundedRect(w / 2 - cardW / 2, h * 0.81, cardW, 46, 12, 'rgba(15,23,42,0.86)', '#f472b6');
-      ctx.font = 'bold 15px sans-serif';
+          : endingTimer < 3.0
+            ? '🐶🌈 ¡El perrito y corazones de arcoíris quitan la transformación!'
+            : '💌🌈 ¡Le entregaste la carta a mamá y volvió a sonreír!';
+      const cardW = Math.min(w - 24, 510);
+      drawRoundedRect(w / 2 - cardW / 2, h * 0.81, cardW, 46, 12, 'rgba(15,23,42,0.88)', '#f472b6');
+      ctx.font = 'bold 14px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#fde68a';
       ctx.fillText(msg, w / 2, h * 0.81 + 29);
@@ -3271,13 +3357,83 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.restore();
       }
 
+      // Flying anime-style "Lo siento ma" projectiles from player back toward Mom!
+      for (let i = 0; i < sorryShots.length; i++) {
+        const ss = sorryShots[i];
+        const ssx = ss.x - camX;
+        const ssy = groundY - ss.y;
+        ctx.save();
+        ctx.translate(ssx, ssy);
+        // Anime speed lines trailing behind the word
+        ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+        ctx.lineWidth = 3;
+        for (let k = -2; k <= 2; k++) {
+          ctx.beginPath();
+          ctx.moveTo(42, k * 8);
+          ctx.lineTo(108 + (k % 2) * 16, k * 8);
+          ctx.stroke();
+        }
+        // Soft glowing aura
+        ctx.drawImage(glowPink, -78, -56, 156, 112);
+        // Floating tiny rainbow hearts around the projectile
+        for (let hIdx = 0; hIdx < 3; hIdx++) {
+          ctx.fillStyle = RAINBOW_COLORS[(i + hIdx * 2 + Math.floor(time * 8)) % RAINBOW_COLORS.length];
+          ctx.font = '15px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('❤', 54 + hIdx * 18, Math.sin(time * 16 + hIdx) * 16);
+        }
+        // Anime skewed lettering: "Lo siento ma"
+        ctx.rotate(-0.08);
+        const popScale = 1 + Math.sin(time * 24) * 0.06;
+        ctx.scale(popScale, popScale);
+        ctx.font = 'italic 900 28px Impact, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 7;
+        ctx.strokeStyle = '#09090b';
+        ctx.strokeText('Lo siento ma', 0, 0);
+        const sg = ctx.createLinearGradient(0, -16, 0, 16);
+        sg.addColorStop(0, '#ffffff');
+        sg.addColorStop(0.45, '#fde047');
+        sg.addColorStop(1, '#ec4899');
+        ctx.fillStyle = sg;
+        ctx.fillText('Lo siento ma', 0, 0);
+        ctx.restore();
+      }
+
+      // Stunned spinning hearts & stars indicator above Mom when hit by "Lo siento ma"!
+      if (mom.stunTimer > 0) {
+        ctx.save();
+        ctx.translate(momSx + 14, groundY - (bossPhase === 2 ? 228 : 178));
+        for (let i = 0; i < 4; i++) {
+          const ang = time * 6 + (i * Math.PI) / 2;
+          ctx.fillStyle = RAINBOW_COLORS[(i * 2) % RAINBOW_COLORS.length];
+          ctx.font = '18px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(i % 2 === 0 ? '❤' : '✨', Math.cos(ang) * 44, Math.sin(ang) * 13);
+        }
+        ctx.restore();
+      }
+
       for (let i = 0; i < particles.length; i++) {
         const pt = particles[i];
+        ctx.save();
         ctx.globalAlpha = Math.max(0, 1 - pt.life / pt.maxLife);
-        ctx.fillStyle = pt.color;
-        ctx.beginPath();
-        ctx.arc(pt.x - camX, groundY - pt.y, pt.size, 0, Math.PI * 2);
-        ctx.fill();
+        if (pt.kind === 'heart') {
+          ctx.fillStyle = pt.color;
+          ctx.font = `${pt.size + 4}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('❤', pt.x - camX, groundY - pt.y);
+        } else {
+          ctx.fillStyle = pt.color;
+          ctx.beginPath();
+          ctx.arc(pt.x - camX, groundY - pt.y, pt.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
       }
       ctx.globalAlpha = 1;
 
@@ -3370,12 +3526,13 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           p.invuln = Math.max(0, p.invuln - dt);
           p.hurtFlash = Math.max(0, p.hurtFlash - dt);
           p.dashCd = Math.max(0, p.dashCd - dt);
+          sorryCd = Math.max(0, sorryCd - dt);
           p.ducking = inputRef.current.duck && p.grounded;
           p.x += baseSpeed * speedMult * dt;
           p.runCycle += dt * speedMult;
 
           if (inputRef.current.jump && p.grounded) {
-            p.vy = 540;
+            p.vy = 575;
             p.grounded = false;
             sound.jump(!mutedRef.current, cfg.volume);
             spawnParticles(p.x, 4, 4, '#cbd5e1', 'dust', 55);
@@ -3446,61 +3603,68 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
                 ? 212 + ((p.x - PHASE_LEN) / PHASE_LEN) * 42
                 : 244 + ((p.x - PHASE_LEN * 2) / PHASE_LEN) * 38) + rageBonusSpd;
           const momDmg = (bossPhaseNow === 1 ? 10 : bossPhaseNow === 2 ? 17 : 24) + Math.min(10, brokenCount);
-          mom.x += momSpeed * dt;
-          const maxGap = Math.max(200, (bossPhaseNow === 3 ? 280 : bossPhaseNow === 2 ? 330 : 390) - Math.min(70, brokenCount * 7));
-          if (p.x - mom.x > maxGap) mom.x = p.x - maxGap;
-          mom.runCycle += dt * (0.85 + bossPhaseNow * 0.25 + Math.min(0.45, brokenCount * 0.05));
-          mom.pickTimer = Math.max(0, mom.pickTimer - dt);
 
-          // Cat + Godzilla scream telegraph BEFORE Mom throws (Phase 3 fires DOUBLE barrages!)
-          if (mom.throwWarnTimer > 0) {
-            mom.throwWarnTimer -= dt;
-            if (mom.throwWarnTimer <= 0 && mom.pendingThrow) {
-              const pt = mom.pendingThrow;
-              mom.pendingThrow = null;
-              mom.pickTimer = 0.25;
-              const shots = bossPhaseNow === 3 ? 2 : 1;
-              for (let s = 0; s < shots; s++) {
-                thrownProps.push({
-                  x: mom.x + 18,
-                  y: 62 + s * 36,
-                  vx: 340 + bossPhaseNow * 58 + s * 55,
-                  vy: 235 + s * 65,
-                  rot: 0,
-                  kind: pt.kind,
-                  color: pt.color,
-                  accent: pt.accent,
-                  label: pt.label,
-                  hit: false,
-                  life: 0,
-                });
-              }
-              sound.throwProp(!mutedRef.current, cfg.volume);
-            }
+          // When hit by anime "Lo siento ma", Mom freezes dead for exactly 1.0 second!
+          if (mom.stunTimer > 0) {
+            mom.stunTimer = Math.max(0, mom.stunTimer - dt);
+            mom.pickTimer = Math.max(0, mom.pickTimer - dt);
           } else {
-            mom.throwCd -= dt;
-            if (mom.throwCd <= 0) {
-              const nearby = course.obstacles.find(
-                (o) => !o.pickedByMom && o.x > mom.x - 40 && o.x < mom.x + 160
-              );
-              const kind = nearby ? nearby.kind : 'chancla';
-              const col = nearby ? nearby.color : '#38bdf8';
-              const acc = nearby ? nearby.accent : '#fde047';
-              const lbl = nearby ? nearby.label : 'Chancla';
-              if (nearby) nearby.pickedByMom = true;
-              mom.pendingThrow = { kind, color: col, accent: acc, label: lbl };
-              mom.throwWarnTimer = bossPhaseNow === 3 ? 0.56 : 0.72;
-              mom.throwCd = bossPhaseNow === 3 ? 2.15 : bossPhaseNow === 2 ? 3.05 : 4.25;
-              if (bossPhaseNow === 2) {
-                inaraTextTimer = 1.1;
-                sound.catDogInaraRoar(!mutedRef.current, cfg.volume);
-              } else {
-                sound.catZillaScream(!mutedRef.current, cfg.volume);
+            mom.x += momSpeed * dt;
+            const maxGap = Math.max(200, (bossPhaseNow === 3 ? 280 : bossPhaseNow === 2 ? 330 : 390) - Math.min(70, brokenCount * 7));
+            if (p.x - mom.x > maxGap) mom.x = p.x - maxGap;
+            mom.runCycle += dt * (0.85 + bossPhaseNow * 0.25 + Math.min(0.45, brokenCount * 0.05));
+            mom.pickTimer = Math.max(0, mom.pickTimer - dt);
+
+            // Cat + Godzilla scream telegraph BEFORE Mom throws (Phase 3 fires DOUBLE barrages!)
+            if (mom.throwWarnTimer > 0) {
+              mom.throwWarnTimer -= dt;
+              if (mom.throwWarnTimer <= 0 && mom.pendingThrow) {
+                const pt = mom.pendingThrow;
+                mom.pendingThrow = null;
+                mom.pickTimer = 0.25;
+                const shots = bossPhaseNow === 3 ? 2 : 1;
+                for (let s = 0; s < shots; s++) {
+                  thrownProps.push({
+                    x: mom.x + 18,
+                    y: 62 + s * 36,
+                    vx: 340 + bossPhaseNow * 58 + s * 55,
+                    vy: 235 + s * 65,
+                    rot: 0,
+                    kind: pt.kind,
+                    color: pt.color,
+                    accent: pt.accent,
+                    label: pt.label,
+                    hit: false,
+                    life: 0,
+                  });
+                }
+                sound.throwProp(!mutedRef.current, cfg.volume);
+              }
+            } else {
+              mom.throwCd -= dt;
+              if (mom.throwCd <= 0) {
+                const nearby = course.obstacles.find(
+                  (o) => !o.pickedByMom && o.x > mom.x - 40 && o.x < mom.x + 160
+                );
+                const kind = nearby ? nearby.kind : 'chancla';
+                const col = nearby ? nearby.color : '#38bdf8';
+                const acc = nearby ? nearby.accent : '#fde047';
+                const lbl = nearby ? nearby.label : 'Chancla';
+                if (nearby) nearby.pickedByMom = true;
+                mom.pendingThrow = { kind, color: col, accent: acc, label: lbl };
+                mom.throwWarnTimer = bossPhaseNow === 3 ? 0.56 : 0.72;
+                mom.throwCd = bossPhaseNow === 3 ? 2.15 : bossPhaseNow === 2 ? 3.05 : 4.25;
+                if (bossPhaseNow === 2) {
+                  inaraTextTimer = 1.1;
+                  sound.catDogInaraRoar(!mutedRef.current, cfg.volume);
+                } else {
+                  sound.catZillaScream(!mutedRef.current, cfg.volume);
+                }
               }
             }
           }
 
-          if (mom.x >= p.x - 38 && p.invuln <= 0) {
+          if (mom.stunTimer <= 0 && mom.x >= p.x - 28 && p.invuln <= 0) {
             p.hp = Math.max(0, p.hp - momDmg);
             p.invuln = 1.25;
             p.hurtFlash = 0.16;
@@ -3511,12 +3675,17 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             spawnParticles(p.x, p.y + 38, 8, '#ef4444', 'spark', 120);
           }
 
-          const pTop = p.y + (p.ducking ? 34 : 68);
+          // Fair & forgiving hitboxes so jumping and ducking feel crisp and responsive!
+          const pTop = p.y + (p.ducking ? 28 : 62);
           for (let i = 0; i < course.obstacles.length; i++) {
             const ob = course.obstacles[i];
             if (ob.hit || ob.pickedByMom) continue;
-            const overlapX = p.x + 14 > ob.x && p.x - 14 < ob.x + ob.w;
-            const overlapY = p.y < ob.y + ob.h && pTop > ob.y;
+            const obLeft = ob.x + 10;
+            const obRight = ob.x + ob.w - 10;
+            const obBot = ob.high ? ob.y + 10 : ob.y;
+            const obTop = ob.high ? ob.y + ob.h : ob.y + ob.h - 10;
+            const overlapX = p.x + 11 > obLeft && p.x - 11 < obRight;
+            const overlapY = p.y < obTop && pTop > obBot;
             if (overlapX && overlapY && p.invuln <= 0) {
               ob.hit = true;
               ob.broken = true;
@@ -3587,7 +3756,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             tp.vy -= 540 * dt;
             tp.y += tp.vy * dt;
             tp.rot += dt * 11;
-            if (!tp.hit && p.invuln <= 0 && Math.abs(tp.x - p.x) < 28 && Math.abs(tp.y - (p.y + 32)) < 36) {
+            if (!tp.hit && p.invuln <= 0 && Math.abs(tp.x - p.x) < 22 && Math.abs(tp.y - (p.y + 30)) < 28) {
               tp.hit = true;
               p.hp = Math.max(0, p.hp - Math.round(momDmg * 0.72));
               p.slowTimer = 1.25;
@@ -3599,6 +3768,31 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               return false;
             }
             return tp.y > -20 && tp.life < 4;
+          });
+
+          // Update flying "Lo siento ma" anime projectiles & stun Mom for 1.0s on impact!
+          sorryShots = sorryShots.filter((ss) => {
+            ss.life += dt;
+            ss.x += ss.vx * dt;
+            if (Math.random() < 0.45) {
+              const rc = RAINBOW_COLORS[Math.floor(Math.random() * RAINBOW_COLORS.length)];
+              spawnParticles(ss.x + 28, ss.y, 1, rc, 'heart', 45);
+            }
+            if (!ss.hit && Math.abs(ss.x - mom.x) < 66) {
+              ss.hit = true;
+              mom.stunTimer = 1.0;
+              mom.throwWarnTimer = 0;
+              mom.pendingThrow = null;
+              rageShoutTimer = 1.0;
+              rageShoutText = '¡¡¿EH?! 💔';
+              screenShake = 6;
+              sound.sorryHit(!mutedRef.current, cfg.volume);
+              for (let r = 0; r < RAINBOW_COLORS.length; r++) {
+                spawnParticles(mom.x + 14, 96, 2, RAINBOW_COLORS[r], 'heart', 120);
+              }
+              return false;
+            }
+            return ss.life < 2.2 && ss.x > mom.x - 160;
           });
 
           particles = particles.filter((pt) => {
@@ -3659,6 +3853,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               momDist: Math.max(0, Math.round((p.x - mom.x) / 10)),
               bossPhase: getBossPhase(p.x),
               brokenCount,
+              sorryCd: Math.max(0, Number(sorryCd.toFixed(1))),
             });
           }
         }
@@ -3680,6 +3875,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') inputRef.current.jump = true;
       if (e.code === 'ArrowDown' || e.code === 'KeyS') inputRef.current.duck = true;
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') inputRef.current.dash = true;
+      if (e.code === 'KeyP' || e.code === 'KeyF') sorryRef.current();
       if (e.code === 'Enter' && phaseRef.current === 'intro') skipIntroRef.current();
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -3803,6 +3999,24 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       {/* Very Clear Right-Side Action Buttons Cluster */}
       {phase === 'playing' && (
         <div className="pointer-events-auto fixed bottom-4 right-3 flex flex-col items-end gap-2.5 z-10">
+          {hud.bossPhase >= 2 && (
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                sorryRef.current();
+              }}
+              disabled={hud.sorryCd > 0}
+              className={`min-h-[54px] min-w-[198px] px-4 border-[3px] border-white rounded-2xl font-pixel text-xs flex items-center justify-center gap-2 transition-transform active:scale-95 ${
+                hud.sorryCd > 0
+                  ? 'bg-[#6b21a8]/55 text-white/75 cursor-not-allowed'
+                  : 'bg-gradient-to-r from-[#ec4899] via-[#f59e0b] to-[#a855f7] text-white shadow-[0_4px_16px_rgba(236,72,153,0.65)]'
+              }`}
+            >
+              <span className="text-lg">🙏</span>
+              <span>{hud.sorryCd > 0 ? `PERDÓN (${hud.sorryCd.toFixed(1)}s)` : 'PERDÓN'}</span>
+            </button>
+          )}
           <div className="flex items-end gap-2.5">
             <button
               type="button"
