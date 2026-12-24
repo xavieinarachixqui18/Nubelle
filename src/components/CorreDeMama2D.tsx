@@ -70,6 +70,15 @@ const NAHUAL_META: Record<NahualForm, { label: string; short: string; emoji: str
   snake: { label: '🐍 ¡SERPIENTE NAHUAL!', short: 'F3 SERPIENTE', emoji: '🐍', accent: '#34d399' },
 };
 
+const MOM_SHOUT_PHRASES = [
+  'INARAAAAA!!',
+  '¡ESTA NIÑAAAA!!',
+  '¡¡CRIAAAAA!!',
+  '¡VEN ACÁAAAAA!!',
+  '¡NO CORRAAAAS!!',
+  '¡YA VERÁAAAAS!!',
+];
+
 const ZONES: ZoneDef[] = [
   {
     id: 'habitacion',
@@ -257,6 +266,7 @@ function getBossPhase(worldX: number): 1 | 2 | 3 {
 
 function makeSoundPlayer() {
   let ctx: AudioContext | null = null;
+  let lastScreamIdx = -1;
   const ensure = () => {
     if (!ctx && typeof window !== 'undefined') {
       const AC =
@@ -453,6 +463,121 @@ function makeSoundPlayer() {
       catVib.start(now + 0.05);
       catOsc.stop(now + 0.92);
       catVib.stop(now + 0.92);
+    },
+    // Diverse high-pitched Mom shrieks/screams so she doesn't repeat the exact same cry!
+    momHighScream: (en: boolean, v: number, forcedVariant?: number) => {
+      if (!en || v <= 0.01) return;
+      const ac = ensure();
+      if (!ac) return;
+      const now = ac.currentTime;
+      let idx =
+        typeof forcedVariant === 'number'
+          ? forcedVariant % 4
+          : Math.floor(Math.random() * 4);
+      if (typeof forcedVariant !== 'number' && idx === lastScreamIdx) {
+        idx = (idx + 1) % 4;
+      }
+      lastScreamIdx = idx;
+
+      const osc = ac.createOscillator();
+      const vib = ac.createOscillator();
+      const vibG = ac.createGain();
+      const filt = ac.createBiquadFilter();
+      const g = ac.createGain();
+      filt.type = 'bandpass';
+      filt.Q.value = idx === 2 ? 3.8 : 2.6;
+
+      if (idx === 0) {
+        // Piercing soprano siren shriek ("INARAAAAA!!")
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(780, now);
+        osc.frequency.exponentialRampToValueAtTime(1960, now + 0.14);
+        osc.frequency.linearRampToValueAtTime(1420, now + 0.34);
+        osc.frequency.exponentialRampToValueAtTime(2180, now + 0.5);
+        osc.frequency.exponentialRampToValueAtTime(580, now + 0.72);
+        vib.frequency.setValueAtTime(38, now);
+        vibG.gain.setValueAtTime(72, now);
+        filt.frequency.setValueAtTime(1500, now);
+        filt.frequency.exponentialRampToValueAtTime(2400, now + 0.28);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.19 * v, now + 0.04);
+        g.gain.setValueAtTime(0.17 * v, now + 0.44);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.74);
+      } else if (idx === 1) {
+        // Frantic double-peak scold wail ("¡ESTA NIÑAAAA!!")
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(920, now);
+        osc.frequency.exponentialRampToValueAtTime(1820, now + 0.12);
+        osc.frequency.exponentialRampToValueAtTime(640, now + 0.28);
+        osc.frequency.exponentialRampToValueAtTime(1980, now + 0.44);
+        osc.frequency.exponentialRampToValueAtTime(860, now + 0.68);
+        vib.frequency.setValueAtTime(26, now);
+        vibG.gain.setValueAtTime(55, now);
+        filt.frequency.setValueAtTime(1650, now);
+        filt.frequency.linearRampToValueAtTime(2200, now + 0.4);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.14 * v, now + 0.03);
+        g.gain.setValueAtTime(0.12 * v, now + 0.46);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+      } else if (idx === 2) {
+        // Sharp furious banshee chirp ("¡¡CRIAAAAA!!")
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(1180, now);
+        osc.frequency.exponentialRampToValueAtTime(2460, now + 0.1);
+        osc.frequency.exponentialRampToValueAtTime(840, now + 0.25);
+        osc.frequency.exponentialRampToValueAtTime(1740, now + 0.38);
+        osc.frequency.exponentialRampToValueAtTime(520, now + 0.56);
+        vib.frequency.setValueAtTime(46, now);
+        vibG.gain.setValueAtTime(95, now);
+        filt.frequency.setValueAtTime(2100, now);
+        filt.frequency.exponentialRampToValueAtTime(1100, now + 0.55);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.18 * v, now + 0.025);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+      } else {
+        // Gasping high-pitched fury meltdown (broken house stuff!)
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(690, now);
+        osc.frequency.exponentialRampToValueAtTime(1480, now + 0.18);
+        osc.frequency.exponentialRampToValueAtTime(2340, now + 0.42);
+        osc.frequency.exponentialRampToValueAtTime(1080, now + 0.66);
+        vib.frequency.setValueAtTime(32, now);
+        vibG.gain.setValueAtTime(80, now);
+        filt.frequency.setValueAtTime(1850, now);
+        filt.frequency.linearRampToValueAtTime(2700, now + 0.42);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.22 * v, now + 0.05);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+        // Quick breathy high-pass gasp hiss on top
+        const nLen = Math.floor(ac.sampleRate * 0.22);
+        const nBuf = ac.createBuffer(1, nLen, ac.sampleRate);
+        const nData = nBuf.getChannelData(0);
+        for (let i = 0; i < nLen; i++) {
+          nData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / nLen, 1.4);
+        }
+        const nSrc = ac.createBufferSource();
+        nSrc.buffer = nBuf;
+        const nFilt = ac.createBiquadFilter();
+        nFilt.type = 'highpass';
+        nFilt.frequency.setValueAtTime(2200, now);
+        const nG = ac.createGain();
+        nG.gain.setValueAtTime(0.11 * v, now);
+        nG.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        nSrc.connect(nFilt);
+        nFilt.connect(nG);
+        nG.connect(ac.destination);
+        nSrc.start(now);
+      }
+
+      vib.connect(vibG);
+      vibG.connect(osc.frequency);
+      osc.connect(filt);
+      filt.connect(g);
+      g.connect(ac.destination);
+      osc.start(now);
+      vib.start(now);
+      osc.stop(now + 0.78);
+      vib.stop(now + 0.78);
     },
     lampExplode: (en: boolean, v: number) => {
       const ac = ensure();
@@ -811,14 +936,21 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
     let lastBossPhase: 1 | 2 | 3 = 1;
     let phaseBannerTimer = 0;
     let phaseBannerText = '';
+    let phaseWaveTimer = 0;
+    let phaseWaveColor = '#ef4444';
     let inaraRoarCd = 2.0;
     let inaraTextTimer = 0;
     let phaseFlash = 0;
     let brokenCount = 0;
     let rageShoutTimer = 0;
     let rageShoutText = '';
+    let lastShoutPhraseIdx = -1;
+    let shoutStyle: 'inara' | 'rage' | 'sorry' = 'inara';
+    let shoutDuration = 1.25;
     let dogToyPicked = false;
     let nahualForm: NahualForm = 'wolf';
+    let nahualPrevForm: NahualForm = 'wolf';
+    let nahualMorphBlend = 1.0;
     let nahualFormIdx = 0;
     let nahualMorphTimer = 5.4;
     let nahualMorphFlash = 0;
@@ -898,14 +1030,21 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       lastBossPhase = 1;
       phaseBannerTimer = 0;
       phaseBannerText = '';
+      phaseWaveTimer = 0;
+      phaseWaveColor = '#ef4444';
       inaraRoarCd = 2.0;
       inaraTextTimer = 0;
       phaseFlash = 0;
       brokenCount = 0;
       rageShoutTimer = 0;
       rageShoutText = '';
+      lastShoutPhraseIdx = -1;
+      shoutStyle = 'inara';
+      shoutDuration = 1.25;
       dogToyPicked = false;
       nahualForm = 'wolf';
+      nahualPrevForm = 'wolf';
+      nahualMorphBlend = 1.0;
       nahualFormIdx = 0;
       nahualMorphTimer = 5.4;
       nahualMorphFlash = 0;
@@ -2413,16 +2552,54 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       ctx.restore();
     };
 
-    const drawCleanPuppy = (sx: number, sy: number, heightPx: number, time: number, hopAmt = 0) => {
+    const drawCleanPuppy = (
+      sx: number,
+      sy: number,
+      heightPx: number,
+      time: number,
+      hopAmt = 0,
+      walkPhase = 0,
+      happyAmount = 0,
+      showLabel = true
+    ) => {
       ctx.save();
-      const bounceY = Math.abs(Math.sin(time * 6.5)) * -hopAmt;
-      ctx.translate(sx, sy + bounceY);
-      // Soft glowing halo & ground shadow
-      ctx.drawImage(glowPink, -heightPx * 0.58, -heightPx * 1.02, heightPx * 1.16, heightPx * 1.12);
-      ctx.fillStyle = 'rgba(0,0,0,0.34)';
+      const trotFreq = walkPhase > 0 ? walkPhase : time;
+      const bounceY = Math.abs(Math.sin(trotFreq * (happyAmount > 0.5 ? 8.2 : 6.5))) * -hopAmt;
+      const waddle = Math.sin(trotFreq * (happyAmount > 0.5 ? 8.5 : 6.5)) * (happyAmount > 0.5 ? 0.068 : 0.048);
+      const squashWave = Math.cos(trotFreq * (happyAmount > 0.5 ? 16.4 : 13.0));
+      const pSx = 1 + squashWave * (hopAmt > 8 ? 0.075 : 0.032);
+      const pSy = 1 - squashWave * (hopAmt > 8 ? 0.075 : 0.032);
+
+      ctx.translate(sx, sy);
+
+      // Dynamic ground shadow shrinking naturally when Algodón hops!
+      const shScale = Math.max(0.55, 1 + bounceY / 95);
+      ctx.fillStyle = `rgba(0,0,0,${0.34 * shScale})`;
       ctx.beginPath();
-      ctx.ellipse(0, 4 - bounceY, heightPx * 0.34, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 4, heightPx * 0.34 * shScale, 8 * shScale, 0, 0, Math.PI * 2);
       ctx.fill();
+
+      // Happy radiating joy rings around Algodón when cheering Mom up!
+      if (happyAmount > 0.1) {
+        for (let r = 0; r < 2; r++) {
+          const wave = (time * 1.4 + r * 0.5) % 1;
+          ctx.save();
+          ctx.strokeStyle = r === 0 ? '#f472b6' : '#fde047';
+          ctx.globalAlpha = (1 - wave) * happyAmount * 0.55;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.ellipse(0, -heightPx * 0.48, heightPx * (0.34 + wave * 0.48), heightPx * (0.28 + wave * 0.38), 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      ctx.save();
+      ctx.translate(0, bounceY);
+      ctx.rotate(waddle);
+      ctx.scale(pSx, pSy);
+      // Soft glowing halo
+      ctx.drawImage(happyAmount > 0.3 ? glowGold : glowPink, -heightPx * 0.58, -heightPx * 1.02, heightPx * 1.16, heightPx * 1.12);
       if (puppyLoaded) {
         const aspect = (puppyImg.naturalWidth || 4) / (puppyImg.naturalHeight || 5);
         const pw = heightPx * aspect;
@@ -2434,6 +2611,36 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.ellipse(0, -heightPx * 0.45, heightPx * 0.25, heightPx * 0.35, 0, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
+
+      // Floating cheerful sparkles, music notes & tiny hearts when Algodón is happy!
+      if (happyAmount > 0.2) {
+        const icons = ['❤', '✨', '♪', '💕'];
+        for (let i = 0; i < 4; i++) {
+          const ang = time * 2.8 + (i * Math.PI) / 2;
+          const ox = Math.cos(ang) * (heightPx * 0.42);
+          const oy = -heightPx * 0.72 + Math.sin(ang * 1.4) * 14 - Math.abs(Math.sin(time * 4 + i)) * 8;
+          ctx.save();
+          ctx.globalAlpha = happyAmount * (0.7 + 0.3 * Math.sin(time * 7 + i));
+          ctx.font = `${12 + (i % 2) * 4}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.fillStyle = RAINBOW_COLORS[(i * 2 + Math.floor(time * 3)) % RAINBOW_COLORS.length];
+          ctx.fillText(icons[i], ox, oy);
+          ctx.restore();
+        }
+      }
+
+      // Cute floating name badge: "🐾 Algodón"
+      if (showLabel) {
+        const badgeY = -heightPx - 14 + bounceY * 0.5;
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        const bw = 78;
+        drawRoundedRect(-bw / 2, badgeY - 12, bw, 18, 7, 'rgba(255,241,242,0.94)', '#f472b6', 2);
+        ctx.fillStyle = '#831843';
+        ctx.fillText('🐾 Algodón', 0, badgeY + 1);
+      }
+
       ctx.restore();
     };
 
@@ -2449,12 +2656,11 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         }
       }
       const floorY = h * 0.74;
-      const totalT = Math.min(1, endingTimer / 5.4);
       // Stage timings:
-      // 0.0 -> 0.32: Puppy trots/bounces right in toward the squeaky toy & sits upright on 2 legs!
+      // 0.0 -> 0.32: Algodón trots/bounces happily in toward the squeaky toy & sits upright on 2 legs!
       // 0.26 -> 0.70: Mom gradually transforms from Nahual back to her calm normal self!
       // 0.58 -> 1.00: Player hands her the drawing, hearts explode, complete calm!
-      const puppyIn = Math.min(1, endingTimer / 1.4);
+      const puppyIn = Math.min(1, endingTimer / 1.45);
       const transformT = Math.max(0, Math.min(1, (endingTimer - 1.2) / 2.2));
       const drawT = Math.max(0, Math.min(1, (endingTimer - 2.9) / 1.2));
 
@@ -2481,16 +2687,39 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       // Player standing proudly on left
       drawPlayableKid(w * 0.28, floorY, cfg.p1Character, 'victory', 0.84, time, 1, cfg.playerName, false, false, false);
 
-      // Squeaky dog toy resting on floor near puppy
+      // Squeaky dog toy resting on floor near Algodón
       drawSqueakyDogToy(w * 0.43, floorY - 12, 0.92, time);
 
-      // Clean white puppy approaching smoothly and posing upright on 2 legs!
-      const puppyX = w * 0.52 + (1 - puppyIn) * (w * 0.25);
-      const hopAmt = puppyIn < 0.95 ? 18 : 2.5;
-      drawCleanPuppy(puppyX, floorY, 138, time, hopAmt);
+      // Algodón walking/trotting in cheerfully & kicking up tiny paw dust puffs before posing upright happily!
+      const easePup = 1 - Math.pow(1 - puppyIn, 2.2);
+      const puppyX = w * 0.52 + (1 - easePup) * (w * 0.28);
+      const isWalking = puppyIn < 0.96;
+      const hopAmt = isWalking ? 22 : 10 + Math.sin(time * 5) * 3;
+      const happyAmt = isWalking ? 0.35 : Math.min(1, 0.6 + (endingTimer - 1.4) * 0.4);
+      if (isWalking && Math.random() < 0.45) {
+        spawnParticles(puppyX + 20, floorY - 6, 1, '#f8fafc', 'dust', 38);
+      }
+      drawCleanPuppy(puppyX, floorY, 138, time, hopAmt, endingTimer * (isWalking ? 1.8 : 1.1), happyAmt, true);
 
       // Mom gradually transforming back from Nahual -> Normal calm Mom!
       const momX = w * 0.72;
+
+      // Cheerful stream of sparkling hearts floating directly from Algodón -> Mom to cheer her up!
+      if (!isWalking) {
+        for (let hi = 0; hi < 5; hi++) {
+          const arcT = (time * 0.72 + hi * 0.2) % 1;
+          const hx = puppyX + (momX - puppyX) * arcT;
+          const hy = floorY - 94 - Math.sin(arcT * Math.PI) * 58;
+          ctx.save();
+          ctx.globalAlpha = Math.sin(arcT * Math.PI) * 0.95;
+          ctx.font = `${15 + (hi % 2) * 5}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.fillStyle = RAINBOW_COLORS[(hi * 2 + Math.floor(time * 4)) % RAINBOW_COLORS.length];
+          ctx.fillText(hi % 2 === 0 ? '❤' : '✨', hx, hy);
+          ctx.restore();
+        }
+      }
+
       if (transformT < 0.98) {
         const nAlpha = Math.max(0, 1 - transformT * 1.15);
         ctx.save();
@@ -2550,7 +2779,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.restore();
       }
 
-      // Drawing/letter floating smoothly from player to Mom once puppy starts calming her!
+      // Drawing/letter floating smoothly from player to Mom once Algodón starts calming her!
       if (drawT > 0.01) {
         const dx = w * 0.35 + (w * 0.25) * drawT;
         const dy = floorY - 82 - Math.sin(drawT * Math.PI) * 42;
@@ -2593,7 +2822,12 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.globalAlpha = alpha;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        if (transformT > 0.04 || pt.kind === 'heart') {
+        if (pt.kind === 'dust') {
+          ctx.fillStyle = pt.color;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, pt.size * (0.6 + 0.4 * alpha), 0, Math.PI * 2);
+          ctx.fill();
+        } else if (transformT > 0.04 || pt.kind === 'heart') {
           ctx.shadowColor = pt.color;
           ctx.shadowBlur = 10;
           ctx.fillStyle = pt.color;
@@ -2608,12 +2842,12 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       });
 
       const msg =
-        endingTimer < 1.4
-          ? '🦴 ¡Sonó el juguete! Mira quién llegó...'
+        endingTimer < 1.45
+          ? '🦴 ¡Sonó el juguete! ¡Mira cómo viene corriendo Algodón!'
           : endingTimer < 3.0
-            ? '🐶🌈 ¡El perrito y corazones de arcoíris quitan la transformación!'
-            : '💌🌈 ¡Le entregaste la carta a mamá y volvió a sonreír!';
-      const cardW = Math.min(w - 24, 510);
+            ? '🐶🌈 ¡Algodón y corazones de arcoíris quitan la transformación!'
+            : '💌🌈 ¡Algodón y tu carta hicieron sonreír a mamá!';
+      const cardW = Math.min(w - 24, 520);
       drawRoundedRect(w / 2 - cardW / 2, h * 0.81, cardW, 46, 12, 'rgba(15,23,42,0.88)', '#f472b6');
       ctx.font = 'bold 14px sans-serif';
       ctx.textAlign = 'center';
@@ -3346,7 +3580,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         }
         const pupSx = DOG_TOY_X + 118 - camX;
         if (pupSx > -140 && pupSx < w + 160) {
-          drawCleanPuppy(pupSx, groundY, 108, time, 6);
+          drawCleanPuppy(pupSx, groundY, 108, time, 10, time * 1.4, 0.72, true);
         }
       }
 
@@ -3659,322 +3893,404 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           ctx.fillRect(gx + 47, gy + 6, 3, 5);
         };
 
-        const morphScale = nahualMorphFlash > 0 ? 1 + Math.sin(nahualMorphFlash * Math.PI) * 0.32 : 1;
-        ctx.scale(morphScale, morphScale);
+        const preMorphWarn = nahualMorphTimer < 0.85 ? (0.85 - nahualMorphTimer) / 0.85 : 0;
+        const morphScale = nahualMorphFlash > 0 ? 1 + Math.sin(nahualMorphFlash * Math.PI) * 0.24 : 1 + Math.sin(time * 28) * 0.04 * preMorphWarn;
+        if (preMorphWarn > 0) {
+          ctx.translate(Math.sin(time * 48) * 3.5 * preMorphWarn, 0);
+        }
 
-        if (nahualForm === 'wolf') {
-          const bobN = Math.abs(Math.cos(mom.runCycle * 15)) * -8;
-          const swingN = Math.sin(mom.runCycle * 15) * 26;
-          ctx.translate(0, bobN);
-          // Spectral flaming tail
-          ctx.fillStyle = '#1e1033';
-          ctx.strokeStyle = '#38bdf8';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(-26, -68);
-          ctx.quadraticCurveTo(-88, -112 + Math.sin(time * 12) * 16, -112, -62 + Math.cos(time * 10) * 12);
-          ctx.quadraticCurveTo(-72, -34, -24, -50);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          // Digitigrade beast legs
-          ctx.strokeStyle = '#0d0718';
-          ctx.lineWidth = 17;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(-14, -56);
-          ctx.lineTo(-14 + swingN, -8);
-          ctx.moveTo(14, -56);
-          ctx.lineTo(14 - swingN, -8);
-          ctx.stroke();
-          // Torso & rune
-          ctx.fillStyle = '#140c24';
-          ctx.strokeStyle = '#a855f7';
-          ctx.lineWidth = 2.6;
-          ctx.beginPath();
-          ctx.moveTo(-40, -124);
-          ctx.lineTo(36, -132);
-          ctx.lineTo(44, -56);
-          ctx.lineTo(-34, -50);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          ctx.strokeStyle = '#22d3ee';
-          ctx.lineWidth = 2.8;
-          ctx.beginPath();
-          ctx.moveTo(8, -110);
-          ctx.lineTo(18, -88);
-          ctx.lineTo(2, -74);
-          ctx.stroke();
-          // Spiky mane
-          ctx.fillStyle = '#0a0514';
-          ctx.beginPath();
-          ctx.moveTo(-42, -120);
-          for (let i = 0; i < 6; i++) {
-            ctx.lineTo(-56 + i * 16, -162 - (i % 2) * 20 + Math.sin(time * 24 + i) * 5);
-            ctx.lineTo(-42 + i * 16, -136);
-          }
-          ctx.closePath();
-          ctx.fill();
-          // Wolf ears & snarling head
-          ctx.fillStyle = '#190f2e';
-          ctx.strokeStyle = '#ef4444';
-          ctx.lineWidth = 2.4;
-          ctx.beginPath();
-          ctx.moveTo(-24, -148);
-          ctx.lineTo(-34, -198);
-          ctx.lineTo(-6, -158);
-          ctx.moveTo(10, -154);
-          ctx.lineTo(18, -202);
-          ctx.lineTo(34, -150);
-          ctx.fill();
-          ctx.stroke();
-          drawRoundedRect(-28, -164, 72, 48, 16, '#1b1130', '#a855f7', 2.4);
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.moveTo(14, -128);
-          ctx.lineTo(20, -114);
-          ctx.lineTo(26, -128);
-          ctx.moveTo(28, -128);
-          ctx.lineTo(34, -112);
-          ctx.lineTo(40, -128);
-          ctx.fill();
-          ctx.fillStyle = '#fde047';
-          ctx.beginPath();
-          ctx.ellipse(-2, -144, 7, 5, -0.2, 0, Math.PI * 2);
-          ctx.ellipse(24, -144, 7, 5, 0.2, 0, Math.PI * 2);
-          ctx.fill();
-          drawMomGlassesSmall(-12, -154);
-          // Slashing claw arm
+        const drawNahualBody = (formToDraw: NahualForm) => {
           ctx.save();
-          ctx.translate(32, -104);
-          ctx.rotate(-0.4 + Math.sin(time * 16) * 0.45);
-          ctx.strokeStyle = '#140c24';
-          ctx.lineWidth = 14;
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.lineTo(46, -10);
-          ctx.stroke();
-          ctx.strokeStyle = '#22d3ee';
-          ctx.lineWidth = 3.2;
-          [-18, -10, -2].forEach((cy) => {
+          if (formToDraw === 'wolf') {
+            const bobN = Math.abs(Math.cos(mom.runCycle * 15)) * -8;
+            const swingN = Math.sin(mom.runCycle * 15) * 26;
+            ctx.translate(0, bobN);
+            // Spectral flaming tail
+            ctx.fillStyle = '#1e1033';
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 3;
             ctx.beginPath();
-            ctx.moveTo(44, cy);
-            ctx.lineTo(64, cy - 6);
-            ctx.stroke();
-          });
-          ctx.restore();
-        } else if (nahualForm === 'owl') {
-          // 🦉 GIANT SPIRIT OWL (Lechuza Nahual) soaring & flapping wide mystical wings!
-          const hover = Math.sin(time * 6.5) * 18 - 118;
-          const flap = Math.sin(time * 14) * 38;
-          ctx.translate(0, hover);
-          // Back wing
-          ctx.fillStyle = '#1e1033';
-          ctx.strokeStyle = '#fde047';
-          ctx.lineWidth = 2.6;
-          ctx.beginPath();
-          ctx.moveTo(-18, -8);
-          ctx.quadraticCurveTo(-88, -68 + flap, -118, -12 + flap * 0.9);
-          ctx.quadraticCurveTo(-76, 22, -16, 12);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          // Front sweeping wing
-          ctx.fillStyle = '#2e1065';
-          ctx.beginPath();
-          ctx.moveTo(14, -10);
-          ctx.quadraticCurveTo(84, -74 - flap * 0.9, 122, -14 - flap * 0.8);
-          ctx.quadraticCurveTo(72, 26, 16, 14);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          // Feathered tail fan
-          ctx.fillStyle = '#140c24';
-          ctx.beginPath();
-          ctx.moveTo(-28, 18);
-          ctx.lineTo(-44, 62);
-          ctx.lineTo(-8, 48);
-          ctx.lineTo(12, 64);
-          ctx.lineTo(24, 18);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          // Plump mystical owl body with glowing feather chevrons
-          ctx.fillStyle = '#1a0f33';
-          ctx.beginPath();
-          ctx.ellipse(0, 0, 42, 48, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.strokeStyle = '#38bdf8';
-          ctx.lineWidth = 2;
-          [-16, -2, 12].forEach((fy) => {
-            ctx.beginPath();
-            ctx.moveTo(-16, fy);
-            ctx.lineTo(0, fy + 8);
-            ctx.lineTo(16, fy);
-            ctx.stroke();
-          });
-          // Horned owl ear tufts & head
-          ctx.fillStyle = '#1a0f33';
-          ctx.strokeStyle = '#fde047';
-          ctx.beginPath();
-          ctx.moveTo(-26, -34);
-          ctx.lineTo(-46, -78);
-          ctx.lineTo(-10, -48);
-          ctx.moveTo(14, -36);
-          ctx.lineTo(36, -80);
-          ctx.lineTo(28, -32);
-          ctx.fill();
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.arc(4, -34, 34, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          // Glowing fierce owl eyes + sharp golden beak
-          ctx.fillStyle = '#fde047';
-          ctx.beginPath();
-          ctx.arc(-8, -36, 8, 0, Math.PI * 2);
-          ctx.arc(18, -36, 8, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#f97316';
-          ctx.beginPath();
-          ctx.moveTo(2, -26);
-          ctx.lineTo(12, -26);
-          ctx.lineTo(7, -10);
-          ctx.closePath();
-          ctx.fill();
-          drawMomGlassesSmall(-19, -44);
-          // Dangling glowing talons
-          ctx.strokeStyle = '#fde047';
-          ctx.lineWidth = 4;
-          [-12, 14].forEach((tx) => {
-            ctx.beginPath();
-            ctx.moveTo(tx, 42);
-            ctx.lineTo(tx + 4, 60);
-            ctx.lineTo(tx - 4, 66);
-            ctx.moveTo(tx + 4, 60);
-            ctx.lineTo(tx + 12, 65);
-            ctx.stroke();
-          });
-        } else if (nahualForm === 'jaguar') {
-          // 🐆 SLEEK SHADOW JAGUAR NAHUAL bounding rapidly with glowing turquoise spots!
-          const stride = Math.sin(mom.runCycle * 22);
-          const leap = Math.abs(stride) * -14;
-          ctx.translate(0, leap);
-          // Long whipping panther tail
-          ctx.strokeStyle = '#09090b';
-          ctx.lineWidth = 10;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(-54, -64);
-          ctx.quadraticCurveTo(-98, -112 + Math.sin(time * 16) * 20, -124, -70);
-          ctx.stroke();
-          ctx.strokeStyle = '#fb923c';
-          ctx.lineWidth = 2.5;
-          ctx.stroke();
-          // Bounding powerful legs
-          ctx.strokeStyle = '#09090b';
-          ctx.lineWidth = 15;
-          ctx.beginPath();
-          ctx.moveTo(-34, -52);
-          ctx.lineTo(-42 - stride * 28, -8);
-          ctx.moveTo(30, -56);
-          ctx.lineTo(44 + stride * 32, -10);
-          ctx.stroke();
-          // Sleek muscular horizontal body
-          ctx.fillStyle = '#120820';
-          ctx.strokeStyle = '#fb923c';
-          ctx.lineWidth = 2.6;
-          ctx.beginPath();
-          ctx.ellipse(0, -64, 58, 28, -0.06, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          // Glowing turquoise/orange Nahual rosette spots!
-          ctx.fillStyle = '#22d3ee';
-          [[-28, -70], [-10, -56], [8, -72], [22, -58], [-4, -76]].forEach(([sx, sy]) => {
-            ctx.beginPath();
-            ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
+            ctx.moveTo(-26, -68);
+            ctx.quadraticCurveTo(-88, -112 + Math.sin(time * 12) * 16, -112, -62 + Math.cos(time * 10) * 12);
+            ctx.quadraticCurveTo(-72, -34, -24, -50);
+            ctx.closePath();
             ctx.fill();
-          });
-          // Rounded jaguar ears + snarling feline head
-          ctx.fillStyle = '#120820';
-          ctx.strokeStyle = '#fb923c';
-          ctx.beginPath();
-          ctx.arc(28, -112, 10, 0, Math.PI * 2);
-          ctx.arc(58, -112, 10, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          drawRoundedRect(16, -112, 62, 42, 18, '#190c2a', '#fb923c', 2.4);
-          // Fierce crimson eyes & fangs
-          ctx.fillStyle = '#ef4444';
-          ctx.beginPath();
-          ctx.ellipse(36, -94, 7, 4.5, 0.18, 0, Math.PI * 2);
-          ctx.ellipse(60, -94, 7, 4.5, -0.18, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.moveTo(54, -76);
-          ctx.lineTo(59, -63);
-          ctx.lineTo(64, -76);
-          ctx.fill();
-          drawMomGlassesSmall(25, -104);
-        } else {
-          // 🐍 SERPIENTE NAHUAL (Feathered Quetzalcóatl-style mystical serpent!)
-          const segCount = 7;
-          for (let s = segCount - 1; s >= 0; s--) {
-            const sx = -s * 24 + 26;
-            const sy = -68 - Math.sin(time * 9 - s * 0.75) * 26 - s * 4;
-            const sr = 24 - s * 1.4;
-            ctx.fillStyle = s % 2 === 0 ? '#064e3b' : '#311056';
-            ctx.strokeStyle = '#34d399';
+            ctx.stroke();
+            // Digitigrade beast legs
+            ctx.strokeStyle = '#0d0718';
+            ctx.lineWidth = 17;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(-14, -56);
+            ctx.lineTo(-14 + swingN, -8);
+            ctx.moveTo(14, -56);
+            ctx.lineTo(14 - swingN, -8);
+            ctx.stroke();
+            // Torso & rune
+            ctx.fillStyle = '#140c24';
+            ctx.strokeStyle = '#a855f7';
             ctx.lineWidth = 2.6;
             ctx.beginPath();
-            ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+            ctx.moveTo(-40, -124);
+            ctx.lineTo(36, -132);
+            ctx.lineTo(44, -56);
+            ctx.lineTo(-34, -50);
+            ctx.closePath();
             ctx.fill();
             ctx.stroke();
-            // Iridescent feathered plume fins on alternate segments
-            if (s % 2 === 1) {
-              ctx.fillStyle = '#fde047';
-              ctx.beginPath();
-              ctx.moveTo(sx, sy - sr);
-              ctx.lineTo(sx - 12, sy - sr - 18);
-              ctx.lineTo(sx + 8, sy - sr - 6);
-              ctx.closePath();
-              ctx.fill();
-            }
-          }
-          // Serpent head at front
-          const hy = -78 - Math.sin(time * 9) * 26;
-          // Quetzal feather crest behind head
-          ctx.fillStyle = '#34d399';
-          ctx.strokeStyle = '#fde047';
-          ctx.lineWidth = 2;
-          [-26, -12, 2].forEach((ang, idx) => {
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = 2.8;
             ctx.beginPath();
-            ctx.ellipse(6 - idx * 8, hy - 34, 8, 22, (ang * Math.PI) / 180, 0, Math.PI * 2);
+            ctx.moveTo(8, -110);
+            ctx.lineTo(18, -88);
+            ctx.lineTo(2, -74);
+            ctx.stroke();
+            // Spiky mane
+            ctx.fillStyle = '#0a0514';
+            ctx.beginPath();
+            ctx.moveTo(-42, -120);
+            for (let i = 0; i < 6; i++) {
+              ctx.lineTo(-56 + i * 16, -162 - (i % 2) * 20 + Math.sin(time * 24 + i) * 5);
+              ctx.lineTo(-42 + i * 16, -136);
+            }
+            ctx.closePath();
+            ctx.fill();
+            // Wolf ears & snarling head
+            ctx.fillStyle = '#190f2e';
+            ctx.strokeStyle = '#ef4444';
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.moveTo(-24, -148);
+            ctx.lineTo(-34, -198);
+            ctx.lineTo(-6, -158);
+            ctx.moveTo(10, -154);
+            ctx.lineTo(18, -202);
+            ctx.lineTo(34, -150);
             ctx.fill();
             ctx.stroke();
-          });
-          drawRoundedRect(6, hy - 26, 68, 46, 20, '#065f46', '#fde047', 2.8);
-          // Flicking red forked tongue!
-          const tLen = 18 + Math.sin(time * 28) * 10;
-          ctx.strokeStyle = '#ef4444';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(72, hy + 6);
-          ctx.lineTo(72 + tLen, hy + 6);
-          ctx.lineTo(78 + tLen, hy - 1);
-          ctx.moveTo(72 + tLen, hy + 6);
-          ctx.lineTo(78 + tLen, hy + 13);
-          ctx.stroke();
-          // Golden snake eyes behind Mom's glasses
-          ctx.fillStyle = '#fde047';
-          ctx.beginPath();
-          ctx.arc(28, hy - 8, 7, 0, Math.PI * 2);
-          ctx.arc(52, hy - 8, 7, 0, Math.PI * 2);
-          ctx.fill();
-          drawMomGlassesSmall(16, hy - 18);
+            drawRoundedRect(-28, -164, 72, 48, 16, '#1b1130', '#a855f7', 2.4);
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.moveTo(14, -128);
+            ctx.lineTo(20, -114);
+            ctx.lineTo(26, -128);
+            ctx.moveTo(28, -128);
+            ctx.lineTo(34, -112);
+            ctx.lineTo(40, -128);
+            ctx.fill();
+            ctx.fillStyle = '#fde047';
+            ctx.beginPath();
+            ctx.ellipse(-2, -144, 7, 5, -0.2, 0, Math.PI * 2);
+            ctx.ellipse(24, -144, 7, 5, 0.2, 0, Math.PI * 2);
+            ctx.fill();
+            drawMomGlassesSmall(-12, -154);
+            // Slashing claw arm
+            ctx.save();
+            ctx.translate(32, -104);
+            ctx.rotate(-0.4 + Math.sin(time * 16) * 0.45);
+            ctx.strokeStyle = '#140c24';
+            ctx.lineWidth = 14;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(46, -10);
+            ctx.stroke();
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = 3.2;
+            [-18, -10, -2].forEach((cy) => {
+              ctx.beginPath();
+              ctx.moveTo(44, cy);
+              ctx.lineTo(64, cy - 6);
+              ctx.stroke();
+            });
+            ctx.restore();
+          } else if (formToDraw === 'owl') {
+            // 🦉 GIANT SPIRIT OWL (Lechuza Nahual) soaring & flapping wide mystical wings!
+            const hover = Math.sin(time * 6.5) * 18 - 118;
+            const flap = Math.sin(time * 14) * 38;
+            ctx.translate(0, hover);
+            // Back wing
+            ctx.fillStyle = '#1e1033';
+            ctx.strokeStyle = '#fde047';
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.moveTo(-18, -8);
+            ctx.quadraticCurveTo(-88, -68 + flap, -118, -12 + flap * 0.9);
+            ctx.quadraticCurveTo(-76, 22, -16, 12);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Front sweeping wing
+            ctx.fillStyle = '#2e1065';
+            ctx.beginPath();
+            ctx.moveTo(14, -10);
+            ctx.quadraticCurveTo(84, -74 - flap * 0.9, 122, -14 - flap * 0.8);
+            ctx.quadraticCurveTo(72, 26, 16, 14);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Feathered tail fan
+            ctx.fillStyle = '#140c24';
+            ctx.beginPath();
+            ctx.moveTo(-28, 18);
+            ctx.lineTo(-44, 62);
+            ctx.lineTo(-8, 48);
+            ctx.lineTo(12, 64);
+            ctx.lineTo(24, 18);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Plump mystical owl body with glowing feather chevrons
+            ctx.fillStyle = '#1a0f33';
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 42, 48, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 2;
+            [-16, -2, 12].forEach((fy) => {
+              ctx.beginPath();
+              ctx.moveTo(-16, fy);
+              ctx.lineTo(0, fy + 8);
+              ctx.lineTo(16, fy);
+              ctx.stroke();
+            });
+            // Horned owl ear tufts & head
+            ctx.fillStyle = '#1a0f33';
+            ctx.strokeStyle = '#fde047';
+            ctx.beginPath();
+            ctx.moveTo(-26, -34);
+            ctx.lineTo(-46, -78);
+            ctx.lineTo(-10, -48);
+            ctx.moveTo(14, -36);
+            ctx.lineTo(36, -80);
+            ctx.lineTo(28, -32);
+            ctx.fill();
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(4, -34, 34, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            // Glowing fierce owl eyes + sharp golden beak
+            ctx.fillStyle = '#fde047';
+            ctx.beginPath();
+            ctx.arc(-8, -36, 8, 0, Math.PI * 2);
+            ctx.arc(18, -36, 8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#f97316';
+            ctx.beginPath();
+            ctx.moveTo(2, -26);
+            ctx.lineTo(12, -26);
+            ctx.lineTo(7, -10);
+            ctx.closePath();
+            ctx.fill();
+            drawMomGlassesSmall(-19, -44);
+            // Dangling glowing talons
+            ctx.strokeStyle = '#fde047';
+            ctx.lineWidth = 4;
+            [-12, 14].forEach((tx) => {
+              ctx.beginPath();
+              ctx.moveTo(tx, 42);
+              ctx.lineTo(tx + 4, 60);
+              ctx.lineTo(tx - 4, 66);
+              ctx.moveTo(tx + 4, 60);
+              ctx.lineTo(tx + 12, 65);
+              ctx.stroke();
+            });
+          } else if (formToDraw === 'jaguar') {
+            // 🐆 SLEEK SHADOW JAGUAR NAHUAL bounding rapidly with glowing turquoise spots!
+            const stride = Math.sin(mom.runCycle * 22);
+            const leap = Math.abs(stride) * -14;
+            ctx.translate(0, leap);
+            // Long whipping panther tail
+            ctx.strokeStyle = '#09090b';
+            ctx.lineWidth = 10;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(-54, -64);
+            ctx.quadraticCurveTo(-98, -112 + Math.sin(time * 16) * 20, -124, -70);
+            ctx.stroke();
+            ctx.strokeStyle = '#fb923c';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+            // Bounding powerful legs
+            ctx.strokeStyle = '#09090b';
+            ctx.lineWidth = 15;
+            ctx.beginPath();
+            ctx.moveTo(-34, -52);
+            ctx.lineTo(-42 - stride * 28, -8);
+            ctx.moveTo(30, -56);
+            ctx.lineTo(44 + stride * 32, -10);
+            ctx.stroke();
+            // Sleek muscular horizontal body
+            ctx.fillStyle = '#120820';
+            ctx.strokeStyle = '#fb923c';
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.ellipse(0, -64, 58, 28, -0.06, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            // Glowing turquoise/orange Nahual rosette spots!
+            ctx.fillStyle = '#22d3ee';
+            [[-28, -70], [-10, -56], [8, -72], [22, -58], [-4, -76]].forEach(([sx, sy]) => {
+              ctx.beginPath();
+              ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
+              ctx.fill();
+            });
+            // Rounded jaguar ears + snarling feline head
+            ctx.fillStyle = '#120820';
+            ctx.strokeStyle = '#fb923c';
+            ctx.beginPath();
+            ctx.arc(28, -112, 10, 0, Math.PI * 2);
+            ctx.arc(58, -112, 10, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            drawRoundedRect(16, -112, 62, 42, 18, '#190c2a', '#fb923c', 2.4);
+            // Fierce crimson eyes & fangs
+            ctx.fillStyle = '#ef4444';
+            ctx.beginPath();
+            ctx.ellipse(36, -94, 7, 4.5, 0.18, 0, Math.PI * 2);
+            ctx.ellipse(60, -94, 7, 4.5, -0.18, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.moveTo(54, -76);
+            ctx.lineTo(59, -63);
+            ctx.lineTo(64, -76);
+            ctx.fill();
+            drawMomGlassesSmall(25, -104);
+          } else {
+            // 🐍 SERPIENTE NAHUAL (Feathered Quetzalcóatl-style mystical serpent!)
+            const segCount = 7;
+            for (let s = segCount - 1; s >= 0; s--) {
+              const sx = -s * 24 + 26;
+              const sy = -68 - Math.sin(time * 9 - s * 0.75) * 26 - s * 4;
+              const sr = 24 - s * 1.4;
+              ctx.fillStyle = s % 2 === 0 ? '#064e3b' : '#311056';
+              ctx.strokeStyle = '#34d399';
+              ctx.lineWidth = 2.6;
+              ctx.beginPath();
+              ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+              // Iridescent feathered plume fins on alternate segments
+              if (s % 2 === 1) {
+                ctx.fillStyle = '#fde047';
+                ctx.beginPath();
+                ctx.moveTo(sx, sy - sr);
+                ctx.lineTo(sx - 12, sy - sr - 18);
+                ctx.lineTo(sx + 8, sy - sr - 6);
+                ctx.closePath();
+                ctx.fill();
+              }
+            }
+            // Serpent head at front
+            const hy = -78 - Math.sin(time * 9) * 26;
+            // Quetzal feather crest behind head
+            ctx.fillStyle = '#34d399';
+            ctx.strokeStyle = '#fde047';
+            ctx.lineWidth = 2;
+            [-26, -12, 2].forEach((ang, idx) => {
+              ctx.beginPath();
+              ctx.ellipse(6 - idx * 8, hy - 34, 8, 22, (ang * Math.PI) / 180, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            });
+            drawRoundedRect(6, hy - 26, 68, 46, 20, '#065f46', '#fde047', 2.8);
+            // Flicking red forked tongue!
+            const tLen = 18 + Math.sin(time * 28) * 10;
+            ctx.strokeStyle = '#ef4444';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(72, hy + 6);
+            ctx.lineTo(72 + tLen, hy + 6);
+            ctx.lineTo(78 + tLen, hy - 1);
+            ctx.moveTo(72 + tLen, hy + 6);
+            ctx.lineTo(78 + tLen, hy + 13);
+            ctx.stroke();
+            // Golden snake eyes behind Mom's glasses
+            ctx.fillStyle = '#fde047';
+            ctx.beginPath();
+            ctx.arc(28, hy - 8, 7, 0, Math.PI * 2);
+            ctx.arc(52, hy - 8, 7, 0, Math.PI * 2);
+            ctx.fill();
+            drawMomGlassesSmall(16, hy - 18);
+          }
+          ctx.restore();
+        };
+
+        // Smooth cross-fade & swirling energy vortex between previous & next Nahual animal!
+        if (nahualMorphBlend < 1 && nahualPrevForm !== nahualForm) {
+          const ease = nahualMorphBlend < 0.5
+            ? 4 * nahualMorphBlend * nahualMorphBlend * nahualMorphBlend
+            : 1 - Math.pow(-2 * nahualMorphBlend + 2, 3) / 2;
+          const prevMeta = NAHUAL_META[nahualPrevForm];
+
+          // Previous animal shrinking, spiraling & dissolving out
+          ctx.save();
+          ctx.translate(0, -104);
+          ctx.globalAlpha = Math.max(0, 1 - ease);
+          ctx.rotate(-ease * 0.24);
+          const outScale = 1 - ease * 0.32;
+          ctx.scale(outScale, outScale);
+          ctx.translate(0, 104);
+          drawNahualBody(nahualPrevForm);
+          ctx.restore();
+
+          // New animal emerging smoothly with elastic pop-in!
+          ctx.save();
+          ctx.translate(0, -104);
+          ctx.globalAlpha = Math.min(1, ease * 1.15);
+          ctx.rotate((1 - ease) * 0.2);
+          const elasticIn = 0.68 + 0.32 * ease + Math.sin(ease * Math.PI) * 0.16;
+          ctx.scale(elasticIn * morphScale, elasticIn * morphScale);
+          ctx.translate(0, 104);
+          drawNahualBody(nahualForm);
+          ctx.restore();
+
+          // Dual-color swirling spirit vortex ribbons wrapping the transformation!
+          ctx.save();
+          ctx.translate(0, -104);
+          for (let v = 0; v < 4; v++) {
+            const ang = time * 10 + (v * Math.PI) / 2;
+            const vr = 26 + Math.sin(ease * Math.PI) * 58 + v * 6;
+            ctx.strokeStyle = v % 2 === 0 ? prevMeta.accent : meta.accent;
+            ctx.globalAlpha = Math.sin(ease * Math.PI) * 0.88;
+            ctx.lineWidth = 5 - v * 0.5;
+            ctx.beginPath();
+            ctx.arc(0, 0, vr, ang, ang + 1.35);
+            ctx.stroke();
+            // Orbiting spirit orb tips
+            const ox = Math.cos(ang + 1.35) * vr;
+            const oy = Math.sin(ang + 1.35) * vr;
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.arc(ox, oy, 5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        } else {
+          ctx.save();
+          ctx.scale(morphScale, morphScale);
+          drawNahualBody(nahualForm);
+          ctx.restore();
+        }
+
+        // Subtle pre-morph anticipation sparks right before the next Nahual shift!
+        if (preMorphWarn > 0.1) {
+          ctx.save();
+          ctx.translate(0, -104);
+          ctx.strokeStyle = '#fde047';
+          ctx.globalAlpha = preMorphWarn * 0.7;
+          ctx.lineWidth = 2.4;
+          for (let s = 0; s < 5; s++) {
+            const a = time * 7 + (s * Math.PI * 2) / 5;
+            const r1 = 54 + Math.sin(time * 22 + s) * 8;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
+            ctx.lineTo(Math.cos(a) * (r1 + 18), Math.sin(a) * (r1 + 18));
+            ctx.stroke();
+          }
+          ctx.restore();
         }
 
         // Morph flash burst rings whenever switching Nahual animal!
@@ -3985,18 +4301,18 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           ctx.strokeStyle = meta.accent;
           ctx.lineWidth = 6;
           ctx.beginPath();
-          ctx.arc(0, 0, 26 + (1 - nahualMorphFlash) * 115, 0, Math.PI * 2);
+          ctx.arc(0, 0, 26 + (1 - nahualMorphFlash) * 125, 0, Math.PI * 2);
           ctx.stroke();
           ctx.strokeStyle = '#fde047';
           ctx.lineWidth = 3.5;
           ctx.beginPath();
-          ctx.arc(0, 0, 14 + (1 - nahualMorphFlash) * 86, 0, Math.PI * 2);
+          ctx.arc(0, 0, 14 + (1 - nahualMorphFlash) * 94, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
 
         // Floating animal form badge above Nahual Mom
-        const badgeW = 136;
+        const badgeW = 140;
         drawRoundedRect(-badgeW / 2 + 8, -228, badgeW, 22, 8, '#3b0764', meta.accent, 2.2);
         ctx.font = 'bold 10px sans-serif';
         ctx.textAlign = 'center';
@@ -4021,49 +4337,71 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.restore();
       }
 
-      // Mom's furious comic bubble reacting every time you break her house stuff!
+      // UNIFIED ANIME SHOUT BURST: ALL Mom screams (broken items, "INARAAAAA!!", "¡ESTA NIÑAAAA!!", "¡¡CRIAAAAA!!", etc.)
+      // burst in the exact same dramatic anime style & spot beside Mom's mouth across all 3 phases!
       if (rageShoutTimer > 0 && rageShoutText) {
-        const popS = Math.min(1, rageShoutTimer * 4);
-        ctx.save();
-        ctx.translate(momSx + 26, groundY - (bossPhase === 2 ? 236 : 168));
-        ctx.globalAlpha = popS;
-        drawRoundedRect(-76, -24, 152, 28, 10, '#fef08a', '#dc2626', 2.8);
-        ctx.font = 'bold 12px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#7f1d1d';
-        ctx.fillText(rageShoutText, 0, -5);
-        ctx.restore();
-      }
+        const elapsedShout = Math.max(0, shoutDuration - rageShoutTimer);
+        const pop = Math.min(1, elapsedShout * 7.5);
+        const fadeOut = Math.min(1, rageShoutTimer * 3.8);
+        const shakeX = Math.sin(time * 66) * (shoutStyle === 'sorry' ? 3.5 : 6.2);
+        const shakeY = Math.cos(time * 58) * (shoutStyle === 'sorry' ? 2.5 : 5.0);
+        const shoutOffsetX = bossPhase === 2 ? 196 : 158;
+        const shoutOffsetY = bossPhase === 2 ? -104 : -118;
+        const fSize = rageShoutText.length > 14 ? 32 : rageShoutText.length > 11 ? 37 : 44;
 
-      // PHASE 2 ANIME ROAR TEXT: "INARAAAAA!!" bursting from her giant mouth!
-      if (bossPhase === 2 && inaraTextTimer > 0) {
-        const pop = Math.min(1, (1.15 - inaraTextTimer) * 7);
-        const shakeX = Math.sin(time * 65) * 6;
-        const shakeY = Math.cos(time * 58) * 5;
         ctx.save();
-        ctx.translate(momSx + 194 + shakeX, groundY - 102 + shakeY);
-        ctx.rotate(-0.14);
-        ctx.scale(0.8 + pop * 0.35, 0.8 + pop * 0.35);
+        ctx.translate(momSx + shoutOffsetX + shakeX, groundY + shoutOffsetY + shakeY);
+        ctx.rotate(shoutStyle === 'sorry' ? -0.06 : -0.14);
+        ctx.globalAlpha = fadeOut;
+        ctx.scale(0.76 + pop * 0.36, 0.76 + pop * 0.36);
+
+        // Pulsing sonic shockwave ring emanating from Mom's mouth
+        const ringPulse = (elapsedShout * 2.2) % 1;
+        ctx.strokeStyle =
+          shoutStyle === 'sorry'
+            ? `rgba(244,114,182,${(1 - ringPulse) * 0.55})`
+            : `rgba(254,240,138,${(1 - ringPulse) * 0.55})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(-102, 0, 26 + ringPulse * 68, 18 + ringPulse * 38, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
         // Anime jagged speed burst lines behind text
-        ctx.strokeStyle = 'rgba(254,240,138,0.6)';
+        ctx.strokeStyle =
+          shoutStyle === 'sorry'
+            ? 'rgba(244,114,182,0.62)'
+            : bossPhase === 3 && shoutStyle !== 'rage'
+              ? 'rgba(192,132,252,0.68)'
+              : 'rgba(254,240,138,0.65)';
         ctx.lineWidth = 3;
         for (let i = -3; i <= 3; i++) {
           ctx.beginPath();
-          ctx.moveTo(-110, i * 10);
-          ctx.lineTo(130, i * 18);
+          ctx.moveTo(-116, i * 10);
+          ctx.lineTo(136, i * 18);
           ctx.stroke();
         }
-        ctx.font = 'italic 900 44px Impact, sans-serif';
+        ctx.font = `italic 900 ${fSize}px Impact, sans-serif`;
         ctx.textAlign = 'center';
         ctx.lineWidth = 10;
+        ctx.lineJoin = 'round';
         ctx.strokeStyle = '#09090b';
-        ctx.strokeText('INARAAAAA!!', 0, 12);
+        ctx.strokeText(rageShoutText, 0, 12);
         const grad = ctx.createLinearGradient(0, -24, 0, 16);
-        grad.addColorStop(0, '#fef08a');
-        grad.addColorStop(0.5, '#f97316');
-        grad.addColorStop(1, '#dc2626');
+        if (shoutStyle === 'sorry') {
+          grad.addColorStop(0, '#fbcfe8');
+          grad.addColorStop(0.5, '#f472b6');
+          grad.addColorStop(1, '#38bdf8');
+        } else if (bossPhase === 3 && shoutStyle !== 'rage') {
+          grad.addColorStop(0, '#fde047');
+          grad.addColorStop(0.5, '#ec4899');
+          grad.addColorStop(1, '#7c3aed');
+        } else {
+          grad.addColorStop(0, '#fef08a');
+          grad.addColorStop(0.5, '#f97316');
+          grad.addColorStop(1, '#dc2626');
+        }
         ctx.fillStyle = grad;
-        ctx.fillText('INARAAAAA!!', 0, 12);
+        ctx.fillText(rageShoutText, 0, 12);
         ctx.restore();
       }
 
@@ -4181,7 +4519,23 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.fillRect(0, 0, w, h);
       }
 
-      // Full-screen Phase Transition Flash & Banner
+      // Full-screen Phase Transition Flash, Expanding Shockwave & Banner
+      if (phaseWaveTimer > 0) {
+        const wt = 1 - phaseWaveTimer / 1.1;
+        ctx.save();
+        ctx.strokeStyle = phaseWaveColor;
+        ctx.globalAlpha = Math.max(0, (1 - wt) * 0.8);
+        ctx.lineWidth = 10 * (1 - wt * 0.6);
+        ctx.beginPath();
+        ctx.arc(w * 0.25, h * 0.6, 30 + wt * Math.max(w, h) * 0.9, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 4 * (1 - wt * 0.5);
+        ctx.beginPath();
+        ctx.arc(w * 0.25, h * 0.6, 15 + wt * Math.max(w, h) * 0.72, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
       if (phaseFlash > 0) {
         ctx.fillStyle = bossPhase === 3 ? `rgba(168,85,247,${phaseFlash * 0.48})` : `rgba(220,38,38,${phaseFlash * 0.42})`;
         ctx.fillRect(0, 0, w, h);
@@ -4388,34 +4742,67 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             });
           }
 
+          const pickNextMomPhrase = () => {
+            let pIdx = Math.floor(Math.random() * MOM_SHOUT_PHRASES.length);
+            if (pIdx === lastShoutPhraseIdx) pIdx = (pIdx + 1) % MOM_SHOUT_PHRASES.length;
+            lastShoutPhraseIdx = pIdx;
+            return MOM_SHOUT_PHRASES[pIdx];
+          };
+          const triggerMomShout = (text: string, dur: number, style: 'inara' | 'rage' | 'sorry') => {
+            rageShoutText = text;
+            rageShoutTimer = dur;
+            shoutDuration = dur;
+            shoutStyle = style;
+            if (style !== 'sorry') {
+              inaraTextTimer = Math.max(inaraTextTimer, Math.min(dur, 1.25));
+            }
+          };
+
           const bossPhaseNow = getBossPhase(p.x);
           if (bossPhaseNow !== lastBossPhase) {
             lastBossPhase = bossPhaseNow;
             phaseFlash = 1.0;
+            phaseWaveTimer = 1.1;
+            phaseWaveColor = bossPhaseNow === 3 ? '#a855f7' : '#ef4444';
             phaseBannerTimer = 2.8;
             screenShake = 12;
             if (bossPhaseNow === 2) {
               phaseBannerText = '😡 FASE 2: ¡CARA GIGANTE "INARAAAAA"!';
-              inaraTextTimer = 1.25;
+              triggerMomShout('INARAAAAA!!', 1.4, 'inara');
               sound.catDogInaraRoar(!mutedRef.current, cfg.volume);
+              sound.momHighScream(!mutedRef.current, cfg.volume, 0);
             } else if (bossPhaseNow === 3) {
               phaseBannerText = '🐺 FASE 3: ¡¡TRANSFORMACIÓN NAHUAL!!';
-              sound.catZillaScream(!mutedRef.current, cfg.volume);
-              sound.catDogInaraRoar(!mutedRef.current, cfg.volume);
+              nahualPrevForm = 'wolf';
+              nahualMorphBlend = 0;
+              nahualMorphFlash = 1.0;
+              triggerMomShout('¡¡CRIAAAAA!!', 1.45, 'inara');
+              sound.nahualMorph(!mutedRef.current, cfg.volume);
+              sound.momHighScream(!mutedRef.current, cfg.volume, 2);
+              spawnParticles(mom.x + 14, 108, 22, '#a855f7', 'spark', 180);
+              spawnParticles(mom.x + 14, 96, 14, '#fde047', 'smoke', 120);
             }
           }
           phaseFlash = Math.max(0, phaseFlash - dt * 1.4);
+          phaseWaveTimer = Math.max(0, phaseWaveTimer - dt);
           phaseBannerTimer = Math.max(0, phaseBannerTimer - dt);
           inaraTextTimer = Math.max(0, inaraTextTimer - dt);
 
-          // Phase 2 CONSTANT "INARAAAAA!!" Cat+Dog roar bursts!
-          if (bossPhaseNow === 2) {
-            inaraRoarCd -= dt;
-            if (inaraRoarCd <= 0) {
-              inaraRoarCd = 2.75;
-              inaraTextTimer = 1.15;
-              screenShake = 6;
-              sound.catDogInaraRoar(!mutedRef.current, cfg.volume);
+          // Alternating anime Mom shouts across ALL phases when you aren't breaking anything!
+          // Mixes "INARAAAAA!!", "¡ESTA NIÑAAAA!!", "¡¡CRIAAAAA!!" & varied high-pitched screams!
+          inaraRoarCd -= dt;
+          if (inaraRoarCd <= 0 && mom.stunTimer <= 0) {
+            inaraRoarCd = bossPhaseNow === 2 ? 2.55 : bossPhaseNow === 3 ? 3.25 : 4.25;
+            if (rageShoutTimer <= 0.15) {
+              const phrase = pickNextMomPhrase();
+              triggerMomShout(phrase, bossPhaseNow === 2 ? 1.25 : 1.15, 'inara');
+              screenShake = Math.max(screenShake, bossPhaseNow >= 2 ? 5 : 3);
+              if (bossPhaseNow === 2 && Math.random() < 0.45) {
+                sound.catDogInaraRoar(!mutedRef.current, cfg.volume);
+              } else {
+                const variant = phrase.includes('CRIAAAAA') ? 2 : phrase.includes('NIÑAAAA') ? 1 : undefined;
+                sound.momHighScream(!mutedRef.current, cfg.volume, variant);
+              }
             }
           }
 
@@ -4426,22 +4813,26 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             }
           }
 
-          // Phase 3 Nahual shapeshifting cycle: Wolf -> Owl -> Jaguar -> Feathered Serpent!
-          nahualMorphFlash = Math.max(0, nahualMorphFlash - dt * 1.9);
+          // Phase 3 Nahual shapeshifting cycle with silky-smooth cross-fade & vortex blend!
+          nahualMorphFlash = Math.max(0, nahualMorphFlash - dt * 1.75);
+          nahualMorphBlend = Math.min(1, nahualMorphBlend + dt * 1.42);
           nahualLabelTimer = Math.max(0, nahualLabelTimer - dt);
           if (bossPhaseNow === 3 && mom.stunTimer <= 0) {
             nahualMorphTimer -= dt;
             if (nahualMorphTimer <= 0) {
               nahualMorphTimer = 5.4;
+              nahualPrevForm = nahualForm;
               nahualFormIdx = (nahualFormIdx + 1) % NAHUAL_ORDER.length;
               nahualForm = NAHUAL_ORDER[nahualFormIdx];
+              nahualMorphBlend = 0;
               nahualMorphFlash = 1.0;
               nahualLabelTimer = 2.0;
               screenShake = 8;
               sound.nahualMorph(!mutedRef.current, cfg.volume);
               const meta = NAHUAL_META[nahualForm];
-              spawnParticles(mom.x + 14, 106, 16, meta.accent, 'spark', 155);
-              spawnParticles(mom.x + 14, 96, 10, '#a855f7', 'smoke', 110);
+              spawnParticles(mom.x + 14, 106, 20, meta.accent, 'spark', 165);
+              spawnParticles(mom.x + 14, 96, 12, '#a855f7', 'smoke', 120);
+              spawnParticles(mom.x + 14, 114, 8, '#fde047', 'spark', 135);
             }
           }
 
@@ -4528,9 +4919,11 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
                 mom.pendingThrow = { kind, color: col, accent: acc, label: lbl, targetFloor: aimFloor };
                 mom.throwWarnTimer = bossPhaseNow === 3 ? 0.56 : 0.72;
                 mom.throwCd = bossPhaseNow === 3 ? 2.15 : bossPhaseNow === 2 ? 3.05 : 4.25;
-                if (bossPhaseNow === 2) {
-                  inaraTextTimer = 1.1;
+                if (bossPhaseNow === 2 && Math.random() < 0.5) {
+                  triggerMomShout(pickNextMomPhrase(), 1.15, 'inara');
                   sound.catDogInaraRoar(!mutedRef.current, cfg.volume);
+                } else if (Math.random() < 0.55) {
+                  sound.momHighScream(!mutedRef.current, cfg.volume);
                 } else {
                   sound.catZillaScream(!mutedRef.current, cfg.volume);
                 }
@@ -4570,20 +4963,21 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               p.invuln = 1.0; // Full 1-second immunity after hitting an obstacle!
               p.hurtFlash = 0.18;
               screenShake = ob.kind === 'hanging_lamp' ? 11 : 7;
-              // Mom gets angrier and reacts specifically to what you broke!
-              rageShoutTimer = 1.65;
-              rageShoutText =
+              // Mom reacts in the SAME huge anime shout burst spot with a varied high-pitched shriek!
+              const brokenMsg =
                 ob.kind === 'hanging_lamp'
-                  ? '¡¡MI LÁMPARA!! 😡'
+                  ? '¡¡MI LÁMPARA!!'
                   : ob.kind === 'plant_pot' || ob.kind === 'hanging_pot'
-                    ? '¡¡MI MACETA!! 😡'
+                    ? '¡¡MI MACETA!!'
                     : ob.kind === 'chair'
-                      ? '¡¡MI SILLA!! 😡'
+                      ? '¡¡MI SILLA!!'
                       : ob.kind === 'bed'
-                        ? '¡¡MI CAMA!! 😡'
+                        ? '¡¡MI CAMA!!'
                         : ob.kind === 'christmas_ornament'
-                          ? '¡¡MIS ADORNOS!! 😡'
-                          : '¡¡LOS JUGUETES!! 😡';
+                          ? '¡¡MIS ADORNOS!!'
+                          : '¡¡LOS JUGUETES!!';
+              triggerMomShout(brokenMsg, 1.55, 'rage');
+              sound.momHighScream(!mutedRef.current, cfg.volume, 3);
               const cxOb = ob.x + ob.w / 2;
               const cyOb = ob.y + ob.h / 2;
               if (ob.kind === 'hanging_lamp') {
@@ -4658,8 +5052,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               mom.noSnapAfterSorry = true; // Stay right where she stopped & chase from there!
               mom.throwWarnTimer = 0;
               mom.pendingThrow = null;
-              rageShoutTimer = 1.0;
-              rageShoutText = '¡¡¿EH?! 💔';
+              triggerMomShout('¡¡¿EH?! 💔', 1.0, 'sorry');
               screenShake = 6;
               sound.sorryHit(!mutedRef.current, cfg.volume);
               for (let r = 0; r < RAINBOW_COLORS.length; r++) {
