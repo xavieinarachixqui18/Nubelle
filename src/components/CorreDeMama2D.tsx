@@ -296,6 +296,33 @@ function makeSoundPlayer() {
   };
   return {
     jump: (en: boolean, v: number) => tone(260, 560, 0.14, 'triangle', 0.16, en, v),
+    slide: (en: boolean, v: number) => {
+      if (!en || v <= 0.01) return;
+      const ac = ensure();
+      if (!ac) return;
+      const now = ac.currentTime;
+      const len = Math.floor(ac.sampleRate * 0.24);
+      const buf = ac.createBuffer(1, len, ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.3);
+      }
+      const noise = ac.createBufferSource();
+      noise.buffer = buf;
+      const filt = ac.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(1600, now);
+      filt.frequency.exponentialRampToValueAtTime(480, now + 0.22);
+      filt.Q.value = 1.6;
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0.14 * v, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      noise.connect(filt);
+      filt.connect(g);
+      g.connect(ac.destination);
+      noise.start(now);
+      tone(340, 180, 0.14, 'triangle', 0.09, en, v);
+    },
     hurt: (en: boolean, v: number) => tone(210, 72, 0.24, 'sawtooth', 0.22, en, v),
     throwProp: (en: boolean, v: number) => tone(420, 170, 0.18, 'square', 0.12, en, v),
     soda: (en: boolean, v: number) => {
@@ -801,6 +828,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
     let pCrouchLerp = 0;
     let camLeadLerp = 0.34;
     let wasGrounded = true;
+    let wasDucking = false;
     let runDustAccum = 0;
     let throwCount = 0;
     const afterimages: Array<{ x: number; y: number; pose: FighterPose; life: number }> = [];
@@ -821,6 +849,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       hp: 100,
       grounded: true,
       ducking: false,
+      slideTimer: 0,
       boostTimer: 0,
       slowTimer: 0,
       invuln: 0,
@@ -837,6 +866,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       pickTimer: 0,
       runCycle: 0,
       stunTimer: 0,
+      noSnapAfterSorry: false,
     };
     const buddy = {
       x: 120,
@@ -885,6 +915,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       pCrouchLerp = 0;
       camLeadLerp = 0.34;
       wasGrounded = true;
+      wasDucking = false;
       runDustAccum = 0;
       throwCount = 0;
       afterimages.length = 0;
@@ -896,6 +927,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         hp: 100,
         grounded: true,
         ducking: false,
+        slideTimer: 0,
         boostTimer: 0,
         slowTimer: 0,
         invuln: 0,
@@ -912,6 +944,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         pickTimer: 0,
         runCycle: 0,
         stunTimer: 0,
+        noSnapAfterSorry: false,
       });
       buddy.x = 126;
       buddy.y = 0;
@@ -1047,8 +1080,9 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         }
       }
 
-      // Expressive fluid secondary motion: rhythmic stride bob, forward sprint lean & smooth crouch compression!
+      // Expressive fluid secondary motion: rhythmic stride bob, forward sprint lean & fast low slide ("resbalón")!
       const isRunning = pose === 'walk';
+      const isSliding = pose === 'crouch' || crouchAmount > 0.25;
       const bobY = isRunning ? -Math.abs(Math.sin(animTime * 2.25)) * 6.5 : pose === 'idle' ? Math.sin(animTime * 2.6) * 1.8 : 0;
       const leanAngle =
         pose === 'walk'
@@ -1056,16 +1090,36 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           : pose === 'jump'
             ? -0.09
             : pose === 'crouch'
-              ? 0.12
+              ? -0.46 // Dramatic low baseball-style slide leaning back while gliding forward!
               : pose === 'hurt'
                 ? -0.18
                 : 0;
-      const cSx = 1 + crouchAmount * 0.16;
-      const cSy = 1 - crouchAmount * 0.2;
+      const cSx = 1 + crouchAmount * 0.28;
+      const cSy = 1 - crouchAmount * 0.24;
+      const slideDropY = crouchAmount * 10;
+
+      // Crisp speed/friction streaks kicking backward off the ground during a slide
+      if (isSliding) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(253,224,71,0.78)';
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-14, -4);
+        ctx.lineTo(-48 - Math.sin(animTime * 18) * 8, -4);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,0.68)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-6, -12);
+        ctx.lineTo(-36 - Math.cos(animTime * 20) * 6, -12);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       if (invulnBlink) ctx.globalAlpha = 0.58;
       ctx.save();
-      ctx.translate(0, bobY);
+      ctx.translate(0, bobY + slideDropY);
       ctx.rotate(leanAngle * facing);
       ctx.scale(scale * cSx, scale * cSy);
       drawFighterSprite32(
@@ -1094,7 +1148,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       }
 
       // Floating name pill
-      const tagY = -(pose === 'crouch' ? 140 : 196) * scale - 10 + bobY * 0.5;
+      const tagY = -(pose === 'crouch' ? 128 : 196) * scale - 10 + bobY * 0.5 + slideDropY * 0.4;
       ctx.font = 'bold 10px sans-serif';
       ctx.textAlign = 'center';
       const tw = Math.max(38, ctx.measureText(label).width + 12);
@@ -3483,7 +3537,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       // Visible 1-second immunity shield ring so players clearly see active protection!
       if (p.invuln > 0) {
         const px = p.x - camX;
-        const py = groundY - p.y - (p.ducking ? 24 : 38);
+        const py = groundY - p.y - (p.ducking ? 21 : 38);
         ctx.save();
         ctx.translate(px, py);
         const sAlpha = Math.min(0.95, p.invuln * 1.4);
@@ -3520,6 +3574,11 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         const ry = 92 * pulse;
 
         ctx.save();
+        if (mom.stunTimer > 0) {
+          ctx.translate(cxHead, cyHead);
+          ctx.rotate(Math.sin(time * 24) * 0.06);
+          ctx.translate(-cxHead, -cyHead);
+        }
         // Fiery pulsing aura behind giant head
         ctx.drawImage(glowRed, cxHead - 170, cyHead - 170, 340, 340);
 
@@ -4210,6 +4269,22 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             course = rebuilt;
           }
 
+          // Slide ("resbalón"): tap triggers a crisp 0.55s glide, hold keeps sliding — never loses speed!
+          if (p.grounded && inputRef.current.duck && !wasDucking) {
+            p.slideTimer = 0.55;
+            sound.slide(!mutedRef.current, cfg.volume);
+            spawnParticles(p.x - 14, 4, 6, '#fde68a', 'dust', 85);
+            spawnParticles(p.x - 16, 6, 4, '#facc15', 'spark', 95);
+          }
+          wasDucking = inputRef.current.duck;
+          p.slideTimer = Math.max(0, p.slideTimer - dt);
+          if (inputRef.current.jump && p.grounded) {
+            // Jumping immediately cancels the slide for razor-sharp control
+            p.slideTimer = 0;
+          }
+          p.ducking = p.grounded && (inputRef.current.duck || p.slideTimer > 0);
+          pCrouchLerp += ((p.ducking ? 1 : 0) - pCrouchLerp) * Math.min(1, dt * 18);
+
           const baseSpeed = 240;
           // In Phases 2 & 3, let the player pull ~30% further ahead on screen to appreciate Mom's giant face & Nahual morphs!
           const targetCamLead = bossPhaseEarly >= 2 ? 0.58 : 0.34;
@@ -4217,7 +4292,8 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           const phaseLeadMult = bossPhaseEarly >= 2 ? 1.12 : 1.0;
           const speedMult =
             (p.boostTimer > 0 ? 1.58 : 1.0) *
-            (p.slowTimer > 0 ? 0.56 : 1.0) *
+            (p.slowTimer > 0 ? (p.ducking ? 0.85 : 0.56) : 1.0) *
+            (p.ducking ? 1.12 : 1.0) * // Sliding keeps full momentum (no speed loss!)
             (inputRef.current.dash && p.dashCd <= 0 ? 1.45 : 1.0) *
             phaseLeadMult;
           if (inputRef.current.dash && p.dashCd <= 0) {
@@ -4234,14 +4310,13 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           p.hurtFlash = Math.max(0, p.hurtFlash - dt);
           p.dashCd = Math.max(0, p.dashCd - dt);
           sorryCd = Math.max(0, sorryCd - dt);
-          p.ducking = inputRef.current.duck && p.grounded;
-          pCrouchLerp += ((p.ducking ? 1 : 0) - pCrouchLerp) * Math.min(1, dt * 16);
           p.x += baseSpeed * speedMult * dt;
           p.runCycle += dt * speedMult;
 
           if (inputRef.current.jump && p.grounded) {
             p.vy = 575;
             p.grounded = false;
+            p.ducking = false;
             pSquashX = 0.8;
             pSquashY = 1.24;
             sound.jump(!mutedRef.current, cfg.volume);
@@ -4263,12 +4338,15 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           pSquashX += (1 - pSquashX) * Math.min(1, dt * 14);
           pSquashY += (1 - pSquashY) * Math.min(1, dt * 14);
 
-          // Continuous footstep dust puffs & dash/boost cyan afterimages!
+          // Continuous footstep dust puffs, slide sparks & dash/boost cyan afterimages!
           if (p.grounded) {
-            runDustAccum += dt * speedMult;
+            runDustAccum += dt * speedMult * (p.ducking ? 2.1 : 1.0);
             if (runDustAccum >= 0.16) {
               runDustAccum = 0;
-              spawnParticles(p.x - 10, 4, 1, p.ducking ? '#fde68a' : '#cbd5e1', 'dust', 38);
+              spawnParticles(p.x - 14, 4, p.ducking ? 2 : 1, p.ducking ? '#fde68a' : '#cbd5e1', 'dust', p.ducking ? 65 : 38);
+              if (p.ducking) {
+                spawnParticles(p.x - 18, 6, 1, '#facc15', 'spark', 70);
+              }
             }
           }
           if (p.boostTimer > 0) {
@@ -4378,12 +4456,12 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
                 : 244 + ((p.x - PHASE3_START) / PHASE3_LEN) * 40) + rageBonusSpd;
           const momDmg = (bossPhaseNow === 1 ? 10 : bossPhaseNow === 2 ? 17 : 24) + Math.min(10, brokenCount);
 
-          // When hit by anime "Lo siento ma", Mom freezes dead for exactly 1.0 second!
+          // When hit by anime "Lo siento ma", Mom freezes dead for exactly 1.0 second
+          // and then resumes chasing from THAT exact spot (never snapping/teleporting ahead)!
           if (mom.stunTimer > 0) {
             mom.stunTimer = Math.max(0, mom.stunTimer - dt);
             mom.pickTimer = Math.max(0, mom.pickTimer - dt);
           } else {
-            mom.x += momSpeed * dt;
             // In Phases 2 & 3, allow pulling 30% further ahead of Mom so you can clearly appreciate everything!
             const phaseBaseGap =
               bossPhaseNow === 3
@@ -4392,8 +4470,19 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
                   ? Math.round(330 * 1.3)
                   : 390;
             const maxGap = Math.max(bossPhaseNow >= 2 ? 260 : 200, phaseBaseGap - Math.min(70, brokenCount * 7));
-            if (p.x - mom.x > maxGap) mom.x = p.x - maxGap;
-            mom.runCycle += dt * (0.85 + bossPhaseNow * 0.25 + Math.min(0.45, brokenCount * 0.05));
+            const currentGap = p.x - mom.x;
+            if (mom.noSnapAfterSorry) {
+              // Sprint hard to catch up organically from where she was stopped — zero teleporting!
+              const catchUpBonus = Math.min(185, Math.max(0, (currentGap - maxGap) * 0.42));
+              mom.x += (momSpeed + catchUpBonus) * dt;
+              if (p.x - mom.x <= maxGap) {
+                mom.noSnapAfterSorry = false;
+              }
+            } else {
+              mom.x += momSpeed * dt;
+              if (p.x - mom.x > maxGap) mom.x = p.x - maxGap;
+            }
+            mom.runCycle += dt * (0.85 + bossPhaseNow * 0.25 + Math.min(0.45, brokenCount * 0.05) + (mom.noSnapAfterSorry ? 0.35 : 0));
             mom.pickTimer = Math.max(0, mom.pickTimer - dt);
 
             // Cat + Godzilla scream telegraph BEFORE Mom throws (throws UP at the 2nd floor too in 4P!)
@@ -4566,6 +4655,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             if (!ss.hit && Math.abs(ss.x - mom.x) < 70) {
               ss.hit = true;
               mom.stunTimer = 1.0;
+              mom.noSnapAfterSorry = true; // Stay right where she stopped & chase from there!
               mom.throwWarnTimer = 0;
               mom.pendingThrow = null;
               rageShoutTimer = 1.0;
@@ -4577,7 +4667,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               }
               return false;
             }
-            return ss.life < 4.5 && ss.x > mom.x - 160;
+            return ss.life < 6.0 && ss.x > mom.x - 160;
           });
 
           particles = particles.filter((pt) => {
@@ -4883,10 +4973,10 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               onPointerLeave={() => {
                 inputRef.current.duck = false;
               }}
-              className="min-h-[70px] min-w-[104px] px-4 bg-[#f59e0b]/85 active:bg-[#d97706] active:scale-95 transition-transform border-[3px] border-white shadow-[0_4px_12px_rgba(245,158,11,0.5)] rounded-2xl font-pixel text-xs text-[#1c1002] flex flex-col items-center justify-center leading-tight"
+              className="min-h-[70px] min-w-[112px] px-3 bg-[#f59e0b]/85 active:bg-[#d97706] active:scale-95 transition-transform border-[3px] border-white shadow-[0_4px_12px_rgba(245,158,11,0.5)] rounded-2xl font-pixel text-xs text-[#1c1002] flex flex-col items-center justify-center leading-tight"
             >
-              <span className="text-xl">⬇️</span>
-              <span>AGACHAR</span>
+              <span className="text-xl">↘️</span>
+              <span>RESBALÓN</span>
             </button>
           </div>
           <button
