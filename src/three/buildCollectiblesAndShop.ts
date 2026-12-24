@@ -443,6 +443,8 @@ export function buildCollectiblesAndShop(
     localAura.position.set(0, -(spot.y - floorY), 0);
     localAura.name = 'coinAura';
     cg.add(localAura);
+    cg.userData.alwaysVisible = true;
+    cg.userData.isCoin = true;
     group.add(cg);
 
     return {
@@ -1172,6 +1174,8 @@ export function buildCollectiblesAndShop(
     localAura.rotation.x = -Math.PI / 2;
     localAura.name = 'coinAura';
     cg.add(localAura);
+    cg.userData.alwaysVisible = true;
+    cg.userData.isCoin = true;
     cg.visible = false;
     questGroup.add(cg);
 

@@ -211,7 +211,7 @@ const SHOP_CATALOG: ShopCatalogItem[] = [
   {
     id: 'starWand',
     name: 'Varita Estrella',
-    desc: 'Varita mágica: convierte un NPC o enemigo en borrego lindo cada 10 min.',
+    desc: 'Varita mágica: convierte en borrego lindo por 20s (recarga 4 min).',
     price: 5,
     emoji: '🪄',
   },
@@ -1405,6 +1405,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const cloudHoldP2Ref = useRef(false);
   const wandSheepCdRef = useRef(0);
   const wandSheepSpellQueuedRef = useRef(false);
+  const selfSheepTimerRef = useRef(0);
   const [wandSheepCdHud, setWandSheepCdHud] = useState(0);
   const parkourCheckpointRef = useRef<{ maxIdx: number; cooldown: number }>({
     maxIdx: -1,
@@ -2564,6 +2565,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     isLocal: boolean;
     sizeTier: 'dwarf' | 'normal';
     carrying: boolean;
+    burnCageSec: number;
     standings: Array<{ id: string; name: string; progressPct: number; falls: number }>;
   }>({
     active: false,
@@ -2577,6 +2579,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     isLocal: true,
     sizeTier: 'dwarf',
     carrying: false,
+    burnCageSec: 0,
     standings: [],
   });
   const [equilibrionWinner, setEquilibrionWinner] = useState<{
@@ -2612,6 +2615,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     invulnTimer: number;
     deathTimer: number;
     deathCause: 'burn' | 'crush' | 'fall' | 'skull' | 'rock' | null;
+    burnCageTimer: number;
+    burnLadderTimer: number;
+    burnCageSegIdx: number;
+    burnCageX: number;
+    burnCageTopY: number;
+    burnCageZ: number;
     bots: Array<{
       active: boolean;
       name: string;
@@ -2650,6 +2659,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     invulnTimer: 0,
     deathTimer: 0,
     deathCause: null,
+    burnCageTimer: 0,
+    burnLadderTimer: 0,
+    burnCageSegIdx: -1,
+    burnCageX: 0,
+    burnCageTopY: 0,
+    burnCageZ: 0,
     bots: [],
   });
   const eqCarryToggleQueuedRef = useRef(false);
@@ -3248,6 +3263,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       invulnTimer: 0,
       deathTimer: 0,
       deathCause: null,
+      burnCageTimer: 0,
+      burnLadderTimer: 0,
+      burnCageSegIdx: -1,
+      burnCageX: 0,
+      burnCageTopY: 0,
+      burnCageZ: 0,
       bots: [],
     };
     setEquilibrionHud({
@@ -3262,6 +3283,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       isLocal: isLocalSplit,
       sizeTier: 'dwarf',
       carrying: false,
+      burnCageSec: 0,
       standings: [],
     });
     setEquilibrionWinner(null);
@@ -5347,6 +5369,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       if (collectedSet.has(c.id)) {
         c.collected = true;
         c.mesh.visible = false;
+        c.mesh.userData.collected = true;
+      } else {
+        c.collected = false;
+        c.mesh.visible = true;
+        c.mesh.userData.collected = false;
       }
     }
 
@@ -7548,6 +7575,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               );
               triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 36);
               showToast(`🖐️ ¡${payload.fromName} te jaló con la Manota! Frenado 1s`);
+            }
+          },
+          onSheepCast: (payload) => {
+            const selfId = onlineClient?.selfId || '';
+            const dur = Math.max(1, Math.min(60, Number(payload.durationSec || 20)));
+            if (payload.targetId === selfId) {
+              selfSheepTimerRef.current = dur;
+              spawnShards(player.x, player.y + 1.0, player.z, 'window', 14);
+              retroAudio.playSillyBoing(
+                settingsRef.current.sfxEnabled,
+                settingsRef.current.volume
+              );
+              triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 34);
+              showToast(`🐑 ¡${payload.fromName} te convirtió en borrego por ${Math.round(dur)}s!`);
+            } else if (payload.targetId) {
+              sheepedRemoteUntil.set(payload.targetId, performance.now() + dur * 1000);
             }
           },
           onTagWin: (payload) => {
@@ -10151,8 +10194,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const activeKartPosList: Array<{ x: number; y: number; z: number; speed: number }> = [];
     let lastCrimsonBoulderWarnSeq = 0;
     let lastCrimsonBoulderImpactSeq = 0;
-    const sheepedRemoteIds = new Set<string>();
+    const sheepedRemoteUntil = new Map<string, number>();
     const sheepRemoteMeshes = new Map<string, THREE.Group>();
+    let selfSheepMesh: THREE.Group | null = null;
     const buildRemoteCuteSheep = (): THREE.Group => {
       const g = new THREE.Group();
       const woolMat = new THREE.MeshStandardMaterial({
@@ -11423,6 +11467,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         for (let i = 0; i < world.coins.length; i++) {
           world.coins[i].collected = false;
           world.coins[i].mesh.visible = true;
+          world.coins[i].mesh.userData.collected = false;
         }
       }
 
@@ -12152,8 +12197,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           invulnTimer: 0,
           deathTimer: 0,
           deathCause: null,
+          burnCageTimer: 0,
+          burnLadderTimer: 0,
+          burnCageSegIdx: -1,
+          burnCageX: 0,
+          burnCageTopY: 0,
+          burnCageZ: 0,
           bots: initBots,
         };
+        world.equilibrion.setBurnCageState(false, 0, 0, 0, false);
         lastEqHudKey = '';
         setEquilibrionWinner(null);
         setEquilibrionHud({
@@ -12168,7 +12220,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           isLocal: info.isLocal,
           sizeTier: 'dwarf',
           carrying: false,
-          standings: [],
+          burnCageSec: 0,
+          standings: [
+            { id: 'self', name: sessionConfig.p1Name, progressPct: 0, falls: 0 },
+            ...(info.isLocal && isLocalSplit
+              ? [{ id: 'p2', name: sessionConfig.p2Name, progressPct: 0, falls: 0 }]
+              : []),
+            ...initBots.map((b, bi) => ({ id: `bot-${bi}`, name: b.name, progressPct: 0, falls: 0 })),
+          ],
         });
         retroAudio.playCountdownBeep(
           false,
@@ -15720,7 +15779,48 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const finPos = world.equilibrion.getFinishPos();
         const startPos = world.equilibrion.getStartPos();
         if (eq.invulnTimer > 0) eq.invulnTimer = Math.max(0, eq.invulnTimer - delta);
-        if (eq.deathTimer > 0) {
+        if (eq.burnCageTimer > 0 || eq.burnLadderTimer > 0) {
+          // Keep cage synced directly underneath whichever moving platform burned the player!
+          if (eq.burnCageSegIdx >= 0) {
+            const segCenter = world.equilibrion.getSegmentCenterAt(eq.burnCageSegIdx);
+            if (segCenter) {
+              eq.burnCageX = segCenter.x;
+              eq.burnCageTopY = segCenter.y;
+              eq.burnCageZ = segCenter.z;
+            }
+          }
+          if (eq.burnCageTimer > 0) {
+            eq.burnCageTimer = Math.max(0, eq.burnCageTimer - delta);
+            world.equilibrion.setBurnCageState(true, eq.burnCageX, eq.burnCageTopY, eq.burnCageZ, false);
+            player.x = eq.burnCageX;
+            player.y = eq.burnCageTopY - 3.15;
+            player.z = eq.burnCageZ;
+            player.vy = 0;
+            player.grounded = true;
+            if (eq.burnCageTimer <= 0) {
+              eq.burnLadderTimer = 1.0;
+              retroAudio.playSillyBoing(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+              showToast('🪜 ¡La escalera se abrió! Sube de vuelta a la plataforma');
+            }
+          } else if (eq.burnLadderTimer > 0) {
+            eq.burnLadderTimer = Math.max(0, eq.burnLadderTimer - delta);
+            const climbP = 1 - eq.burnLadderTimer / 1.0;
+            world.equilibrion.setBurnCageState(true, eq.burnCageX, eq.burnCageTopY, eq.burnCageZ, true);
+            player.x = eq.burnCageX;
+            player.z = eq.burnCageZ + 1.1 * (1 - climbP * 0.6);
+            player.y = THREE.MathUtils.lerp(eq.burnCageTopY - 3.15, eq.burnCageTopY + 0.05, climbP);
+            player.vy = 0;
+            player.grounded = true;
+            if (eq.burnLadderTimer <= 0) {
+              world.equilibrion.setBurnCageState(false, 0, 0, 0, false);
+              eq.burnCageSegIdx = -1;
+              eq.invulnTimer = 2.4;
+              player.z = eq.burnCageZ;
+              player.y = eq.burnCageTopY + 0.1;
+              showToast('✨ ¡Saliste de la jaula por la escalera!');
+            }
+          }
+        } else if (eq.deathTimer > 0) {
           eq.deathTimer = Math.max(0, eq.deathTimer - delta);
           if (eq.deathTimer <= 0) {
             eq.falls += 1;
@@ -15865,15 +15965,38 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             spawnShards(player.x, Math.max(0.5, player.y), player.z, 'appleRed', 12);
             showToast('🔥💀 ¡Caíste en la lava!');
           } else if (haz && eq.invulnTimer <= 0) {
-            if (eq.sizeTier === 'normal') {
+            if (haz === 'burn') {
+              // Trap inside hidden under-platform cage for 5s, then climb back up via ladder!
+              eq.burnCageTimer = 5.0;
+              eq.burnLadderTimer = 0;
+              eq.burnCageSegIdx = eqSurfNow.segIdx ?? -1;
+              eq.burnCageX = eqSurfNow.centerX || player.x;
+              eq.burnCageTopY = eqSurfNow.hit ? eqSurfNow.y : player.y;
+              eq.burnCageZ = player.z;
+              if (eq.burnCageSegIdx >= 0) {
+                const sc = world.equilibrion.getSegmentCenterAt(eq.burnCageSegIdx);
+                if (sc) {
+                  eq.burnCageX = sc.x;
+                  eq.burnCageTopY = sc.y;
+                  eq.burnCageZ = sc.z;
+                }
+              }
+              world.equilibrion.setBurnCageState(true, eq.burnCageX, eq.burnCageTopY, eq.burnCageZ, false);
+              player.x = eq.burnCageX;
+              player.y = eq.burnCageTopY - 3.15;
+              player.z = eq.burnCageZ;
+              player.vy = 0;
+              retroAudio.playParkourFireBurn(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+              retroAudio.playPainScream(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+              triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 42);
+              showToast('🔒🔥 ¡La plataforma te quemó! Encerrado en la jaula 5s');
+            } else if (eq.sizeTier === 'normal') {
               // Normal size survives the hit by shrinking to dwarf!
               eq.sizeTier = 'dwarf';
               eq.invulnTimer = 1.85;
               player.vy = 6.2;
               player.grounded = false;
-              if (haz === 'burn') {
-                retroAudio.playParkourFireBurn(settingsRef.current.sfxEnabled, settingsRef.current.volume);
-              } else if (haz === 'crush') {
+              if (haz === 'crush') {
                 retroAudio.playGiantSlap(settingsRef.current.sfxEnabled, settingsRef.current.volume);
               } else {
                 retroAudio.playLavaSplashPop(settingsRef.current.sfxEnabled, settingsRef.current.volume);
@@ -15883,17 +16006,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               showToast(
                 haz === 'crush'
                   ? '🪨😵 ¡Te aplastó la roca! Volviste a tamaño enano'
-                  : haz === 'burn'
-                    ? '🔥😵 ¡La roca roja te quemó! Volviste a tamaño enano'
-                    : '😵 ¡Te golpearon! Volviste a tamaño enano'
+                  : '😵 ¡Te golpearon! Volviste a tamaño enano'
               );
             } else {
               // Dwarf size -> cause-specific death animation & pain scream!
               eq.deathTimer = 1.15;
               eq.deathCause = haz;
-              if (haz === 'burn') {
-                retroAudio.playParkourFireBurn(settingsRef.current.sfxEnabled, settingsRef.current.volume);
-              } else if (haz === 'crush') {
+              if (haz === 'crush') {
                 retroAudio.playGiantStomp(settingsRef.current.sfxEnabled, settingsRef.current.volume, 2);
               } else {
                 retroAudio.playLavaSplashPop(settingsRef.current.sfxEnabled, settingsRef.current.volume);
@@ -15904,11 +16023,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               showToast(
                 haz === 'crush'
                   ? '🪨💀 ¡Muerte aplastado por la roca!'
-                  : haz === 'burn'
-                    ? '🔥💀 ¡Muerte quemado en la roca al rojo vivo!'
-                    : haz === 'skull'
-                      ? '💀 ¡Una calavera te tiró!'
-                      : '🪨💀 ¡Te golpeó una roca de lava!'
+                  : haz === 'skull'
+                    ? '💀 ¡Una calavera te tiró!'
+                    : '🪨💀 ¡Te golpeó una roca de lava!'
               );
             }
           } else if (player.z >= finPos.z - 4.2 && player.y >= finPos.y - 1.4) {
@@ -17984,17 +18101,25 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           player2.z += slState.p2KnockVz * delta;
         }
 
-        stepPlayerRuntime(
-          player,
-          nubelle,
-          camState,
-          moveX1,
-          moveZ1,
-          p1Jump,
-          true,
-          t,
-          delta
-        );
+        const inEqBurnCage =
+          equilibrionRef.current.active &&
+          (equilibrionRef.current.burnCageTimer > 0 || equilibrionRef.current.burnLadderTimer > 0);
+        if (inEqBurnCage) {
+          nubelle.root.position.set(player.x, player.y, player.z);
+          nubelle.root.rotation.y = player.yaw;
+        } else {
+          stepPlayerRuntime(
+            player,
+            nubelle,
+            camState,
+            moveX1,
+            moveZ1,
+            p1Jump,
+            true,
+            t,
+            delta
+          );
+        }
 
         // Animate head-sized giant slap palm sweeping across right after stepPlayerRuntime!
         if (slState.p1Timer > 0) {
@@ -18220,7 +18345,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           rp.renderYaw += yDiff * Math.min(1, delta * 12);
         }
 
-        const isRemoteSheep = sheepedRemoteIds.has(rp.state.id);
+        const sheepUntil = sheepedRemoteUntil.get(rp.state.id) ?? 0;
+        const isRemoteSheep = Boolean(rp.state.isSheep) || sheepUntil > performance.now();
         rp.rig.root.visible = !isRemoteSheep;
         let sheepM = sheepRemoteMeshes.get(rp.state.id);
         if (isRemoteSheep) {
@@ -18240,6 +18366,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const shHead = sheepM.getObjectByName('SheepHead');
           if (shHead) shHead.rotation.x = Math.sin(t * 2.4) * 0.16;
           return;
+        } else if (sheepM) {
+          sheepM.visible = false;
         }
         rp.rig.root.position.set(rp.renderX, rp.renderY, rp.renderZ);
         rp.rig.root.rotation.y = rp.renderYaw;
@@ -18409,7 +18537,34 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
-      // OXXO Magic Wand: Fluffy Cute Sheep Spell (10-minute cooldown, lasts until exiting session)
+      // OXXO Magic Wand: Fluffy Cute Sheep Spell (20s duration, 4-min cooldown, visible to ALL players!)
+      if (selfSheepTimerRef.current > 0) {
+        selfSheepTimerRef.current = Math.max(0, selfSheepTimerRef.current - delta);
+        if (!selfSheepMesh) {
+          selfSheepMesh = buildRemoteCuteSheep();
+          scene.add(selfSheepMesh);
+        }
+        nubelle.root.visible = false;
+        selfSheepMesh.visible = true;
+        selfSheepMesh.position.set(
+          player.x,
+          player.y + Math.abs(Math.sin(t * 4.8)) * 0.18,
+          player.z
+        );
+        selfSheepMesh.rotation.y = player.yaw;
+        selfSheepMesh.rotation.z = Math.sin(t * 4.8) * 0.05;
+        const myShHead = selfSheepMesh.getObjectByName('SheepHead');
+        if (myShHead) myShHead.rotation.x = Math.sin(t * 2.4) * 0.16;
+        if (selfSheepTimerRef.current <= 0) {
+          selfSheepMesh.visible = false;
+          nubelle.root.visible = true;
+          showToast('✨ Volviste a tu forma normal');
+        }
+      } else if (selfSheepMesh && selfSheepMesh.visible) {
+        selfSheepMesh.visible = false;
+        nubelle.root.visible = true;
+      }
+
       if (wandSheepCdRef.current > 0) {
         wandSheepCdRef.current = Math.max(0, wandSheepCdRef.current - delta);
       }
@@ -18423,14 +18578,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const ss = String(left % 60).padStart(2, '0');
           showToast(`🪄 La varita recarga en ${mm}:${ss}`);
         } else {
-          // Find nearest untransformed remote enemy/player or NPC within 16m
+          const nowMs = performance.now();
           let bestRemId: string | null = null;
           let bestRemName = '';
           let bestRemX = 0;
           let bestRemZ = 0;
           let bestRemDist = 16;
           remotePlayers.forEach((rp, rid) => {
-            if (sheepedRemoteIds.has(rid)) return;
+            if ((sheepedRemoteUntil.get(rid) ?? 0) > nowMs || rp.state.isSheep) return;
             const d = Math.hypot(rp.renderX - player.x, rp.renderZ - player.z);
             if (d < bestRemDist) {
               bestRemDist = d;
@@ -18442,7 +18597,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           });
           const npcHit = world.transformNearestNpcToSheep(player.x, player.z, bestRemDist);
           if (npcHit.hit) {
-            wandSheepCdRef.current = 600;
+            wandSheepCdRef.current = 240;
             spawnShards(npcHit.x, 1.0, npcHit.z, 'window', 14);
             retroAudio.playSillyBoing(
               settingsRef.current.sfxEnabled,
@@ -18453,10 +18608,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               settingsRef.current.volume
             );
             triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 34);
-            showToast(`🐑 ¡Convertiste a ${npcHit.name} en un borrego lindo y peludo!`);
+            showToast(`🐑 ¡Convertiste a ${npcHit.name} en borrego por 20s!`);
           } else if (bestRemId) {
-            sheepedRemoteIds.add(bestRemId);
-            wandSheepCdRef.current = 600;
+            sheepedRemoteUntil.set(bestRemId, nowMs + 20_000);
+            onlineClient?.sendSheepCast(bestRemId, 20);
+            wandSheepCdRef.current = 240;
             spawnShards(bestRemX, 1.0, bestRemZ, 'window', 14);
             retroAudio.playSillyBoing(
               settingsRef.current.sfxEnabled,
@@ -18467,13 +18623,30 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               settingsRef.current.volume
             );
             triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 34);
-            showToast(`🐑 ¡Convertiste a ${bestRemName} en un borrego lindo y peludo!`);
+            showToast(`🐑 ¡Convertiste a ${bestRemName} en borrego por 20s!`);
           } else {
-            showToast('🪄 Acércate a un NPC o jugador para convertirlo en borrego');
+            // Self-transform for 20s so EVERYONE sees you transform into a cute sheep!
+            selfSheepTimerRef.current = 20.0;
+            wandSheepCdRef.current = 240;
+            spawnShards(player.x, player.y + 1.0, player.z, 'window', 14);
+            retroAudio.playSillyBoing(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            retroAudio.playPowerup(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 34);
+            showToast('🐑 ¡Te convertiste en borrego por 20s! Todos te ven');
           }
         }
       }
-      // Clean up orphan sheep meshes if a remote player disconnects
+      // Clean up expired / disconnected sheep meshes
+      const nowSheepClean = performance.now();
+      sheepedRemoteUntil.forEach((exp, rid) => {
+        if (exp <= nowSheepClean) sheepedRemoteUntil.delete(rid);
+      });
       sheepRemoteMeshes.forEach((mesh, rid) => {
         if (!remotePlayers.has(rid)) {
           scene.remove(mesh);
@@ -19603,15 +19776,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const coin = world.coins[i];
         if (coin.collected) continue;
         const p1Hit =
-          Math.hypot(coin.x - player.x, coin.z - player.z) < 1.38 &&
-          Math.abs(coin.baseY - (player.y + 0.85)) < 1.85;
+          Math.hypot(coin.x - player.x, coin.z - player.z) < 1.65 &&
+          Math.abs(coin.baseY - (player.y + 0.85)) < 2.2;
         const p2Hit =
           isLocalSplit &&
-          Math.hypot(coin.x - player2.x, coin.z - player2.z) < 1.38 &&
-          Math.abs(coin.baseY - (player2.y + 0.85)) < 1.85;
+          Math.hypot(coin.x - player2.x, coin.z - player2.z) < 1.65 &&
+          Math.abs(coin.baseY - (player2.y + 0.85)) < 2.2;
         if (p1Hit || p2Hit) {
           coin.collected = true;
           coin.mesh.visible = false;
+          coin.mesh.userData.collected = true;
           retroAudio.playCoin(
             settingsRef.current.sfxEnabled,
             settingsRef.current.volume
@@ -19855,6 +20029,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               emoteSeq: player.emoteSeq,
               equipped: economyRef.current.equipped as Record<string, boolean>,
               isDwarf: equilibrionRef.current.active && equilibrionRef.current.sizeTier === 'dwarf',
+              isSheep: selfSheepTimerRef.current > 0,
               carryingId: equilibrionRef.current.active ? equilibrionRef.current.carryingId || '' : '',
               carriedById: equilibrionRef.current.active ? equilibrionRef.current.carriedById || '' : '',
             });
@@ -20006,7 +20181,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           standingsNow.sort((a, b) => b.progressPct - a.progressPct || a.falls - b.falls);
           const standingsSig = standingsNow.map((s) => `${s.id}:${s.progressPct}:${s.falls}`).join(',');
           const isCarryingNow = Boolean(eqSync.carryingId);
-          const nextEqKey = `${eqSync.phase}|${cdSync}|${eqSync.p1Zone}|${pctSync}|${eqSync.falls}|${r2dSync}|${isCarryingNow ? 1 : 0}|${standingsSig}`;
+          const cageSecNow = Math.ceil(eqSync.burnCageTimer);
+          const nextEqKey = `${eqSync.phase}|${cdSync}|${eqSync.p1Zone}|${pctSync}|${eqSync.falls}|${r2dSync}|${isCarryingNow ? 1 : 0}|${cageSecNow}|${standingsSig}`;
           if (nextEqKey !== lastEqHudKey) {
             lastEqHudKey = nextEqKey;
             setEquilibrionHud({
@@ -20021,6 +20197,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               isLocal: eqSync.isLocal,
               sizeTier: eqSync.sizeTier,
               carrying: isCarryingNow,
+              burnCageSec: cageSecNow,
               standings: standingsNow,
             });
           }
@@ -21838,7 +22015,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             />
           )}
 
-          <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#fff8e6]/95 border-2 border-[#d48b1c] shadow-[3px_3px_0_rgba(140,75,5,0.45)] flex items-center gap-2 max-w-[96%]">
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-20 px-2 py-0.5 bg-[#1f1608]/50 border border-[#ffd166]/45 flex items-center gap-1.5 max-w-[96%]">
             <div className="text-center space-y-1">
               <div className="flex items-center justify-center gap-1.5 flex-wrap">
                 {duelHud.scores.map((sc) => (
@@ -21930,8 +22107,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       {/* Active Lanzamiento de Manzanotas Scoreboard & FPS Aim Crosshair */}
       {manzanotasHud.active && (
         <>
-          <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#fff2f8]/95 border-2 border-[#d94884] shadow-[3px_3px_0_rgba(217,108,152,0.45)] flex items-center gap-2 max-w-[94%]">
-            <p className="font-pixel text-[11px] text-[#8f2957] whitespace-nowrap">
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-20 px-2 py-0.5 bg-[#330d21]/50 border border-[#ff7db4]/50 flex items-center gap-1.5 max-w-[94%]">
+            <p className="font-pixel text-[9px] text-white whitespace-nowrap">
               🍎 {sessionConfig.p1Name} ({manzanotasHud.p1Hp ?? 100}%): {manzanotasHud.p1Score} vs {manzanotasHud.p2Score}: {manzanotasHud.opponentName} ({manzanotasHud.p2Hp ?? 100}%) · Meta: {manzanotasHud.targetScore}
             </p>
             <button
@@ -21959,8 +22136,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
       {/* Active Salta la Cuerda (Bosque Oscuro · Mejor de 3) Scoreboard */}
       {jumpRopeHud.active && (
-        <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#121626]/95 border-2 border-[#ff385c] shadow-[3px_3px_0_rgba(0,0,0,0.55)] flex items-center gap-2 max-w-[94%]">
-          <p className="font-pixel text-[11px] text-[#ffe8ee] whitespace-nowrap">
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-20 px-2 py-0.5 bg-[#121626]/50 border border-[#ff385c]/55 flex items-center gap-1.5 max-w-[94%]">
+          <p className="font-pixel text-[9px] text-[#ffe8ee] whitespace-nowrap">
             {jumpRopeHud.phase === 'countdown'
               ? `🔥 R${jumpRopeHud.round}/3 (${jumpRopeHud.p1Wins}-${jumpRopeHud.p2Wins}) · Empieza en ${jumpRopeHud.countdown}...`
               : `🔥 R${jumpRopeHud.round}/3 (${'●'.repeat(jumpRopeHud.p1Wins)}${'○'.repeat(Math.max(0, 2 - jumpRopeHud.p1Wins))} vs ${'●'.repeat(jumpRopeHud.p2Wins)}${'○'.repeat(Math.max(0, 2 - jumpRopeHud.p2Wins))}) · Nv${jumpRopeHud.level} · ⏱ ${jumpRopeHud.survivedSec}s`}
@@ -22004,22 +22181,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               type="button"
               onClick={handleStopKartRace}
               aria-label="Terminar Carrera"
-              className="absolute top-15 right-3 z-20 w-7 h-7 bg-[#0b101d]/45 backdrop-blur-sm hover:bg-[#0b101d]/70 border border-white/25 text-white/90 flex items-center justify-center rounded-md"
+              className="absolute top-14 right-3 z-20 w-7 h-7 bg-[#0b101d]/45 hover:bg-[#0b101d]/70 border border-white/25 text-white/90 flex items-center justify-center rounded-md"
             >
               <X className="w-3.5 h-3.5" />
             </button>
 
             {/* Translucent Bottom-Left Panel: Effect Announcements + Compact Info Icons */}
-            <div className="pointer-events-none absolute bottom-3 left-3 z-20 flex flex-col items-start gap-1.5 max-w-[min(92vw,340px)]">
+            <div className="pointer-events-none absolute bottom-3 left-3 z-20 flex flex-col items-start gap-1 max-w-[min(88vw,300px)]">
               {toastMsg && (
-                <div className="px-2.5 py-1.5 rounded-md bg-[#0b101d]/45 backdrop-blur-sm border border-white/25 shadow-sm">
-                  <p className="font-pixel text-[10px] text-white/95 leading-snug drop-shadow">
+                <div className="px-2 py-1 rounded-md bg-[#0b101d]/45 border border-white/20">
+                  <p className="font-pixel text-[9px] text-white/95 leading-snug">
                     {toastMsg}
                   </p>
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-1 px-2 py-1.5 rounded-md bg-[#0b101d]/42 backdrop-blur-sm border border-white/20 text-white/95 font-pixel text-[10px]">
+              <div className="flex flex-wrap items-center gap-1 px-1.5 py-1 rounded-md bg-[#0b101d]/42 border border-white/20 text-white/95 font-pixel text-[9px]">
                 <span className="px-1.5 py-0.5 rounded bg-white/10">
                   {raceMeta.emoji} {raceMeta.shortLabel}
                 </span>
@@ -22101,8 +22278,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
 
       {/* Active Encontrar el Conejo Scoreboard */}
       {findRabbitHud.active && (
-        <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#fff7ee]/95 border-2 border-[#d98a26] shadow-[3px_3px_0_rgba(160,95,15,0.4)] flex items-center gap-2 max-w-[94%]">
-          <p className="font-pixel text-[11px] text-[#6e4106] whitespace-nowrap">
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-20 px-2 py-0.5 bg-[#291705]/50 border border-[#ffd08a]/50 flex items-center gap-1.5 max-w-[94%]">
+          <p className="font-pixel text-[9px] text-[#fff2db] whitespace-nowrap">
             🐰 {sessionConfig.p1Name}: {findRabbitHud.p1Score} vs {findRabbitHud.p2Score} :{findRabbitHud.opponentName} · Meta: {findRabbitHud.targetScore}
           </p>
           <button
@@ -22119,8 +22296,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       {/* Active El Piso es Lava Scoreboard & Spinning Color Roulette */}
       {floorLavaHud.active && (
         <>
-          <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#2a121c]/95 border-2 border-[#ff6b35] shadow-[3px_3px_0_rgba(0,0,0,0.5)] flex items-center gap-2 max-w-[95%]">
-            <p className="font-pixel text-[11px] text-[#ffe9db] whitespace-nowrap">
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-20 px-2 py-0.5 bg-[#2a121c]/50 border border-[#ff6b35]/50 flex items-center gap-1.5 max-w-[95%]">
+            <p className="font-pixel text-[9px] text-[#ffe9db] whitespace-nowrap">
               {floorLavaHud.phase === 'countdown'
                 ? `🌋 Tablero Blanco · Inicia en ${floorLavaHud.countdown}...`
                 : floorLavaHud.phase === 'white'
@@ -22197,7 +22374,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               </p>
             </div>
           )}
-          <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#140e1a]/95 border-2 border-[#e0243c] shadow-[3px_3px_0_rgba(0,0,0,0.55)] flex flex-col items-center gap-1 max-w-[95%]">
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-20 px-2 py-0.5 bg-[#140e1a]/50 border border-[#e0243c]/55 flex flex-col items-center gap-0.5 max-w-[95%]">
             <div className="flex items-center gap-2">
               <span className="font-pixel text-[9px] text-[#ffccd5] whitespace-nowrap">
                 👻 Scream HP:
@@ -22249,35 +22426,38 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         </>
       )}
 
-      {/* Active Equilibrion Scoreboard */}
+      {/* Active Equilibrion Scoreboard (Compact & Translucent) */}
       {equilibrionHud.active && (
         <div
-          className={`absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 border-2 shadow-[3px_3px_0_rgba(0,0,0,0.65)] flex flex-col items-center gap-1 max-w-[95%] ${
+          className={`absolute top-14 left-1/2 -translate-x-1/2 z-20 px-2 py-0.5 border flex flex-col items-center gap-0.5 max-w-[94%] ${
             equilibrionHud.retro2dSec > 0
-              ? 'bg-[#12062b]/95 border-[#38f9ff]'
-              : 'bg-[#290f0c]/95 border-[#ff9a2e]'
+              ? 'bg-[#12062b]/50 border-[#38f9ff]/60'
+              : 'bg-[#1f0c09]/50 border-[#ff9a2e]/60'
           }`}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <p
-              className={`font-pixel text-[10px] whitespace-nowrap ${
+              className={`font-pixel text-[9px] whitespace-nowrap ${
                 equilibrionHud.retro2dSec > 0 ? 'text-[#70f8ff]' : 'text-[#ffe8b5]'
               }`}
             >
-              {equilibrionHud.phase === 'countdown'
-                ? `🌋⛓️ ¡Equilibrion! Inicia en ${equilibrionHud.countdown}...`
-                : `🪨 ${equilibrionHud.progressPct}% · ${
-                    equilibrionHud.sizeTier === 'normal' ? '🍎 NORMAL' : '🧍 ENANO'
-                  } · ${
-                    equilibrionHud.retro2dSec > 0
-                      ? `🕹️ 8-BIT 2D: ${equilibrionHud.retro2dSec}s →→`
-                      : equilibrionHud.zone === 'sway'
-                        ? '⚠️ ¡SE MUEVE!'
-                        : equilibrionHud.zone === 'skull'
-                          ? '💀 ¡CALAVERAS!'
-                          : '🔥 Volcán'
-                  } · Caídas: ${equilibrionHud.falls}`}
+              {equilibrionHud.burnCageSec > 0
+                ? `🔒🔥 Jaula: ${equilibrionHud.burnCageSec}s`
+                : equilibrionHud.phase === 'countdown'
+                  ? `🌋 Inicia ${equilibrionHud.countdown}...`
+                  : `${equilibrionHud.progressPct}% · ${
+                      equilibrionHud.sizeTier === 'normal' ? '🍎 Normal' : '🧍 Enano'
+                    }${equilibrionHud.retro2dSec > 0 ? ` · 8-Bit ${equilibrionHud.retro2dSec}s` : ''} · 💀${equilibrionHud.falls}`}
             </p>
+            <button
+              type="button"
+              onClick={() => {
+                eqCarryToggleQueuedRef.current = true;
+              }}
+              className="px-1.5 py-0.5 border border-[#ffbe6b]/60 bg-[#5c2614]/55 hover:bg-[#7d361d]/75 font-pixel text-[8px] text-[#fff2db]"
+            >
+              {equilibrionHud.carrying ? 'Soltar (C)' : 'Cargar (C)'}
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -22286,76 +22466,81 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 equilibrionRef.current.active = false;
                 equilibrionRef.current.phase = 'idle';
                 equilibrionRef.current.retro2dTimer = 0;
+                equilibrionRef.current.burnCageTimer = 0;
+                equilibrionRef.current.burnLadderTimer = 0;
+                equilibrionRef.current.burnCageSegIdx = -1;
                 equilibrionRef.current.bots = [];
-                setEquilibrionHud((prev) => ({ ...prev, active: false, retro2dSec: 0 }));
+                setEquilibrionHud((prev) => ({ ...prev, active: false, retro2dSec: 0, burnCageSec: 0 }));
                 if (wasOnline && sessionConfig.mode === 'online') {
                   onlineClientRef.current?.sendEquilibrionStop();
                 }
                 showToast('Saliste de Equilibrion');
               }}
               aria-label="Salir de Equilibrion"
-              className={`w-5 h-5 border flex items-center justify-center ${
+              className={`w-4 h-4 border flex items-center justify-center ${
                 equilibrionHud.retro2dSec > 0
-                  ? 'bg-[#240b4f] hover:bg-[#3a127d] border-[#38f9ff] text-[#ffef5a]'
-                  : 'bg-[#4d1e12] hover:bg-[#702c1a] border-[#ff9a2e] text-[#ffd8b0]'
+                  ? 'bg-[#240b4f]/65 border-[#38f9ff]/60 text-[#ffef5a]'
+                  : 'bg-[#4d1e12]/65 border-[#ff9a2e]/60 text-[#ffd8b0]'
               }`}
             >
-              <X className="w-3 h-3" />
+              <X className="w-2.5 h-2.5" />
             </button>
           </div>
-          {equilibrionHud.standings.length > 1 && (
-            <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 text-[9px] font-pixel text-[#ffe6c4]">
-              {equilibrionHud.standings.slice(0, 4).map((row, ri) => (
-                <span key={row.id} className={ri === 0 ? 'text-[#ffd84d]' : ''}>
-                  {ri + 1}. {row.name.slice(0, 10)} {row.progressPct}%
-                </span>
-              ))}
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              eqCarryToggleQueuedRef.current = true;
-            }}
-            className="mt-0.5 px-2.5 py-0.5 border border-[#ffbe6b] bg-[#5c2614]/90 hover:bg-[#7d361d] font-pixel text-[9px] text-[#fff2db]"
-          >
-            {equilibrionHud.carrying ? '📥 Soltar (C)' : '🤝 Cargar (C)'}
-          </button>
         </div>
       )}
 
-      {/* Faint Right-Side Vertical Progress Bar for Equilibrion */}
+      {/* Clear Right-Side Vertical Progress Bar Showing BOTH You & Other Player(s) */}
       {equilibrionHud.active && (
         <div
           aria-label="Progreso de Equilibrion"
-          className="pointer-events-none fixed right-2.5 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-1 opacity-55"
+          className="pointer-events-none fixed right-2.5 top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-1 bg-black/35 border border-white/25 px-1.5 py-2 rounded-md"
         >
-          <span className="font-pixel text-[8px] text-[#ffe8b5]">🏁</span>
-          <div className="relative w-2.5 h-44 bg-black/35 border border-[#ffd296]/55">
+          <span className="font-pixel text-[8px] text-[#ffe8b5]">🏁 META</span>
+          <div className="relative w-3.5 h-44 sm:h-52 bg-black/50 border border-[#ffd296]/70 rounded-sm">
             <div
-              className="absolute bottom-0 left-0 right-0 bg-[#ff9a2e]/65 transition-[height] duration-150"
+              className="absolute bottom-0 left-0 right-0 bg-[#ff9a2e]/75 transition-[height] duration-150 rounded-b-sm"
               style={{ height: `${equilibrionHud.progressPct}%` }}
             />
-            {equilibrionHud.standings.slice(0, 4).map((s) => (
-              <div
-                key={s.id}
-                className={`absolute left-1/2 -translate-x-1/2 translate-y-1/2 w-3.5 h-1.5 border ${
-                  s.id === 'self'
-                    ? 'bg-[#ffffff] border-[#ff9a2e] z-10'
-                    : 'bg-[#70f8ff]/80 border-black/50'
-                }`}
-                style={{ bottom: `${s.progressPct}%` }}
-              />
-            ))}
+            {(equilibrionHud.standings.length > 0
+              ? equilibrionHud.standings.slice(0, 4)
+              : [{ id: 'self', name: sessionConfig.p1Name, progressPct: equilibrionHud.progressPct, falls: equilibrionHud.falls }]
+            ).map((s) => {
+              const isSelf = s.id === 'self';
+              return (
+                <div
+                  key={s.id}
+                  className="absolute left-1/2 -translate-x-1/2 translate-y-1/2 flex items-center"
+                  style={{ bottom: `${Math.max(0, Math.min(100, s.progressPct))}%`, zIndex: isSelf ? 20 : 10 }}
+                >
+                  <span
+                    className={`mr-2 px-1 py-0.5 rounded font-pixel text-[8px] whitespace-nowrap border ${
+                      isSelf
+                        ? 'bg-[#ff9a2e]/85 border-white text-white'
+                        : 'bg-[#0b2a3b]/80 border-[#70f8ff]/80 text-[#c9fbff]'
+                    }`}
+                    style={{ position: 'absolute', right: '14px' }}
+                  >
+                    {isSelf ? `Tú ${s.progressPct}%` : `${s.name.replace(/^🤖\s*/, '').slice(0, 8)} ${s.progressPct}%`}
+                  </span>
+                  <div
+                    className={`w-4 h-4 rounded-full border-2 ${
+                      isSelf
+                        ? 'bg-white border-[#ff9a2e]'
+                        : 'bg-[#70f8ff] border-[#05334d]'
+                    }`}
+                  />
+                </div>
+              );
+            })}
           </div>
-          <span className="font-pixel text-[8px] text-[#ffe8b5]">{equilibrionHud.progressPct}%</span>
+          <span className="font-pixel text-[8px] text-[#ffe8b5]">INICIO</span>
         </div>
       )}
 
       {/* Active Las Traes Scoreboard */}
       {tagHud.active && (
-        <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#fff9fc]/95 border-2 border-[#d94884] shadow-[3px_3px_0_rgba(217,108,152,0.45)] flex items-center gap-2 max-w-[95%]">
-          <p className="font-pixel text-[10px] text-[#8f2656] whitespace-nowrap">
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-20 px-2 py-0.5 bg-[#2e0c1f]/50 border border-[#ff7db4]/55 flex items-center gap-1.5 max-w-[95%]">
+          <p className="font-pixel text-[9px] text-white whitespace-nowrap">
             🌈 {tagHud.timeLeft}s ·{' '}
             {tagHud.p1IsIt
               ? `🖐️ ¡TÚ LAS TRAES! Toca a ${tagHud.opponentName}`
@@ -22365,18 +22550,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             type="button"
             onClick={handleStopTag}
             aria-label="Terminar Las Traes"
-            className="w-5 h-5 bg-[#ffe4f0] hover:bg-[#ffcce3] border border-[#d94884] text-[#8f2656] flex items-center justify-center"
+            className="w-4 h-4 bg-[#631c41]/65 border border-[#ff7db4]/60 text-white flex items-center justify-center"
           >
-            <X className="w-3 h-3" />
+            <X className="w-2.5 h-2.5" />
           </button>
         </div>
       )}
 
       {/* Active Fútbol Tomate 2v2 Scoreboard */}
       {tomatoSoccerHud.active && (
-        <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-[#2e1624]/95 border-2 border-[#ff9a52] shadow-[3px_3px_0_rgba(0,0,0,0.45)] flex items-center gap-2 max-w-[96%]">
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-20 px-2 py-0.5 bg-[#2e1624]/50 border border-[#ff9a52]/55 flex items-center gap-1.5 max-w-[96%]">
           <div className="text-center">
-            <p className="font-pixel text-[10px] text-[#fff4e6] whitespace-nowrap">
+            <p className="font-pixel text-[9px] text-[#fff4e6] whitespace-nowrap">
               🍅 Eq.A {tomatoSoccerHud.scoreA} - {tomatoSoccerHud.scoreB} Eq.B · Meta: {tomatoSoccerHud.targetGoals}
               {(tomatoSoccerHud.ultimateA || tomatoSoccerHud.ultimateB) && (
                 <span className="ml-1.5 px-1.5 py-0.5 bg-[#ff4fb8] text-white border border-white">
@@ -23458,7 +23643,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                         ? 'bg-[#d8cce8] text-[#534266]'
                         : 'bg-[#fff2a6] hover:bg-[#ffe86b] text-[#5b3b00]'
                     }`}
-                    title="Varita Mágica: convierte en borrego lindo y peludo (recarga 10 min)"
+                    title="Varita Mágica: convierte en borrego lindo por 20s (recarga 4 min)"
                     aria-label="Convertir en borrego"
                   >
                     <span>🐑</span>
@@ -23626,13 +23811,25 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   onPointerLeave={() => {
                     cloudHoldRef.current = false;
                   }}
-                  className={`min-h-[52px] min-w-[78px] px-4 border-2 border-white shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm active:scale-95 transition-transform ${
+                  className={`border-2 border-white active:scale-95 transition-transform font-pixel ${
+                    equilibrionHud.active
+                      ? 'min-h-[78px] min-w-[118px] px-5 text-base shadow-[3px_3px_0_rgba(217,108,152,0.55)]'
+                      : 'min-h-[52px] min-w-[78px] px-4 text-sm shadow-[3px_3px_0_rgba(217,108,152,0.45)]'
+                  } ${
                     powerUpHud.cloudFloat > 0 || (healthHud.cloudActive && healthHud.cloudFuel > 0)
                       ? 'bg-[#6ecbff] hover:bg-[#4cbfff] text-[#05334d]'
-                      : 'bg-[#f6b3ce] hover:bg-[#f29ec1] text-white'
+                      : equilibrionHud.active
+                        ? 'bg-[#f48fb8]/90 hover:bg-[#f06ca1] text-white'
+                        : 'bg-[#f6b3ce] hover:bg-[#f29ec1] text-white'
                   }`}
                 >
-                  {powerUpHud.cloudFloat > 0 || (healthHud.cloudActive && healthHud.cloudFuel > 0) ? '☁️ Flotar' : ridingSeesaw ? 'Impulso' : 'Saltar'}
+                  {powerUpHud.cloudFloat > 0 || (healthHud.cloudActive && healthHud.cloudFuel > 0)
+                    ? '☁️ Flotar'
+                    : ridingSeesaw
+                      ? 'Impulso'
+                      : equilibrionHud.active
+                        ? '⬆ Saltar'
+                        : 'Saltar'}
                 </button>
               </div>
             )}

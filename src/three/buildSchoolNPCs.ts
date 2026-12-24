@@ -53,8 +53,9 @@ interface NPCRig {
   wpIndex?: number;
   pauseTimer?: number;
   speed?: number;
-  // Fluffy sheep transformation (lasts until session exit)
+  // Fluffy sheep transformation (lasts 20 seconds)
   sheeped?: boolean;
+  sheepTimer?: number;
   sheepGroup?: THREE.Group;
 }
 
@@ -849,7 +850,23 @@ export function buildSchoolNPCs(deps: BuildNPCsDeps): SchoolNPCSystem {
       const t = elapsed + npc.phaseOffset;
 
       if (npc.sheeped && npc.sheepGroup) {
-        // Cute fluffy sheep stays transformed until exiting session, hopping happily around
+        if (npc.sheepTimer !== undefined) {
+          npc.sheepTimer -= dt;
+          if (npc.sheepTimer <= 0) {
+            npc.sheeped = false;
+            npc.sheepTimer = 0;
+            npc.sheepGroup.visible = false;
+            npc.body.visible = true;
+            npc.head.visible = true;
+            npc.leftArm.visible = true;
+            npc.rightArm.visible = true;
+            npc.leftLeg.visible = true;
+            npc.rightLeg.visible = true;
+            npc.interactive.label = npc.name;
+            continue;
+          }
+        }
+        // Cute fluffy sheep hops happily for 20s
         npc.sheepGroup.position.y = Math.abs(Math.sin(t * 4.8)) * 0.18;
         npc.sheepGroup.rotation.z = Math.sin(t * 4.8) * 0.05;
         const shHead = npc.sheepGroup.getObjectByName('SheepHead');
@@ -1001,6 +1018,7 @@ export function buildSchoolNPCs(deps: BuildNPCsDeps): SchoolNPCSystem {
     }
     if (!best) return { hit: false, name: '', x: 0, z: 0 };
     best.sheeped = true;
+    best.sheepTimer = 20.0;
     best.body.visible = false;
     best.head.visible = false;
     best.leftArm.visible = false;

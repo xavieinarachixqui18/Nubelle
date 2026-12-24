@@ -94,6 +94,7 @@ export interface RemotePlayerState {
   emoteSeq?: number;
   equipped: Record<string, boolean>;
   isDwarf?: boolean;
+  isSheep?: boolean;
   carryingId?: string;
   carriedById?: string;
 }
@@ -562,6 +563,12 @@ export interface OnlineClientCallbacks {
     pullX: number;
     pullZ: number;
   }) => void;
+  onSheepCast?: (payload: {
+    targetId: string;
+    fromId: string;
+    fromName: string;
+    durationSec: number;
+  }) => void;
   onTagWin?: (payload: {
     winnerId: string;
     winnerName: string;
@@ -750,6 +757,7 @@ export class OnlineRoomClient {
   private lastSlidingFlag = false;
   private lastCharacter: CharacterId = 'nubelle';
   private lastDwarfFlag = false;
+  private lastSheepFlag = false;
   private lastCarryingId = '';
   private lastCarriedById = '';
   private lastPunchActive = false;
@@ -1110,6 +1118,7 @@ export class OnlineRoomClient {
             ? (msg.equipped as Record<string, boolean>)
             : existing?.equipped || {},
         isDwarf: Boolean(msg.isDwarf),
+        isSheep: Boolean(msg.isSheep),
         carryingId: typeof msg.carryingId === 'string' ? msg.carryingId.slice(0, 60) : '',
         carriedById: typeof msg.carriedById === 'string' ? msg.carriedById.slice(0, 60) : '',
       };
@@ -2185,6 +2194,7 @@ export class OnlineRoomClient {
             ? (msg.equipped as Record<string, boolean>)
             : existing?.equipped || {},
         isDwarf: Boolean(msg.isDwarf),
+        isSheep: Boolean(msg.isSheep),
         carryingId: typeof msg.carryingId === 'string' ? msg.carryingId.slice(0, 60) : '',
         carriedById: typeof msg.carriedById === 'string' ? msg.carriedById.slice(0, 60) : '',
       };
@@ -3899,6 +3909,13 @@ export class OnlineRoomClient {
         pullX: Number(msg.pullX || 0),
         pullZ: Number(msg.pullZ || 0),
       });
+    } else if (kind === 'sheep:cast') {
+      this.callbacks.onSheepCast?.({
+        targetId: String(msg.targetId || ''),
+        fromId: senderUid,
+        fromName: senderName,
+        durationSec: clampNum(Number(msg.durationSec || 20), 1, 60),
+      });
     } else if (kind === 'tag:win') {
       this.callbacks.onTagWin?.({
         winnerId: String(msg.winnerId || ''),
@@ -4201,6 +4218,7 @@ export class OnlineRoomClient {
     const qz = Math.round(clampNum(state.z, -950, 950) * 100) / 100;
     const qyaw = Math.round(normalizeYaw(state.yaw) * 100) / 100;
     const isDwarf = Boolean(state.isDwarf);
+    const isSheep = Boolean(state.isSheep);
     const carryingId = state.carryingId ? String(state.carryingId).slice(0, 60) : '';
     const carriedById = state.carriedById ? String(state.carriedById).slice(0, 60) : '';
     const punchActive = state.punchTimer > 0.18;
@@ -4223,6 +4241,7 @@ export class OnlineRoomClient {
       emoteSeq: Math.max(0, Math.round(Number(state.emoteSeq || 0))),
       equipped: sanitizeEquipped(state.equipped),
       ...(isDwarf ? { isDwarf: true } : {}),
+      ...(isSheep ? { isSheep: true } : {}),
       ...(carryingId ? { carryingId } : {}),
       ...(carriedById ? { carriedById } : {}),
     };
@@ -4242,6 +4261,7 @@ export class OnlineRoomClient {
       Boolean(cleanPayload.isSleeping) !== this.lastSleepingFlag ||
       cleanPayload.character !== this.lastCharacter ||
       isDwarf !== this.lastDwarfFlag ||
+      isSheep !== this.lastSheepFlag ||
       carryingId !== this.lastCarryingId ||
       carriedById !== this.lastCarriedById ||
       (punchActive && !this.lastPunchActive) ||
@@ -4271,6 +4291,7 @@ export class OnlineRoomClient {
     this.lastSleepingFlag = Boolean(cleanPayload.isSleeping);
     this.lastCharacter = cleanPayload.character;
     this.lastDwarfFlag = isDwarf;
+    this.lastSheepFlag = isSheep;
     this.lastCarryingId = carryingId;
     this.lastCarriedById = carriedById;
     this.lastPunchActive = punchActive;
@@ -4758,6 +4779,15 @@ export class OnlineRoomClient {
       pullX: clampNum(pullX, -950, 950),
       pullZ: clampNum(pullZ, -950, 950),
     });
+  }
+
+  public sendSheepCast(targetId: string, durationSec = 20) {
+    const clean = {
+      targetId: String(targetId || '').slice(0, 80),
+      durationSec: clampNum(durationSec, 1, 60),
+    };
+    this.broadcastP2P('sheep:cast', clean, true);
+    this.emitEvent('sheep:cast', clean);
   }
 
   public sendTagStop() {

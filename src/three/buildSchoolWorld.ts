@@ -2404,6 +2404,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   const restoreAllCulled = () => {
     for (let i = 0; i < cullEntries.length; i++) {
       const e = cullEntries[i];
+      if (e.obj.userData?.collected) continue;
       if (!e.obj.visible && e.baseVis) e.obj.visible = true;
     }
   };
@@ -2462,7 +2463,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       player2Z !== undefined;
     for (let i = 0; i < cullEntries.length; i++) {
       const e = cullEntries[i];
-      if (!e.baseVis) continue;
+      if (!e.baseVis || e.obj.userData?.collected) continue;
       let vis = isVisibleToCamera(e, camX, camZ, fwdX, fwdZ, playerX, playerZ);
       if (!vis && hasCam2) {
         vis = isVisibleToCamera(e, cam2X, cam2Z, fwd2X, fwd2Z, player2X, player2Z);
