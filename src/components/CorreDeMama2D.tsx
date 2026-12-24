@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Volume2, VolumeX } from 'lucide-react';
+import type { CharacterId } from '../three/buildBlackDogModel';
+import { drawFighterSprite32, type FighterPose } from '../utils/fighterSprites32';
 
 export interface CorreMamaRemotePeer {
   id: string;
   name: string;
+  character?: CharacterId;
   progress: number;
   y: number;
   hp: number;
@@ -14,11 +17,15 @@ export interface CorreMamaRemotePeer {
 
 export interface CorreDeMama2DProps {
   playerName: string;
+  p1Character: CharacterId;
+  p2Character: CharacterId;
+  p2Name?: string;
   isOnline: boolean;
   sfxEnabled: boolean;
   volume: number;
   remotePeersRef: React.MutableRefObject<Record<string, CorreMamaRemotePeer>>;
   onSendState?: (state: {
+    character?: CharacterId;
     progress: number;
     y: number;
     hp: number;
@@ -164,7 +171,7 @@ interface ObstacleItem {
   h: number;
   kind: string;
   zoneId: string;
-  high: boolean; // requires ducking
+  high: boolean;
   hit: boolean;
   pickedByMom: boolean;
   label: string;
@@ -200,7 +207,6 @@ interface Particle {
   vy: number;
   size: number;
   color: string;
-  alpha: number;
   life: number;
   maxLife: number;
   kind: 'smoke' | 'spark' | 'heart' | 'dust' | 'fizz';
@@ -213,7 +219,6 @@ function getZoneAt(worldX: number): ZoneDef {
   return ZONES[ZONES.length - 1];
 }
 
-// Lightweight procedural Web Audio helper (no external assets)
 function makeSoundPlayer() {
   let ctx: AudioContext | null = null;
   const ensure = () => {
@@ -291,22 +296,22 @@ function buildCourseData(): { obstacles: ObstacleItem[]; powerUps: PowerUpItem[]
     habitacion: [
       { kind: 'toys', label: 'Juguetes', w: 46, h: 36, high: false, color: '#ec4899', accent: '#fde047' },
       { kind: 'laundry', label: 'Ropa', w: 50, h: 46, high: false, color: '#8b5cf6', accent: '#e9d5ff' },
-      { kind: 'pillow', label: 'Almohada', w: 54, h: 32, high: true, color: '#f8fafc', accent: '#93c5fd' },
+      { kind: 'pillow', label: 'Almohada', w: 58, h: 30, high: true, color: '#f8fafc', accent: '#93c5fd' },
     ],
     calle: [
       { kind: 'cone', label: 'Cono', w: 36, h: 48, high: false, color: '#f97316', accent: '#ffffff' },
       { kind: 'trash', label: 'Bote', w: 46, h: 54, high: false, color: '#475569', accent: '#94a3b8' },
-      { kind: 'cable', label: 'Rama', w: 66, h: 28, high: true, color: '#334155', accent: '#22c55e' },
+      { kind: 'cable', label: 'Rama', w: 68, h: 28, high: true, color: '#334155', accent: '#22c55e' },
     ],
     escuela: [
       { kind: 'desk', label: 'Pupitre', w: 58, h: 46, high: false, color: '#b45309', accent: '#d97706' },
       { kind: 'backpack', label: 'Mochila', w: 42, h: 40, high: false, color: '#2563eb', accent: '#facc15' },
-      { kind: 'banner', label: 'Bandera', w: 64, h: 30, high: true, color: '#16a34a', accent: '#ffffff' },
+      { kind: 'banner', label: 'Bandera', w: 66, h: 30, high: true, color: '#16a34a', accent: '#ffffff' },
     ],
     hospital: [
       { kind: 'stretcher', label: 'Camilla', w: 72, h: 46, high: false, color: '#e2e8f0', accent: '#38bdf8' },
       { kind: 'wetfloor', label: 'Piso mojado', w: 38, h: 44, high: false, color: '#facc15', accent: '#1e293b' },
-      { kind: 'lamp', label: 'Lámpara', w: 64, h: 28, high: true, color: '#bae6fd', accent: '#ef4444' },
+      { kind: 'lamp', label: 'Lámpara', w: 66, h: 28, high: true, color: '#bae6fd', accent: '#ef4444' },
     ],
     bomberos: [
       { kind: 'hydrant', label: 'Hidrante', w: 36, h: 52, high: false, color: '#dc2626', accent: '#fde047' },
@@ -328,13 +333,13 @@ function buildCourseData(): { obstacles: ObstacleItem[]; powerUps: PowerUpItem[]
   for (let zi = 0; zi < ZONES.length; zi++) {
     const z = ZONES[zi];
     const items = zoneCatalog[z.id];
-    const startOffset = zi === 0 ? 340 : 120;
+    const startOffset = zi === 0 ? 360 : 120;
     for (let x = z.start + startOffset; x < z.end - 130; x += 225) {
       const pick = items[(oid * 7 + zi * 3) % items.length];
       obstacles.push({
         id: oid++,
         x: x + ((oid * 37) % 45),
-        y: pick.high ? 58 : 0,
+        y: pick.high ? 62 : 0,
         w: pick.w,
         h: pick.h,
         kind: pick.kind,
@@ -346,12 +351,11 @@ function buildCourseData(): { obstacles: ObstacleItem[]; powerUps: PowerUpItem[]
         color: pick.color,
         accent: pick.accent,
       });
-      // Scatter sodas (speed) and pizzas (heal) along the run
       if (oid % 3 === 0) {
         powerUps.push({
           id: pid++,
           x: x + 112,
-          y: pid % 2 === 0 ? 78 : 26,
+          y: pid % 2 === 0 ? 82 : 28,
           kind: pid % 2 === 0 ? 'soda' : 'pizza',
           collected: false,
         });
@@ -363,6 +367,9 @@ function buildCourseData(): { obstacles: ObstacleItem[]; powerUps: PowerUpItem[]
 
 export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
   playerName,
+  p1Character,
+  p2Character,
+  p2Name = 'Amigo',
   isOnline,
   sfxEnabled,
   volume,
@@ -383,6 +390,33 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
     slowed: false,
     momDist: 160,
   });
+
+  // Store ALL changing props & callbacks in refs so the game loop NEVER resets on parent re-render!
+  const propsRef = useRef({
+    playerName,
+    p1Character,
+    p2Character,
+    p2Name,
+    isOnline,
+    volume,
+    onSendState,
+    onSendWin,
+    onWinReward,
+  });
+  useEffect(() => {
+    propsRef.current = {
+      playerName,
+      p1Character,
+      p2Character,
+      p2Name,
+      isOnline,
+      volume,
+      onSendState,
+      onSendWin,
+      onWinReward,
+    };
+  }, [playerName, p1Character, p2Character, p2Name, isOnline, volume, onSendState, onSendWin, onWinReward]);
+
   const inputRef = useRef({ jump: false, duck: false, dash: false });
   const phaseRef = useRef<'intro' | 'playing' | 'ending' | 'victory' | 'gameover'>('intro');
   const mutedRef = useRef(!sfxEnabled);
@@ -397,6 +431,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
     phaseRef.current = phase;
   }, [phase]);
 
+  // Run simulation ONCE per mount — fixes the dinner-table freeze caused by inline parent callbacks!
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -405,7 +440,6 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
 
     const sound = makeSoundPlayer();
 
-    // Prebaked radial glow sprite cache (zero runtime shadowBlur cost!)
     const makeGlowSprite = (innerColor: string, midColor: string, size = 128) => {
       const c = document.createElement('canvas');
       c.width = size;
@@ -427,7 +461,6 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
     const glowGold = makeGlowSprite('rgba(255,235,120,0.78)', 'rgba(250,204,21,0.24)', 160);
     const glowPink = makeGlowSprite('rgba(255,175,215,0.72)', 'rgba(244,114,182,0.2)', 160);
 
-    // Prebaked star field
     const stars = Array.from({ length: 68 }, (_, i) => ({
       x: (i * 197.3) % 1000,
       y: (i * 73.1) % 300,
@@ -435,7 +468,6 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       tw: i * 0.9,
     }));
 
-    // Mutable game simulation state
     let course = buildCourseData();
     let introTimer = 0;
     let endingTimer = 0;
@@ -456,16 +488,15 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       invuln: 0,
       dashCd: 0,
       runCycle: 0,
+      hurtFlash: 0,
     };
     const mom = {
       x: -20,
       y: 0,
       throwCd: 3.2,
       pickTimer: 0,
-      angryLevel: 1,
       runCycle: 0,
     };
-    // Solo friendly AI teammate so cooperative feel is always lively even offline
     const buddy = {
       x: 120,
       y: 0,
@@ -498,13 +529,13 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         invuln: 0,
         dashCd: 0,
         runCycle: 0,
+        hurtFlash: 0,
       });
       Object.assign(mom, {
         x: -10,
         y: 0,
         throwCd: 3.2,
         pickTimer: 0,
-        angryLevel: 1,
         runCycle: 0,
       });
       buddy.x = 126;
@@ -542,7 +573,6 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           vy: Math.sin(ang) * spd - (kind === 'smoke' || kind === 'heart' ? 75 : 30),
           size: kind === 'smoke' ? 8 + Math.random() * 10 : kind === 'heart' ? 10 + Math.random() * 6 : 4 + Math.random() * 4,
           color,
-          alpha: 1,
           life: 0,
           maxLife: kind === 'smoke' || kind === 'heart' ? 0.9 + Math.random() * 0.5 : 0.45 + Math.random() * 0.3,
           kind,
@@ -557,7 +587,8 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       h: number,
       r: number,
       fill: string,
-      stroke?: string
+      stroke?: string,
+      lw = 2
     ) => {
       ctx.beginPath();
       ctx.moveTo(x + r, y);
@@ -574,260 +605,468 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       ctx.fill();
       if (stroke) {
         ctx.strokeStyle = stroke;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = lw;
         ctx.stroke();
       }
     };
 
-    const drawPlayerChar = (
+    // Draw the REAL existing playable characters from fighterSprites32.ts!
+    const drawPlayableKid = (
       sx: number,
       sy: number,
+      character: CharacterId,
+      pose: FighterPose,
       scale: number,
-      runPhase: number,
-      ducking: boolean,
-      shirtColor: string,
+      animTime: number,
+      facing: 1 | -1,
       label: string,
       boosted: boolean,
-      invulnFlash: boolean
+      hurtFlash: boolean,
+      invulnBlink: boolean
     ) => {
-      if (invulnFlash) ctx.globalAlpha = 0.55;
       ctx.save();
       ctx.translate(sx, sy);
-      ctx.scale(scale, scale);
-
-      if (boosted) {
-        ctx.drawImage(glowCyan, -46, -68, 92, 92);
-      }
-
-      const legSwing = Math.sin(runPhase * 12) * 14;
-      const bodyH = ducking ? 18 : 28;
-      const headY = ducking ? -28 : -44;
 
       // Ground shadow
       ctx.fillStyle = 'rgba(0,0,0,0.38)';
       ctx.beginPath();
-      ctx.ellipse(0, 2, 18, 5, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 2, 22 * scale * 1.9, 6 * scale * 1.6, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Legs
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 6;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-4, -14);
-      ctx.lineTo(-4 + (ducking ? 12 : legSwing), -2);
-      ctx.moveTo(4, -14);
-      ctx.lineTo(4 - (ducking ? 10 : legSwing), -2);
-      ctx.stroke();
+      if (boosted) {
+        ctx.drawImage(glowCyan, -54, -84, 108, 108);
+      }
 
-      // Body
-      drawRoundedRect(-11, headY + 12, 22, bodyH, 7, shirtColor, '#0f172a');
-
-      // Arm swinging
-      ctx.strokeStyle = '#fbd3a7';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(6, headY + 19);
-      ctx.lineTo(14 - legSwing * 0.5, headY + 29);
-      ctx.stroke();
-
-      // Head
-      ctx.fillStyle = '#fbd3a7';
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.arc(0, headY, 13, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Hair cap
-      ctx.fillStyle = '#3b2416';
-      ctx.beginPath();
-      ctx.arc(0, headY - 3, 13, Math.PI, Math.PI * 2);
-      ctx.fill();
-
-      // Determined / scared eye
-      ctx.fillStyle = '#0f172a';
-      ctx.beginPath();
-      ctx.arc(5, headY - 1, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-      // Mouth open running
-      ctx.fillStyle = '#dc2626';
-      ctx.beginPath();
-      ctx.arc(6, headY + 5, 2.4, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Floating name tag
-      ctx.font = 'bold 10px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(15,23,42,0.72)';
-      const tw = Math.max(36, ctx.measureText(label).width + 10);
-      drawRoundedRect(-tw / 2, headY - 32, tw, 15, 5, 'rgba(15,23,42,0.78)');
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(label, 0, headY - 21);
-
+      if (invulnBlink) ctx.globalAlpha = 0.58;
+      ctx.save();
+      ctx.scale(scale, scale);
+      drawFighterSprite32(
+        ctx,
+        character,
+        pose,
+        0,
+        animTime,
+        facing,
+        false,
+        hurtFlash,
+        boosted,
+        boosted ? 0.55 : 0
+      );
       ctx.restore();
       ctx.globalAlpha = 1;
+
+      // Floating name pill
+      const tagY = -(pose === 'crouch' ? 140 : 196) * scale - 10;
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      const tw = Math.max(38, ctx.measureText(label).width + 12);
+      drawRoundedRect(-tw / 2, tagY - 12, tw, 15, 5, 'rgba(15,23,42,0.82)', 'rgba(255,255,255,0.28)', 1);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(label, 0, tagY - 1);
+
+      ctx.restore();
     };
 
+    // High-detail 2D Mom illustrated directly from the attached photo:
+    // - Long silky dark espresso-brown/black hair (flows past chest; flies up electrified when angry!)
+    // - Warm medium tan skin tone + delicate small beauty marks
+    // - Distinctive black rectangular-rounded glasses with CRIMSON/REDDISH inner frame lining & silver temple bars!
+    // - Almond dark eyes with winged black eyeliner + arched natural brows
+    // - Full dusty-rose / mauve-nude lips
+    // - Black t-shirt with distressed white/gray graphic print + dark jeans
     const drawMom = (
       sx: number,
       sy: number,
       scale: number,
-      angryAmount: number, // 0 happy -> 1 super furious!
+      angryAmount: number, // 0 happy/calm -> 1 furious!
       runPhase: number,
       picking: boolean,
-      holdingDrawing: boolean,
+      facing: 1 | -1,
       time: number
     ) => {
       ctx.save();
       ctx.translate(sx, sy);
-      ctx.scale(scale, scale);
+      ctx.scale(facing * scale, scale);
 
-      // Fiery aura when angry!
-      if (angryAmount > 0.35) {
-        ctx.globalAlpha = Math.min(0.9, angryAmount);
-        ctx.drawImage(glowRed, -70, -108, 140, 140);
+      // Atmospheric aura
+      if (angryAmount > 0.3) {
+        ctx.globalAlpha = Math.min(0.85, angryAmount);
+        ctx.drawImage(glowRed, -82, -138, 164, 164);
         ctx.globalAlpha = 1;
       } else {
-        ctx.drawImage(glowPink, -56, -96, 112, 112);
+        ctx.drawImage(glowPink, -66, -126, 132, 132);
       }
 
-      const bend = picking ? 0.38 : angryAmount > 0.6 ? 0.14 : 0;
-      const swing = holdingDrawing ? 0 : Math.sin(runPhase * 13) * 16;
-
-      // Shadow
+      // Ground shadow
       ctx.fillStyle = 'rgba(0,0,0,0.42)';
       ctx.beginPath();
-      ctx.ellipse(0, 2, 24, 6, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 2, 28, 7, 0, 0, Math.PI * 2);
       ctx.fill();
 
+      const bend = picking ? 0.36 : angryAmount > 0.55 ? 0.1 : 0;
+      const swing = runPhase === 0 ? 0 : Math.sin(runPhase * 13) * 18;
+      const bob = runPhase === 0 ? Math.sin(time * 2.5) * 1.4 : Math.abs(Math.cos(runPhase * 13)) * -4.5;
+
+      // Skin color smoothly shifts from warm medium tan (#d8a982) -> vivid angry crimson red!
+      const rCol = Math.round(216 + (236 - 216) * angryAmount);
+      const gCol = Math.round(169 + (48 - 169) * angryAmount);
+      const bCol = Math.round(130 + (54 - 130) * angryAmount);
+      const skinColor = `rgb(${rCol},${gCol},${bCol})`;
+      const skinShadow = `rgb(${Math.max(0, rCol - 32)},${Math.max(0, gCol - 28)},${Math.max(0, bCol - 26)})`;
+
       ctx.save();
+      ctx.translate(0, bob);
       ctx.rotate(bend);
 
-      // Legs
-      ctx.strokeStyle = '#1f2937';
-      ctx.lineWidth = 7;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-6, -18);
-      ctx.lineTo(-6 + swing, -2);
-      ctx.moveTo(6, -18);
-      ctx.lineTo(6 - swing, -2);
-      ctx.stroke();
-
-      // Dress / apron
-      drawRoundedRect(-16, -54, 32, 38, 10, '#be185d', '#0f172a');
-      drawRoundedRect(-11, -50, 22, 32, 6, '#f8fafc', '#cbd5e1');
-
-      // Electrified rising hair spikes!
-      ctx.fillStyle = '#29150d';
-      ctx.strokeStyle = '#0f172a';
+      // --- BACK LAYER: Long flowing dark espresso-black hair ---
+      const hairDark = '#1a110f';
+      const hairMid = '#2d1e1a';
+      const hairShine = '#4a352f';
+      ctx.fillStyle = hairDark;
+      ctx.strokeStyle = '#0c0706';
       ctx.lineWidth = 2;
-      if (angryAmount > 0.25) {
-        const spikeLen = 10 + angryAmount * 22;
+
+      if (angryAmount < 0.35) {
+        // Long glossy hair cascading smoothly over back & past chest (just like photo!)
+        const sway = Math.sin(time * 3.2) * 3;
         ctx.beginPath();
-        for (let i = -3; i <= 3; i++) {
-          const bx = i * 5.2;
-          const by = -76;
-          const jitter = Math.sin(time * 28 + i * 2.1) * 4 * angryAmount;
-          ctx.moveTo(bx - 5, by + 6);
-          ctx.lineTo(bx + jitter, by - spikeLen - (i % 2 === 0 ? 7 : 0));
-          ctx.lineTo(bx + 5, by + 6);
-        }
+        ctx.moveTo(-22, -98);
+        ctx.bezierCurveTo(-34, -70, -34 + sway, -38, -28 + sway, -18);
+        ctx.quadraticCurveTo(-18, -10, -10, -18);
+        ctx.lineTo(14, -18);
+        ctx.quadraticCurveTo(26, -12, 30 + sway * 0.6, -24);
+        ctx.bezierCurveTo(34, -48, 30, -76, 22, -98);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-      } else {
+
+        // Silky hair shine ribbons
+        ctx.strokeStyle = hairShine;
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.arc(0, -70, 17, Math.PI, Math.PI * 2);
+        ctx.moveTo(-18, -82);
+        ctx.quadraticCurveTo(-24, -55, -20 + sway * 0.5, -28);
+        ctx.moveTo(19, -78);
+        ctx.quadraticCurveTo(24, -54, 21 + sway * 0.4, -30);
+        ctx.stroke();
+      } else {
+        // Electrified rising long dark hair bursting upward & flaring out!
+        const lift = angryAmount;
+        ctx.beginPath();
+        ctx.moveTo(-24, -84);
+        const spikes = 9;
+        for (let i = 0; i <= spikes; i++) {
+          const t = i / spikes;
+          const sxp = -34 + t * 68;
+          const midWave = i % 2 === 0 ? -18 - lift * 30 : -4 - lift * 12;
+          const jitter = Math.sin(time * 28 + i * 1.9) * 5 * lift;
+          ctx.lineTo(sxp + jitter, -94 + midWave);
+        }
+        ctx.lineTo(24, -84);
+        ctx.quadraticCurveTo(34, -64, 28, -42);
+        ctx.lineTo(-28, -42);
+        ctx.quadraticCurveTo(-34, -64, -24, -84);
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
+
+        // Electric yellow arcs crackling around hair
+        if (angryAmount > 0.6) {
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 2;
+          [-26, 0, 26].forEach((ax, ai) => {
+            const jy = Math.sin(time * 32 + ai * 2.4) * 6;
+            ctx.beginPath();
+            ctx.moveTo(ax, -104);
+            ctx.lineTo(ax - 6, -118 + jy);
+            ctx.lineTo(ax + 4, -124 + jy);
+            ctx.stroke();
+          });
+        }
       }
 
-      // Face color smoothly blends warm peach -> crimson angry red!
-      const rCol = Math.round(251 + (235 - 251) * angryAmount);
-      const gCol = Math.round(211 + (38 - 211) * angryAmount);
-      const bCol = Math.round(167 + (48 - 167) * angryAmount);
-      ctx.fillStyle = `rgb(${rCol},${gCol},${bCol})`;
+      // --- LEGS (Dark fitted jeans + dark sneakers) ---
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 11;
+      ctx.strokeStyle = '#1f2937';
       ctx.beginPath();
-      ctx.arc(0, -68, 16, 0, Math.PI * 2);
+      ctx.moveTo(-7, -30);
+      ctx.lineTo(-7 + swing, -4);
+      ctx.moveTo(7, -30);
+      ctx.lineTo(7 - swing, -4);
+      ctx.stroke();
+      // Sneakers
+      ctx.fillStyle = '#0f172a';
+      drawRoundedRect(-14 + swing, -7, 16, 8, 3, '#0f172a', '#475569', 1.2);
+      drawRoundedRect(-1 - swing, -7, 16, 8, 3, '#0f172a', '#475569', 1.2);
+
+      // --- TORSO: Black graphic t-shirt (exact look from photo!) ---
+      ctx.save();
+      drawRoundedRect(-20, -68, 40, 42, 10, '#16161c', '#09090b', 2);
+      // Crew neck collar
+      ctx.strokeStyle = '#2d2d36';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, -68, 9, 0.1, Math.PI - 0.1);
+      ctx.stroke();
+      // Distressed white/gray graphic lines across shirt front (inspired by photo!)
+      ctx.strokeStyle = 'rgba(203,213,225,0.68)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(-6, -42, 9, Math.PI * 0.9, Math.PI * 1.9);
+      ctx.moveTo(-12, -37);
+      ctx.lineTo(8, -37);
+      ctx.moveTo(-10, -32);
+      ctx.lineTo(12, -32);
+      ctx.stroke();
+      ctx.restore();
+
+      // Back arm
+      ctx.strokeStyle = skinShadow;
+      ctx.lineWidth = 7.5;
+      ctx.beginPath();
+      ctx.moveTo(-14, -60);
+      ctx.lineTo(-22 - swing * 0.45, -42);
+      ctx.stroke();
+
+      // Neck
+      ctx.fillStyle = skinShadow;
+      ctx.fillRect(-6, -74, 12, 10);
+
+      // --- HEAD (Oval/heart-shaped portrait likeness!) ---
+      ctx.fillStyle = skinColor;
+      ctx.strokeStyle = '#3b241c';
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      ctx.moveTo(-19, -98);
+      ctx.bezierCurveTo(-21, -79, -12, -68, 0, -66);
+      ctx.bezierCurveTo(13, -68, 22, -79, 20, -98);
+      ctx.bezierCurveTo(19, -114, -18, -114, -19, -98);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Steam puffing out of BOTH ears when angry
-      if (angryAmount > 0.45) {
+      // Subtle warm blush on cheeks (soft rose when happy/calm!)
+      ctx.fillStyle =
+        angryAmount > 0.4
+          ? `rgba(255,60,60,${0.32 * angryAmount})`
+          : 'rgba(225,130,130,0.28)';
+      ctx.beginPath();
+      ctx.ellipse(-10, -83, 6, 3.6, 0, 0, Math.PI * 2);
+      ctx.ellipse(11, -83, 6, 3.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Steam puffing out of BOTH ears when angry!
+      if (angryAmount > 0.42) {
         [-1, 1].forEach((side) => {
-          const puffOff = (time * 38) % 24;
-          ctx.fillStyle = `rgba(255,255,255,${Math.max(0.1, 0.85 - puffOff / 28)})`;
+          const puffOff = (time * 40) % 26;
+          ctx.fillStyle = `rgba(255,255,255,${Math.max(0.12, 0.9 - puffOff / 28)})`;
           ctx.beginPath();
-          ctx.arc(side * (19 + puffOff * 0.85), -68 - puffOff * 0.25, 5 + puffOff * 0.28, 0, Math.PI * 2);
+          ctx.arc(side * (23 + puffOff * 0.85), -88 - puffOff * 0.3, 5 + puffOff * 0.3, 0, Math.PI * 2);
           ctx.fill();
           ctx.beginPath();
-          ctx.arc(side * (26 + puffOff * 0.9), -71 - puffOff * 0.4, 3.5 + puffOff * 0.22, 0, Math.PI * 2);
+          ctx.arc(side * (31 + puffOff * 0.95), -93 - puffOff * 0.42, 3.5 + puffOff * 0.2, 0, Math.PI * 2);
           ctx.fill();
         });
       }
 
-      // Facial expressions: furious brows vs happy tender eyes
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 2.6;
-      if (angryAmount > 0.4) {
+      // Hair crown & soft off-center part framing forehead & sides (very faithful to photo!)
+      ctx.fillStyle = hairMid;
+      ctx.strokeStyle = '#0f0908';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-20, -96);
+      ctx.bezierCurveTo(-22, -112, -8, -119, 3, -117);
+      ctx.bezierCurveTo(16, -116, 23, -108, 21, -94);
+      ctx.quadraticCurveTo(17, -104, 1, -109);
+      ctx.quadraticCurveTo(-13, -105, -20, -96);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Side hair strands falling beside shoulders when calm
+      if (angryAmount < 0.45) {
+        ctx.fillStyle = hairDark;
         ctx.beginPath();
-        ctx.moveTo(-9, -76);
-        ctx.lineTo(-2, -71);
-        ctx.moveTo(9, -76);
-        ctx.lineTo(2, -71);
-        ctx.stroke();
-        // Glowing yellow angry eyes
-        ctx.fillStyle = '#fef08a';
-        ctx.beginPath();
-        ctx.arc(-5, -69, 3, 0, Math.PI * 2);
-        ctx.arc(6, -69, 3, 0, Math.PI * 2);
+        ctx.moveTo(-20, -95);
+        ctx.quadraticCurveTo(-27, -75, -22, -52);
+        ctx.lineTo(-14, -52);
+        ctx.quadraticCurveTo(-21, -74, -17, -93);
+        ctx.closePath();
         ctx.fill();
-        // Shouting mouth
-        drawRoundedRect(-5, -63, 12, 8, 3, '#7f1d1d', '#0f172a');
+        ctx.beginPath();
+        ctx.moveTo(20, -94);
+        ctx.quadraticCurveTo(28, -74, 24, -52);
+        ctx.lineTo(15, -52);
+        ctx.quadraticCurveTo(22, -73, 17, -92);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Soft arched eyebrows (tilt sharply down behind glasses when angry!)
+      ctx.strokeStyle = '#241815';
+      ctx.lineWidth = 1.9;
+      if (angryAmount > 0.45) {
+        ctx.beginPath();
+        ctx.moveTo(-14, -100);
+        ctx.lineTo(-3, -95);
+        ctx.moveTo(15, -100);
+        ctx.lineTo(4, -95);
+        ctx.stroke();
       } else {
-        // Sweet tender smile + blushing cheeks
-        ctx.fillStyle = 'rgba(244,114,182,0.5)';
         ctx.beginPath();
-        ctx.arc(-9, -65, 4, 0, Math.PI * 2);
-        ctx.arc(9, -65, 4, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(-5, -70, 2.5, Math.PI, Math.PI * 2);
-        ctx.arc(5, -70, 2.5, Math.PI, Math.PI * 2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(0, -64, 5, 0.15, Math.PI - 0.15);
+        ctx.moveTo(-15, -97);
+        ctx.quadraticCurveTo(-9, -101, -3, -98);
+        ctx.moveTo(4, -98);
+        ctx.quadraticCurveTo(10, -101, 16, -97);
         ctx.stroke();
       }
 
-      // Arm with iconic CHANCLA raised when angry!
-      const armAng = angryAmount > 0.4 ? -1.1 + Math.sin(runPhase * 15) * 0.45 : 0.2;
+      // Almond eyes + distinctive WINGED BLACK EYELINER!
+      if (angryAmount > 0.45) {
+        // Intense furious eyes glowing slightly
+        ctx.fillStyle = '#fff9db';
+        ctx.beginPath();
+        ctx.ellipse(-8, -90, 4.4, 3.3, 0, 0, Math.PI * 2);
+        ctx.ellipse(9, -90, 4.4, 3.3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1b110f';
+        ctx.beginPath();
+        ctx.arc(-7, -90, 2.3, 0, Math.PI * 2);
+        ctx.arc(10, -90, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Warm dark almond eyes with signature winged liner
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(-8, -90, 4.2, 2.8, 0, 0, Math.PI * 2);
+        ctx.ellipse(9, -90, 4.2, 2.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1e1614';
+        ctx.beginPath();
+        ctx.arc(-7.6, -90, 2.1, 0, Math.PI * 2);
+        ctx.arc(9.4, -90, 2.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(-8.3, -90.8, 0.75, 0, Math.PI * 2);
+        ctx.arc(8.7, -90.8, 0.75, 0, Math.PI * 2);
+        ctx.fill();
+        // Winged eyeliner flicks!
+        ctx.strokeStyle = '#09090b';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-12.5, -90.5);
+        ctx.quadraticCurveTo(-8, -93.6, -4, -90.5);
+        ctx.moveTo(-12.5, -90.5);
+        ctx.lineTo(-14.8, -92.3);
+        ctx.moveTo(5, -90.5);
+        ctx.quadraticCurveTo(9, -93.6, 13.5, -90.5);
+        ctx.moveTo(13.5, -90.5);
+        ctx.lineTo(15.8, -92.3);
+        ctx.stroke();
+      }
+
+      // --- ICONIC GLASSES from the photo! ---
+      // Black thick outer rectangular-rounded frame + CRIMSON/REDDISH inner rim lining + silver temple bars!
+      const drawLensFrame = (lx: number, ly: number, lw: number, lh: number) => {
+        // Subtle glossy lens tint
+        ctx.fillStyle = 'rgba(235,248,255,0.16)';
+        drawRoundedRect(lx, ly, lw, lh, 4, 'rgba(235,248,255,0.14)');
+        // Red/rose inner rim lining (distinctive detail from photo!)
+        drawRoundedRect(lx + 1, ly + 1, lw - 2, lh - 2, 3.5, 'rgba(0,0,0,0)', '#c24952', 1.4);
+        // Thick black outer frame
+        drawRoundedRect(lx, ly, lw, lh, 4, 'rgba(0,0,0,0)', '#141418', 2.6);
+        // Diagonal lens reflection highlight
+        ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(lx + 2.5, ly + lh - 3);
+        ctx.lineTo(lx + 6, ly + 2.5);
+        ctx.stroke();
+      };
+      drawLensFrame(-16.5, -95.5, 15.5, 11.5);
+      drawLensFrame(1.8, -95.5, 15.5, 11.5);
+      // Nose bridge
+      ctx.strokeStyle = '#141418';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-1, -91.5);
+      ctx.quadraticCurveTo(0.4, -93.2, 1.8, -91.5);
+      ctx.stroke();
+      // Tiny silver temple hinge bars on outer corners (exact match!)
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(-18.6, -93, 2, 4.2);
+      ctx.fillRect(17.4, -93, 2, 4.2);
+
+      // Soft rounded nose
+      ctx.strokeStyle = skinShadow;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0.5, -88);
+      ctx.lineTo(2.4, -81.5);
+      ctx.quadraticCurveTo(0.4, -80, -2.1, -81.5);
+      ctx.stroke();
+
+      // Tiny beauty marks / freckles (subtle likeness detail!)
+      ctx.fillStyle = 'rgba(72,42,28,0.52)';
+      ctx.beginPath();
+      ctx.arc(3.5, -78.2, 0.7, 0, Math.PI * 2);
+      ctx.arc(-2.6, -69.6, 0.75, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Full dusty-rose / mauve-nude lips (signature look!) OR shouting mouth when furious
+      if (angryAmount > 0.45) {
+        drawRoundedRect(-6.5, -77.5, 14, 8.5, 3.5, '#7f1d1d', '#3b0a0a', 1.5);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-4.5, -76.5, 10, 2.5);
+      } else {
+        // Upper lip Cupid's bow
+        ctx.fillStyle = '#bc7b71';
+        ctx.strokeStyle = '#7c4740';
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.moveTo(-6, -74.5);
+        ctx.quadraticCurveTo(-2.5, -77.6, 0.4, -76.0);
+        ctx.quadraticCurveTo(3.2, -77.6, 6.8, -74.5);
+        ctx.quadraticCurveTo(0.4, -70.6, -6, -74.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Lip gloss line
+        ctx.strokeStyle = 'rgba(255,232,226,0.45)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(-3.2, -73.2);
+        ctx.quadraticCurveTo(0.4, -71.8, 3.8, -73.2);
+        ctx.stroke();
+      }
+
+      // Front arm with iconic CHANCLA raised when angry!
+      const armAng = angryAmount > 0.4 ? -1.05 + Math.sin(runPhase * 15) * 0.42 : 0.25;
       ctx.save();
-      ctx.translate(10, -48);
+      ctx.translate(15, -60);
       ctx.rotate(armAng);
-      ctx.strokeStyle = `rgb(${rCol},${gCol},${bCol})`;
-      ctx.lineWidth = 6;
+      ctx.strokeStyle = skinColor;
+      ctx.lineWidth = 7.5;
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.lineTo(20, -4);
       ctx.stroke();
       if (angryAmount > 0.4) {
-        // Flip-flop (CHANCLA)
+        // Detailed Flip-Flop (CHANCLA)
         ctx.fillStyle = '#38bdf8';
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.ellipse(26, -6, 12, 5.5, -0.35, 0, Math.PI * 2);
+        ctx.ellipse(26, -6, 13, 6, -0.35, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.strokeStyle = '#fde047';
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.moveTo(22, -4);
-        ctx.lineTo(30, -8);
+        ctx.moveTo(21, -4);
+        ctx.lineTo(31, -8);
         ctx.stroke();
       }
       ctx.restore();
@@ -841,8 +1080,6 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       ctx.translate(sx, sy);
       ctx.drawImage(glowGold, -58 * glowScale, -58 * glowScale, 116 * glowScale, 116 * glowScale);
       drawRoundedRect(-22, -28, 44, 54, 4, '#fffdf5', '#d97706');
-      // Cute child's crayon drawing of family + heart!
-      ctx.strokeStyle = '#ec4899';
       ctx.fillStyle = '#ec4899';
       ctx.beginPath();
       ctx.arc(-5, -14, 5, 0, Math.PI * 2);
@@ -853,7 +1090,6 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       ctx.lineTo(0, -1);
       ctx.lineTo(10, -13);
       ctx.fill();
-      // Little stick family
       ctx.strokeStyle = '#2563eb';
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -871,82 +1107,120 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
     };
 
     const renderIntro = (w: number, h: number, time: number) => {
-      // Warm cozy dining room with prebaked pendant lamp glow
+      const cfg = propsRef.current;
       const bg = ctx.createLinearGradient(0, 0, 0, h);
       bg.addColorStop(0, '#19142b');
       bg.addColorStop(1, '#311d29');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, w, h);
 
-      // Window showing night moon
-      drawRoundedRect(w * 0.14, h * 0.14, 110, 120, 8, '#0f172a', '#475569');
-      ctx.drawImage(glowMoon, w * 0.14 + 16, h * 0.14 + 10, 72, 72);
+      // Night window + moon glow
+      drawRoundedRect(w * 0.10, h * 0.13, 108, 120, 8, '#0f172a', '#475569');
+      ctx.drawImage(glowMoon, w * 0.10 + 18, h * 0.13 + 12, 72, 72);
       ctx.fillStyle = '#e2e8f0';
       ctx.beginPath();
-      ctx.arc(w * 0.14 + 52, h * 0.14 + 46, 16, 0, Math.PI * 2);
+      ctx.arc(w * 0.10 + 54, h * 0.13 + 48, 16, 0, Math.PI * 2);
       ctx.fill();
 
-      // Pendant lamp + prebaked warm light pool
+      // Pendant lamp + prebaked warm light cone
       ctx.strokeStyle = '#1e293b';
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.moveTo(w / 2, 0);
-      ctx.lineTo(w / 2, h * 0.22);
+      ctx.lineTo(w / 2, h * 0.21);
       ctx.stroke();
-      ctx.drawImage(glowWarm, w / 2 - 220, h * 0.12, 440, 400);
+      ctx.drawImage(glowWarm, w / 2 - 220, h * 0.10, 440, 400);
       ctx.fillStyle = '#fde68a';
       ctx.beginPath();
-      ctx.arc(w / 2, h * 0.24, 24, Math.PI, Math.PI * 2);
+      ctx.arc(w / 2, h * 0.23, 26, Math.PI, Math.PI * 2);
       ctx.fill();
 
-      const snapT = Math.max(0, Math.min(1, (introTimer - 2.2) / 1.1));
-      if (snapT > 0.25 && !angrySoundPlayed) {
+      const snapT = Math.max(0, Math.min(1, (introTimer - 1.9) / 1.0));
+      if (snapT > 0.2 && !angrySoundPlayed) {
         angrySoundPlayed = true;
-        sound.momAngry(!mutedRef.current, volume);
+        sound.momAngry(!mutedRef.current, cfg.volume);
       }
-
-      // Dramatic red flash when Mom snaps!
       if (snapT > 0.15) {
-        ctx.fillStyle = `rgba(220,38,38,${snapT * 0.26 * (0.7 + Math.sin(time * 22) * 0.3)})`;
+        ctx.fillStyle = `rgba(220,38,38,${snapT * 0.24 * (0.7 + Math.sin(time * 22) * 0.3)})`;
         ctx.fillRect(0, 0, w, h);
       }
 
-      const tableY = h * 0.65;
-      // Family sitting happily around dinner table
-      drawPlayerChar(w * 0.36, tableY - 4, 1.35, 0, false, '#38bdf8', playerName, false, false);
-      drawPlayerChar(w * 0.48, tableY - 4, 1.25, 0, false, '#34d399', 'Hermano', false, false);
-      drawMom(w * 0.65, tableY + 4, 1.48, snapT, snapT * time, false, false, time);
+      const floorY = h * 0.72;
+      const tableY = floorY - 56;
 
-      // Dining table + plates
-      drawRoundedRect(w * 0.26, tableY, w * 0.48, 22, 8, '#78350f', '#451a03');
+      // REAL playable characters (P1 & P2) sitting happily around dinner table!
+      drawPlayableKid(
+        w * 0.31,
+        floorY - 6,
+        cfg.p1Character,
+        snapT > 0.35 ? 'hurt' : 'idle',
+        0.74,
+        time,
+        1,
+        cfg.playerName,
+        false,
+        false,
+        false
+      );
+      drawPlayableKid(
+        w * 0.46,
+        floorY - 6,
+        cfg.p2Character,
+        snapT > 0.35 ? 'hurt' : 'idle',
+        0.72,
+        time + 0.8,
+        1,
+        cfg.p2Name,
+        false,
+        false,
+        false
+      );
+      // Detailed 2D Mom matching attached photo!
+      drawMom(w * 0.67, floorY + 2, 1.38, snapT, snapT > 0.4 ? time : 0, false, -1, time);
+
+      // Dining table in front with plates & dinner food
+      drawRoundedRect(w * 0.24, tableY, w * 0.52, 18, 7, '#78350f', '#451a03', 2.2);
       ctx.fillStyle = '#451a03';
-      ctx.fillRect(w * 0.30, tableY + 22, 16, h * 0.18);
-      ctx.fillRect(w * 0.68, tableY + 22, 16, h * 0.18);
-      [0.37, 0.49, 0.61].forEach((fx) => {
+      ctx.fillRect(w * 0.28, tableY + 18, 14, floorY - tableY - 14);
+      ctx.fillRect(w * 0.70, tableY + 18, 14, floorY - tableY - 14);
+      [0.34, 0.49, 0.64].forEach((fx) => {
         ctx.fillStyle = '#f8fafc';
         ctx.beginPath();
-        ctx.ellipse(w * fx, tableY - 2, 18, 6, 0, 0, Math.PI * 2);
+        ctx.ellipse(w * fx, tableY - 2, 17, 5.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.ellipse(w * fx, tableY - 4, 9, 3, 0, 0, Math.PI * 2);
         ctx.fill();
       });
 
-      // Subtitle card
       const msg =
-        introTimer < 2.2
+        introTimer < 1.9
           ? '🍽️ Cenando felices en familia...'
-          : introTimer < 4.1
+          : introTimer < 3.6
             ? '😡 ¡¿QUÉ HICISTE?! ¡MAMÁ SE ENOJÓ!'
             : '🩴 ¡¡AGARRÓ LA CHANCLA!! ¡¡CORRE!!';
-      drawRoundedRect(w / 2 - 200, h * 0.80, 400, 46, 12, 'rgba(15,23,42,0.82)', snapT > 0.2 ? '#ef4444' : '#fbbf24');
-      ctx.font = 'bold 17px sans-serif';
+      const cardW = Math.min(w - 28, 410);
+      drawRoundedRect(
+        w / 2 - cardW / 2,
+        h * 0.80,
+        cardW,
+        46,
+        12,
+        'rgba(15,23,42,0.86)',
+        snapT > 0.2 ? '#ef4444' : '#fbbf24'
+      );
+      ctx.font = 'bold 16px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = snapT > 0.2 ? '#fde047' : '#ffffff';
       ctx.fillText(msg, w / 2, h * 0.80 + 29);
     };
 
     const renderEnding = (w: number, h: number, time: number) => {
+      const cfg = propsRef.current;
       if (!endSoundPlayed) {
         endSoundPlayed = true;
-        sound.endingSweet(!mutedRef.current, volume);
+        sound.endingSweet(!mutedRef.current, cfg.volume);
       }
       const sweetT = Math.min(1, endingTimer / 2.8);
       const bg = ctx.createLinearGradient(0, 0, 0, h);
@@ -959,13 +1233,10 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       ctx.fillStyle = '#252630';
       ctx.fillRect(0, h * 0.72, w, h * 0.28);
 
-      // Show player holding drawing out to Mom
-      drawPlayerChar(w * 0.40, h * 0.72, 1.45, 0, false, '#38bdf8', playerName, false, false);
-      drawDrawingProp(w * 0.49, h * 0.57 + Math.sin(time * 4) * 4, 1.15);
-      // Mom's angry level drops smoothly from 1 -> 0!
-      drawMom(w * 0.62, h * 0.72, 1.55, Math.max(0, 1 - sweetT * 1.15), 0, false, true, time);
+      drawPlayableKid(w * 0.36, h * 0.72, cfg.p1Character, 'victory', 0.84, time, 1, cfg.playerName, false, false, false);
+      drawDrawingProp(w * 0.48, h * 0.56 + Math.sin(time * 4) * 4, 1.15);
+      drawMom(w * 0.65, h * 0.72, 1.48, Math.max(0, 1 - sweetT * 1.15), 0, false, -1, time);
 
-      // Floating tender hearts!
       if (Math.random() < 0.28) {
         spawnParticles(w * 0.56 + (Math.random() - 0.5) * 140, h * 0.58, 1, '#f472b6', 'heart', 40);
       }
@@ -982,26 +1253,26 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         sweetT < 0.45
           ? '🎨 "Mira mamá, te hice este dibujo..."'
           : '🥹💕 ¡Mamá se enterneció y se puso feliz!';
-      drawRoundedRect(w / 2 - 210, h * 0.80, 420, 46, 12, 'rgba(15,23,42,0.82)', '#f472b6');
-      ctx.font = 'bold 17px sans-serif';
+      const cardW = Math.min(w - 28, 420);
+      drawRoundedRect(w / 2 - cardW / 2, h * 0.80, cardW, 46, 12, 'rgba(15,23,42,0.84)', '#f472b6');
+      ctx.font = 'bold 16px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#fde68a';
       ctx.fillText(msg, w / 2, h * 0.80 + 29);
     };
 
     const renderWorld = (w: number, h: number, time: number) => {
+      const cfg = propsRef.current;
       const groundY = h * 0.77;
-      const camX = p.x - w * 0.34;
+      const camX = p.x - w * 0.36;
       const zone = getZoneAt(p.x);
 
-      // Night sky gradient
       const sky = ctx.createLinearGradient(0, 0, 0, groundY);
       sky.addColorStop(0, zone.skyTop);
       sky.addColorStop(1, zone.skyBottom);
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, h);
 
-      // Stars
       for (let i = 0; i < stars.length; i++) {
         const st = stars[i];
         const sx = ((st.x - camX * 0.08) % w + w) % w;
@@ -1010,7 +1281,6 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.fillRect(sx, (st.y / 300) * groundY * 0.6, st.r, st.r);
       }
 
-      // Moon + prebaked soft atmospheric halo
       const moonX = w * 0.78;
       const moonY = h * 0.16;
       ctx.drawImage(glowMoon, moonX - 90, moonY - 90, 180, 180);
@@ -1019,26 +1289,21 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       ctx.arc(moonX, moonY, 26, 0, Math.PI * 2);
       ctx.fill();
 
-      // Parallax neighborhood buildings & prebaked streetlamps per zone
       const visStart = Math.floor((camX - 240) / 260) * 260;
       const visEnd = camX + w + 260;
       for (let bx = visStart; bx <= visEnd; bx += 260) {
         const bz = getZoneAt(Math.max(0, bx));
         const sx = bx - camX;
         const bh = 135 + ((Math.abs(bx) * 13) % 75);
-        // Building body
         drawRoundedRect(sx, groundY - bh, 198, bh, 6, bz.buildingColor, '#0b1020');
-        // Accent awning/trim
         ctx.fillStyle = bz.accentColor;
         ctx.fillRect(sx, groundY - bh + 6, 198, 10);
-        // Lit windows
         for (let wy = groundY - bh + 28; wy < groundY - 34; wy += 36) {
           for (let wx = sx + 22; wx < sx + 170; wx += 48) {
-            ctx.fillStyle = ((bx + wx + wy) % 3 === 0) ? '#1e293b' : bz.lampColor;
+            ctx.fillStyle = (bx + wx + wy) % 3 === 0 ? '#1e293b' : bz.lampColor;
             ctx.fillRect(wx, wy, 26, 20);
           }
         }
-        // Zone entrance sign
         if (Math.abs(bx % 1000) < 260) {
           drawRoundedRect(sx + 20, groundY - bh - 26, 158, 24, 6, bz.signBg, '#ffffff');
           ctx.font = 'bold 12px sans-serif';
@@ -1047,7 +1312,6 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           ctx.fillText(bz.signText, sx + 99, groundY - bh - 10);
         }
 
-        // Prebaked night streetlamp + light cone pool!
         const lampX = sx + 225;
         ctx.fillStyle = '#0f172a';
         ctx.fillRect(lampX - 3, groundY - 148, 6, 148);
@@ -1064,7 +1328,6 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.fill();
       }
 
-      // Ground asphalt & dashed lane
       ctx.fillStyle = zone.groundColor;
       ctx.fillRect(0, groundY, w, h - groundY);
       ctx.fillStyle = '#facc15';
@@ -1074,7 +1337,6 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       ctx.fillStyle = '#475569';
       ctx.fillRect(0, groundY - 4, w, 4);
 
-      // Obstacles
       for (let i = 0; i < course.obstacles.length; i++) {
         const ob = course.obstacles[i];
         if (ob.pickedByMom) continue;
@@ -1090,7 +1352,6 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.fillText(ob.label, sx + ob.w / 2, sy + ob.h / 2 + 6);
       }
 
-      // Power-ups (Refresco speed boost & Pizza heal!)
       for (let i = 0; i < course.powerUps.length; i++) {
         const pu = course.powerUps[i];
         if (pu.collected) continue;
@@ -1104,7 +1365,6 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.fillText(pu.kind === 'soda' ? '🥤' : '🍕', sx, sy + 8);
       }
 
-      // Finish Line Drawing Prop!
       const finSx = TRACK_LEN - camX;
       if (finSx > -120 && finSx < w + 180) {
         ctx.fillStyle = '#ffffff';
@@ -1116,7 +1376,6 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.fillText('🎨 ¡TU DIBUJO!', finSx, groundY - 128);
       }
 
-      // Thrown props by Mom
       for (let i = 0; i < thrownProps.length; i++) {
         const tp = thrownProps[i];
         const sx = tp.x - camX;
@@ -1129,65 +1388,70 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.restore();
       }
 
-      // Co-op players (remote online peers OR friendly solo buddy)
+      // Remote co-op players OR friendly P2 buddy rendered with REAL playable 2D character sprites!
       const remotes = Object.values(remotePeersRef.current);
       if (remotes.length > 0) {
-        remotes.forEach((rp, idx) => {
+        remotes.forEach((rp) => {
           const rx = rp.progress * TRACK_LEN - camX;
           if (rx > -90 && rx < w + 90) {
-            drawPlayerChar(
+            const rpPose: FighterPose = rp.y > 4 ? 'jump' : rp.ducking ? 'crouch' : 'walk';
+            drawPlayableKid(
               rx,
               groundY - rp.y,
-              1.05,
-              time + idx,
-              rp.ducking,
-              idx % 2 === 0 ? '#34d399' : '#c084fc',
+              rp.character || cfg.p2Character,
+              rpPose,
+              0.52,
+              time * 1.4,
+              1,
               rp.name,
               rp.boosted,
+              false,
               false
             );
           }
         });
       } else {
-        drawPlayerChar(
+        const buddyPose: FighterPose = buddy.y > 4 ? 'jump' : 'walk';
+        drawPlayableKid(
           buddy.x - camX,
           groundY - buddy.y,
-          0.98,
-          buddy.runCycle,
+          cfg.p2Character,
+          buddyPose,
+          0.5,
+          buddy.runCycle * 1.9,
+          1,
+          cfg.p2Name,
           false,
-          '#34d399',
-          'Amigo',
           false,
           false
         );
       }
 
-      // Main Player
-      drawPlayerChar(
+      // Main Player rendered with REAL playable 2D character sprite!
+      const pPose: FighterPose = !p.grounded
+        ? 'jump'
+        : p.hurtFlash > 0
+          ? 'hurt'
+          : p.ducking
+            ? 'crouch'
+            : 'walk';
+      drawPlayableKid(
         p.x - camX,
         groundY - p.y,
-        1.14,
-        p.runCycle,
-        p.ducking,
-        '#38bdf8',
-        playerName,
+        cfg.p1Character,
+        pPose,
+        0.56,
+        p.runCycle * 2.1,
+        1,
+        cfg.playerName,
         p.boostTimer > 0,
+        p.hurtFlash > 0,
         p.invuln > 0 && Math.floor(time * 16) % 2 === 0
       );
 
-      // Furious chasing Mom!
-      drawMom(
-        mom.x - camX,
-        groundY - mom.y,
-        1.26,
-        1.0,
-        mom.runCycle,
-        mom.pickTimer > 0,
-        false,
-        time
-      );
+      // Detailed chasing 2D Mom matching photo!
+      drawMom(mom.x - camX, groundY - mom.y, 1.15, 1.0, mom.runCycle, mom.pickTimer > 0, 1, time);
 
-      // Particles
       for (let i = 0; i < particles.length; i++) {
         const pt = particles[i];
         ctx.globalAlpha = Math.max(0, 1 - pt.life / pt.maxLife);
@@ -1203,11 +1467,11 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
     let lastTs = performance.now();
 
     const frame = (ts: number) => {
+      const cfg = propsRef.current;
       const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
       lastTs = ts;
       const time = ts / 1000;
 
-      // Resize cleanly with devicePixelRatio capped at 1.5 for silky Snapdragon perf
       const dpr = Math.min(1.5, window.devicePixelRatio || 1);
       const cw = Math.floor(canvas.clientWidth * dpr);
       const ch = Math.floor(canvas.clientHeight * dpr);
@@ -1223,13 +1487,12 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       if (phaseRef.current === 'intro') {
         introTimer += dt;
         renderIntro(w, h, time);
-        if (introTimer >= 5.2) {
+        if (introTimer >= 4.6) {
           phaseRef.current = 'playing';
           setPhase('playing');
         }
       } else if (phaseRef.current === 'ending') {
         endingTimer += dt;
-        // Update floating heart particles
         particles = particles.filter((pt) => {
           pt.life += dt;
           pt.x += pt.vx * dt;
@@ -1242,11 +1505,10 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           setPhase('victory');
           if (!rewardGiven) {
             rewardGiven = true;
-            onWinReward?.();
+            cfg.onWinReward?.();
           }
         }
       } else {
-        // Playing simulation
         if (phaseRef.current === 'playing') {
           const prog = Math.min(1, p.x / TRACK_LEN);
           const baseSpeed = 240;
@@ -1257,22 +1519,23 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           if (inputRef.current.dash && p.dashCd <= 0) {
             p.boostTimer = Math.max(p.boostTimer, 0.55);
             p.dashCd = 3.2;
-            sound.soda(!mutedRef.current, volume);
+            sound.soda(!mutedRef.current, cfg.volume);
             spawnParticles(p.x, p.y + 18, 6, '#38bdf8', 'fizz', 80);
           }
 
           p.boostTimer = Math.max(0, p.boostTimer - dt);
           p.slowTimer = Math.max(0, p.slowTimer - dt);
           p.invuln = Math.max(0, p.invuln - dt);
+          p.hurtFlash = Math.max(0, p.hurtFlash - dt);
           p.dashCd = Math.max(0, p.dashCd - dt);
           p.ducking = inputRef.current.duck && p.grounded;
           p.x += baseSpeed * speedMult * dt;
           p.runCycle += dt * speedMult;
 
           if (inputRef.current.jump && p.grounded) {
-            p.vy = 520;
+            p.vy = 540;
             p.grounded = false;
-            sound.jump(!mutedRef.current, volume);
+            sound.jump(!mutedRef.current, cfg.volume);
             spawnParticles(p.x, 4, 4, '#cbd5e1', 'dust', 55);
           }
           p.vy -= 1280 * dt;
@@ -1283,28 +1546,24 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             p.grounded = true;
           }
 
-          // Solo friendly buddy follows alongside & hops obstacles
-          const buddyTargetX = p.x - 58;
+          const buddyTargetX = p.x - 74;
           buddy.x += (buddyTargetX - buddy.x) * Math.min(1, dt * 4);
           buddy.runCycle += dt * speedMult;
           const buddyNearObs = course.obstacles.some(
             (o) => !o.high && !o.pickedByMom && o.x > buddy.x && o.x - buddy.x < 75
           );
-          if (buddyNearObs && buddy.y <= 1) buddy.vy = 460;
+          if (buddyNearObs && buddy.y <= 1) buddy.vy = 480;
           buddy.vy -= 1280 * dt;
           buddy.y = Math.max(0, buddy.y + buddy.vy * dt);
 
-          // Escalating Mom speed & damage! (0% -> 100% progress)
           const momSpeed = 206 + prog * 74;
-          const momDmg = Math.round(10 + prog * 18); // 10 dmg early -> 28 dmg near OXXO!
+          const momDmg = Math.round(10 + prog * 18);
           mom.x += momSpeed * dt;
-          // Rubber-band so Mom stays thrillingly menacing without going offscreen forever
           if (p.x - mom.x > 330) mom.x = p.x - 330;
           mom.runCycle += dt * (1 + prog * 0.45);
           mom.pickTimer = Math.max(0, mom.pickTimer - dt);
           mom.throwCd -= dt;
 
-          // Mom picks up nearby road items and throws them at players!
           if (mom.throwCd <= 0) {
             const nearby = course.obstacles.find(
               (o) => !o.pickedByMom && o.x > mom.x - 40 && o.x < mom.x + 150
@@ -1317,7 +1576,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             mom.throwCd = Math.max(1.85, 3.8 - prog * 1.6);
             thrownProps.push({
               x: mom.x + 14,
-              y: 52,
+              y: 58,
               vx: 380 + prog * 125,
               vy: 235,
               rot: 0,
@@ -1327,22 +1586,21 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               hit: false,
               life: 0,
             });
-            sound.throwProp(!mutedRef.current, volume);
+            sound.throwProp(!mutedRef.current, cfg.volume);
           }
 
-          // Direct hit by Mom's chancla!
-          if (mom.x >= p.x - 34 && p.invuln <= 0) {
+          if (mom.x >= p.x - 38 && p.invuln <= 0) {
             p.hp = Math.max(0, p.hp - momDmg);
             p.invuln = 1.25;
+            p.hurtFlash = 0.16;
             p.slowTimer = 0.85;
             mom.x = p.x - 165;
             screenShake = 8;
-            sound.hurt(!mutedRef.current, volume);
-            spawnParticles(p.x, p.y + 32, 8, '#ef4444', 'spark', 120);
+            sound.hurt(!mutedRef.current, cfg.volume);
+            spawnParticles(p.x, p.y + 38, 8, '#ef4444', 'spark', 120);
           }
 
-          // Obstacle collisions
-          const pTop = p.y + (p.ducking ? 26 : 52);
+          const pTop = p.y + (p.ducking ? 34 : 68);
           for (let i = 0; i < course.obstacles.length; i++) {
             const ob = course.obstacles[i];
             if (ob.hit || ob.pickedByMom) continue;
@@ -1353,51 +1611,50 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               p.hp = Math.max(0, p.hp - Math.round(momDmg * 0.65));
               p.slowTimer = 1.05;
               p.invuln = 0.85;
+              p.hurtFlash = 0.14;
               screenShake = 6;
-              sound.hurt(!mutedRef.current, volume);
+              sound.hurt(!mutedRef.current, cfg.volume);
               spawnParticles(ob.x + ob.w / 2, ob.y + ob.h / 2, 7, ob.color, 'spark', 95);
             }
           }
 
-          // Power-up pickups (Refresco boost & Pizza heal!)
           for (let i = 0; i < course.powerUps.length; i++) {
             const pu = course.powerUps[i];
             if (pu.collected) continue;
-            if (Math.hypot(p.x - pu.x, p.y + 24 - pu.y) < 42) {
+            if (Math.hypot(p.x - pu.x, p.y + 32 - pu.y) < 46) {
               pu.collected = true;
               if (pu.kind === 'soda') {
                 p.boostTimer = 2.6;
-                sound.soda(!mutedRef.current, volume);
+                sound.soda(!mutedRef.current, cfg.volume);
                 spawnParticles(pu.x, pu.y, 10, '#38bdf8', 'fizz', 110);
               } else {
                 p.hp = Math.min(100, p.hp + 26);
-                sound.pizza(!mutedRef.current, volume);
+                sound.pizza(!mutedRef.current, cfg.volume);
                 spawnParticles(pu.x, pu.y, 10, '#facc15', 'spark', 110);
               }
             }
           }
 
-          // Thrown prop arcs
           thrownProps = thrownProps.filter((tp) => {
             tp.life += dt;
             tp.x += tp.vx * dt;
             tp.vy -= 540 * dt;
             tp.y += tp.vy * dt;
             tp.rot += dt * 11;
-            if (!tp.hit && p.invuln <= 0 && Math.abs(tp.x - p.x) < 26 && Math.abs(tp.y - (p.y + 26)) < 32) {
+            if (!tp.hit && p.invuln <= 0 && Math.abs(tp.x - p.x) < 28 && Math.abs(tp.y - (p.y + 32)) < 36) {
               tp.hit = true;
               p.hp = Math.max(0, p.hp - Math.round(momDmg * 0.72));
               p.slowTimer = 1.25;
               p.invuln = 0.85;
+              p.hurtFlash = 0.14;
               screenShake = 7;
-              sound.hurt(!mutedRef.current, volume);
-              spawnParticles(p.x, p.y + 26, 8, '#facc15', 'spark', 110);
+              sound.hurt(!mutedRef.current, cfg.volume);
+              spawnParticles(p.x, p.y + 30, 8, '#facc15', 'spark', 110);
               return false;
             }
             return tp.y > -20 && tp.life < 4;
           });
 
-          // Particles
           particles = particles.filter((pt) => {
             pt.life += dt;
             pt.x += pt.vx * dt;
@@ -1405,26 +1662,24 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             return pt.life < pt.maxLife;
           });
 
-          // Check defeat
           if (p.hp <= 0) {
             phaseRef.current = 'gameover';
             setPhase('gameover');
           } else if (p.x >= TRACK_LEN) {
-            // Reached the drawing! Trigger sweet reconciliation ending!
             phaseRef.current = 'ending';
             setPhase('ending');
             particles = [];
-            if (isOnline && !winSent) {
+            if (cfg.isOnline && !winSent) {
               winSent = true;
-              onSendWin?.();
+              cfg.onSendWin?.();
             }
           }
 
-          // Online co-op sync (8 Hz lightweight state)
           netSyncAccum += dt;
-          if (isOnline && onSendState && netSyncAccum >= 0.125) {
+          if (cfg.isOnline && cfg.onSendState && netSyncAccum >= 0.125) {
             netSyncAccum = 0;
-            onSendState({
+            cfg.onSendState({
+              character: cfg.p1Character,
               progress: prog,
               y: p.y,
               hp: p.hp,
@@ -1478,11 +1733,19 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [isOnline, onSendState, onSendWin, onWinReward, playerName, remotePeersRef, volume]);
+    // Empty deps on purpose — all changing props live in propsRef so the loop never resets!
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="fixed inset-0 z-[90] bg-[#0b1024] select-none touch-none overflow-hidden">
-      <canvas ref={canvasRef} className="w-full h-full block" />
+      <canvas
+        ref={canvasRef}
+        className="w-full h-full block"
+        onPointerDown={() => {
+          if (phaseRef.current === 'intro') skipIntroRef.current();
+        }}
+      />
 
       {/* Top translucent HUD */}
       <div className="pointer-events-none fixed top-2 left-2 right-2 flex items-start justify-between gap-2 z-10">

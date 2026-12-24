@@ -273,6 +273,7 @@ export interface OnlineClientCallbacks {
   onCorreMamaState?: (payload: {
     fromId: string;
     fromName: string;
+    character?: CharacterId;
     progress: number;
     y: number;
     hp: number;
@@ -3787,6 +3788,7 @@ export class OnlineRoomClient {
       this.callbacks.onCorreMamaState?.({
         fromId: senderUid,
         fromName: senderName,
+        character: msg.character ? normalizeCharacterId(msg.character) : undefined,
         progress: Number(msg.progress) || 0,
         y: Number(msg.y) || 0,
         hp: Number(msg.hp) || 100,
@@ -4689,6 +4691,7 @@ export class OnlineRoomClient {
   }
 
   public sendCorreMamaState(state: {
+    character?: CharacterId;
     progress: number;
     y: number;
     hp: number;

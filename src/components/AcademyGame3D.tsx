@@ -6698,6 +6698,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             correMamaPeersRef.current[payload.fromId] = {
               id: payload.fromId,
               name: payload.fromName,
+              character: payload.character,
               progress: payload.progress,
               y: payload.y,
               hp: payload.hp,
@@ -27482,6 +27483,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       {correMamaOpen && (
         <CorreDeMama2D
           playerName={sessionConfig.p1Name}
+          p1Character={sessionConfig.p1Character}
+          p2Character={sessionConfig.p2Character}
+          p2Name={sessionConfig.p2Name}
           isOnline={sessionConfig.mode === 'online'}
           sfxEnabled={sfxEnabled}
           volume={volume}
