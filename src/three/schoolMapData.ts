@@ -339,3 +339,13 @@ export const EQUILIBRION_ARENA = {
   bankY: 6.2,
   chainY: 6.1,
 };
+
+export const SCREAM_ARENA = {
+  id: 'scream-cementerio',
+  name: 'Cementerio · Set de Terror',
+  cx: 520,
+  cz: -320,
+  width: 128,
+  depth: 96,
+};
+

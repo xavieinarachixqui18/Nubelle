@@ -27,6 +27,10 @@ import {
   EquilibrionArenaSystem,
 } from './buildEquilibrionArena';
 import {
+  buildScreamArena,
+  ScreamArenaSystem,
+} from './buildScreamArena';
+import {
   buildManzanotasArena,
   ManzanotasArenaSystem,
 } from './buildManzanotasArena';
@@ -197,6 +201,7 @@ export interface SchoolWorld {
   findRabbit: FindRabbitRoomSystem;
   parkour: RainbowParkourSystem;
   equilibrion: EquilibrionArenaSystem;
+  screamArena: ScreamArenaSystem;
   manzanotas: ManzanotasArenaSystem;
   windowDuel: WindowDuelArenaSystem;
   getPrefects: () => PrefectSnapshot[];
@@ -2320,6 +2325,11 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   equilibrion.group.visible = false;
   group.add(equilibrion.group);
 
+  // 11b. SCREAM GIANT HAUNTED CEMETERY / MOVIE SET (2x arena, hidden unless playing Scream)
+  const screamArena = buildScreamArena({ maxAnisotropy });
+  screamArena.group.visible = false;
+  group.add(screamArena.group);
+
   const manzanotas = buildManzanotasArena();
   manzanotas.group.visible = false;
   group.add(manzanotas.group);
@@ -2485,6 +2495,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       kartTrack.setRaceHorizonVisible(false);
       parkour.setParkourHorizonVisible(false);
       equilibrion.group.visible = false;
+      screamArena.group.visible = false;
       manzanotas.group.visible = false;
       windowDuel.group.visible = false;
       soccerField.setScreamHorizonVisible(false);
@@ -2499,11 +2510,13 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
             ? parkour.group
             : next === 'equilibrion'
               ? equilibrion.group
-              : next === 'manzanotas'
-                ? manzanotas.group
-                : next === 'window_duel'
-                  ? windowDuel.group
-                  : soccerField.group;
+              : next === 'scream'
+                ? screamArena.group
+                : next === 'manzanotas'
+                  ? manzanotas.group
+                  : next === 'window_duel'
+                    ? windowDuel.group
+                    : soccerField.group;
       for (let i = 0; i < group.children.length; i++) {
         const ch = group.children[i];
         if (ch === keepGroup) continue;
@@ -2513,7 +2526,6 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
       keepGroup.visible = true;
       if (next === 'race') kartTrack.setRaceHorizonVisible(true);
       else if (next === 'parkour') parkour.setParkourHorizonVisible(true);
-      else if (next === 'scream') soccerField.setScreamHorizonVisible(true);
       else if (next === 'lava') soccerField.setLavaHorizonVisible(true);
     }
   };
@@ -2561,6 +2573,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     findRabbit,
     parkour,
     equilibrion,
+    screamArena,
     manzanotas,
     windowDuel,
     getPrefects: npcSystem.getPrefects,
@@ -2593,7 +2606,11 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
         equilibrion.update(elapsed, dt);
         return;
       }
-      if (isolatedMode === 'scream' || isolatedMode === 'lava') {
+      if (isolatedMode === 'scream') {
+        screamArena.update(elapsed);
+        return;
+      }
+      if (isolatedMode === 'lava') {
         soccerField.update(elapsed);
         return;
       }
@@ -2636,6 +2653,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     dispose: () => {
       kartTrack.dispose();
       equilibrion.dispose();
+      screamArena.dispose();
       manzanotas.dispose();
       windowDuel.dispose();
       geometries.forEach((g) => g.dispose());

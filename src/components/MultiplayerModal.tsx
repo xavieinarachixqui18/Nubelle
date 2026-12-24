@@ -244,6 +244,9 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   const [trackTheme, setTrackTheme] = useState<KartTrackChoice>(
     initialConfig.kartTrackTheme || 'volcano'
   );
+  const [screamRoleChoice, setScreamRoleChoice] = useState<'choose_self' | 'choose_other' | 'roulette'>(
+    initialConfig.screamRoleChoice || 'roulette'
+  );
   const [p1Name, setP1Name] = useState(initialConfig.p1Name || 'Nubelle');
   const [p1Character, setP1Character] = useState<CharacterId>(
     initialConfig.p1Character || 'nubelle'
@@ -308,6 +311,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
       p2TurnoColor: initialConfig.p2TurnoColor || 'red_black',
       roomCode: createNewRoom ? chosenCode : chosenCode || 'SOL1',
       createNewRoom,
+      screamRoleChoice,
     });
   };
 
@@ -460,8 +464,8 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                   },
                   {
                     id: 'mini_scream' as MultiplayerGameId,
-                    title: '👻 El Scream (Pisotón y Mímica)',
-                    desc: '¡Ahora puedes ser El Scream! Lanza Pisotón (-15% salud o cráter y pie atorado 2s) o Mímica (+15% velocidad y Salto con máscara).',
+                    title: '👻 El Scream (Cementerio 2x + Salud y Ruleta)',
+                    desc: 'Escenario gigante de cementerio/set de cine. Elige quién es Scream o gira la ruleta. ¡Con barra de vida, pisotón enfurecido y máscara de lava!',
                   },
                   {
                     id: 'tag' as MultiplayerGameId,
@@ -532,6 +536,36 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                               <p className="font-pixel text-[10px] truncate">
                                 {tr.emoji} {tr.label}
                               </p>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {g.id === 'mini_scream' && gameMode === 'mini_scream' && (
+                      <div className="p-2 bg-[#1c101f] border-2 border-[#e0243c] space-y-1.5">
+                        <span className="block font-pixel text-[10px] text-[#ffe5ec]">
+                          🎭 ¿Quién será El Scream?
+                        </span>
+                        <div className="grid grid-cols-3 gap-1">
+                          {[
+                            { id: 'choose_self' as const, label: '👻 Yo soy Scream' },
+                            { id: 'choose_other' as const, label: '🏃 Rival es Scream' },
+                            { id: 'roulette' as const, label: '🎰 Ruleta' },
+                          ].map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => {
+                                tapFeedback();
+                                setScreamRoleChoice(opt.id);
+                              }}
+                              className={`px-1.5 py-1.5 border-2 font-pixel text-[9px] text-center transition-colors ${
+                                screamRoleChoice === opt.id
+                                  ? 'bg-[#e0243c] border-[#ffe866] text-white'
+                                  : 'bg-[#2a152e] border-[#66263d] text-[#ffd6e0] hover:bg-[#3d1c42]'
+                              }`}
+                            >
+                              {opt.label}
                             </button>
                           ))}
                         </div>

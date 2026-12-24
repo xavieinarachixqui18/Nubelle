@@ -9,6 +9,7 @@ export interface EquilibrionChainHit {
   swayDy: number;
   centerX: number;
   isReset3d?: boolean;
+  isHot?: boolean;
 }
 
 export interface EquilibrionArenaSystem {
@@ -18,7 +19,9 @@ export interface EquilibrionArenaSystem {
   getFinishPos: () => { x: number; y: number; z: number };
   isInArenaBounds: (x: number, z: number) => boolean;
   sampleSurfaceAt: (x: number, z: number, footRadius: number) => EquilibrionChainHit;
-  checkHazardHit: (x: number, y: number, z: number, radius: number) => 'skull' | 'rock' | null;
+  checkHazardHit: (x: number, y: number, z: number, radius: number) => 'skull' | 'rock' | 'crush' | 'burn' | null;
+  checkAppleBasketHit: (x: number, y: number, z: number, vy: number, radius: number) => boolean;
+  checkApplePickupHit: (x: number, y: number, z: number, radius: number) => boolean;
   checkRetroPowerUpHit: (x: number, y: number, z: number, radius: number) => boolean;
   resetPowerUps: () => void;
   setRetroMode: (enabled: boolean) => void;
@@ -796,6 +799,15 @@ export function buildEquilibrionArena(
     swayZone: SwayZone | null;
     isSkull: boolean;
     kind: 'main' | 'reset3d' | 'balance_rope';
+    flarePhase: number;
+    flareCycle: number;
+    heat: number;
+    elevBoost: number;
+    isHot: boolean;
+    flareGroup: THREE.Group | null;
+    flareCone: THREE.Mesh | null;
+    flareRing: THREE.Mesh | null;
+    rockMat: THREE.MeshStandardMaterial | null;
   }
 
   // Build exact sequential Z positions from scaled lengths + crisp 1.2m gaps
@@ -854,6 +866,15 @@ export function buildEquilibrionArena(
       swayZone: sw,
       isSkull: sk,
       kind,
+      flarePhase: (idx * 2.17) % 11.5,
+      flareCycle: 8.5 + (idx % 5) * 1.6,
+      heat: 0,
+      elevBoost: 0,
+      isHot: false,
+      flareGroup: null,
+      flareCone: null,
+      flareRing: null,
+      rockMat: null,
     };
   });
 
@@ -956,38 +977,235 @@ export function buildEquilibrionArena(
       return;
     }
 
-    const mat3d = seg.swayZone ? swayChainMat : seg.isSkull ? dangerChainMat : ironChainMat;
     const mat8bit = seg.swayZone ? retroMoveMat : seg.isSkull ? retroDangerMat : retroIronMat;
 
-    // Flat top walking tread matching exact 30%-longer segment length and elevation
-    const tread = new THREE.Mesh(
-      tGeo(new THREE.BoxGeometry(2.75, 0.32, segLen)),
-      mat3d
+    // Dedicated gray rock material per platform so lava flares can heat individual platforms to glowing red!
+    const rockPlatformMat = tMat(
+      new THREE.MeshStandardMaterial({
+        color: seg.swayZone ? 0x868a94 : seg.isSkull ? 0x72747e : 0x7c8089,
+        roughness: 0.92,
+        metalness: 0.05,
+        emissive: 0xff2200,
+        emissiveIntensity: 0,
+      })
     );
-    tread.position.set(cx, seg.baseY - 0.16, midZ);
-    group.add(tread);
-    regSwap(tread, mat3d, mat8bit);
-    treadMeshes.push({ mesh: tread, seg, yOff: -0.16 });
+    seg.rockMat = rockPlatformMat;
 
-    // Interlocking chain links beneath each elevated/low segment
-    const subLinks = Math.max(3, Math.round(segLen / 1.4));
-    for (let li = 0; li < subLinks; li++) {
-      const lz = seg.z0 + ((li + 0.5) / subLinks) * segLen;
-      const linkMesh = new THREE.Mesh(linkGeo, mat3d);
-      linkMesh.position.set(cx, seg.baseY - 0.48, lz);
-      if ((li + si) % 2 === 0) linkMesh.rotation.x = Math.PI / 2;
-      else linkMesh.rotation.y = Math.PI / 2;
-      group.add(linkMesh);
-      regSwap(linkMesh, mat3d, mat8bit);
-      chainLinks.push({ mesh: linkMesh, seg, z: lz });
+    // Faceted thick gray floating rock slab (top flat walking tread + rugged tapered rocky underbelly)
+    const tread = new THREE.Mesh(
+      tGeo(new THREE.BoxGeometry(2.95, 0.72, segLen)),
+      rockPlatformMat
+    );
+    tread.position.set(cx, seg.baseY - 0.36, midZ);
+    group.add(tread);
+    regSwap(tread, rockPlatformMat, mat8bit);
+    treadMeshes.push({ mesh: tread, seg, yOff: -0.36 });
+
+    const rockBelly = new THREE.Mesh(
+      tGeo(new THREE.BoxGeometry(2.25, 0.65, Math.max(1.2, segLen * 0.78))),
+      rockPlatformMat
+    );
+    rockBelly.position.set(cx, seg.baseY - 0.92, midZ);
+    group.add(rockBelly);
+    regSwap(rockBelly, rockPlatformMat, mat8bit);
+    treadMeshes.push({ mesh: rockBelly, seg, yOff: -0.92 });
+
+    // Subtle chiseled corner rock chips along sides for rich stone silhouette
+    const chipGeo = tGeo(new THREE.DodecahedronGeometry(0.46, 0));
+    const subChips = Math.max(2, Math.min(4, Math.round(segLen / 3.2)));
+    for (let ci = 0; ci < subChips; ci++) {
+      const lz = seg.z0 + ((ci + 0.5) / subChips) * segLen;
+      const chip = new THREE.Mesh(chipGeo, rockPlatformMat);
+      chip.scale.set(0.95, 0.68, 1.35);
+      chip.position.set(cx + (ci % 2 === 0 ? -1.18 : 1.18), seg.baseY - 0.78, lz);
+      group.add(chip);
+      regSwap(chip, rockPlatformMat, mat8bit);
+      chainLinks.push({ mesh: chip, seg, z: lz });
     }
 
-    // Subtle vertical suspension chain drops beneath high segments so elevation pops in 2D & 3D!
+    // Under-platform animated lava flare jet (strikes upward beneath the rock platform!)
+    const flareGroup = new THREE.Group();
+    flareGroup.position.set(cx, seg.baseY - 3.6, midZ);
+    flareGroup.visible = false;
+    const flareConeMat = tMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xff5a00,
+        transparent: true,
+        opacity: 0.88,
+      })
+    );
+    const flareRingMat = tMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffe45e,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+      })
+    );
+    const flareCone = new THREE.Mesh(
+      tGeo(new THREE.ConeGeometry(1.75, 5.4, 10, 1, true)),
+      flareConeMat
+    );
+    flareCone.position.y = -0.2;
+    const flareRing = new THREE.Mesh(
+      tGeo(new THREE.RingGeometry(1.05, 2.25, 16)),
+      flareRingMat
+    );
+    flareRing.rotation.x = Math.PI / 2;
+    flareRing.position.y = 2.35;
+    flareGroup.add(flareCone, flareRing);
+    group.add(flareGroup);
+    seg.flareGroup = flareGroup;
+    seg.flareCone = flareCone;
+    seg.flareRing = flareRing;
+
+    // Subtle vertical suspension chain drops beneath high segments
     const hanger = new THREE.Mesh(hangerGeo, darkRockMat);
     hanger.position.set(cx, seg.baseY - 12.2, midZ);
     group.add(hanger);
     regSwap(hanger, darkRockMat, retroDarkRockMat);
     hangerChains.push({ mesh: hanger, seg });
+  });
+
+  // 4c. Overhead Apple Baskets ("canasta de manzanas") above a very few platforms at jump-hit height!
+  interface AppleBasketSpec {
+    group: THREE.Group;
+    seg: ChainSegmentSpec;
+    x: number;
+    y: number;
+    z: number;
+    hit: boolean;
+    bounceTimer: number;
+    appleGroup: THREE.Group;
+    appleActive: boolean;
+    appleX: number;
+    appleY: number;
+    appleZ: number;
+    appleVy: number;
+  }
+  const appleBaskets: AppleBasketSpec[] = [];
+  const basketMat = tMat(
+    new THREE.MeshStandardMaterial({ color: 0xb07234, roughness: 0.82, metalness: 0.04 })
+  );
+  const basketRimMat = tMat(
+    new THREE.MeshStandardMaterial({ color: 0x6e4319, roughness: 0.86, metalness: 0.05 })
+  );
+  const appleRedMat = tMat(
+    new THREE.MeshStandardMaterial({ color: 0xe61e2a, roughness: 0.22, metalness: 0.08, emissive: 0x450609, emissiveIntensity: 0.35 })
+  );
+  const appleLeafMat = tMat(
+    new THREE.MeshStandardMaterial({ color: 0x35c759, roughness: 0.55 })
+  );
+  const basketBodyGeo = tGeo(new THREE.CylinderGeometry(0.95, 0.72, 0.78, 10));
+  const basketRimGeo = tGeo(new THREE.TorusGeometry(0.95, 0.12, 8, 12));
+  const appleOrbGeo = tGeo(new THREE.SphereGeometry(0.46, 12, 10));
+  const appleLeafGeo = tGeo(new THREE.BoxGeometry(0.32, 0.08, 0.18));
+  [4, 11, 18, 25].forEach((bIdx) => {
+    const seg = chainSegments[bIdx];
+    if (!seg || seg.kind !== 'main') return;
+    const bz = (seg.z0 + seg.z1) * 0.5;
+    const by = seg.baseY + 2.75;
+    const bg = new THREE.Group();
+    const body = new THREE.Mesh(basketBodyGeo, basketMat);
+    const rim = new THREE.Mesh(basketRimGeo, basketRimMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.38;
+    // Peek apples visible inside the top of the basket
+    const peekA = new THREE.Mesh(appleOrbGeo, appleRedMat);
+    peekA.scale.setScalar(0.65);
+    peekA.position.set(-0.28, 0.42, 0.1);
+    const peekB = new THREE.Mesh(appleOrbGeo, appleRedMat);
+    peekB.scale.setScalar(0.65);
+    peekB.position.set(0.28, 0.42, -0.1);
+    bg.add(body, rim, peekA, peekB);
+    bg.position.set(cx, by, bz);
+    group.add(bg);
+
+    const ag = new THREE.Group();
+    const orb = new THREE.Mesh(appleOrbGeo, appleRedMat);
+    const leaf = new THREE.Mesh(appleLeafGeo, appleLeafMat);
+    leaf.position.set(0.14, 0.46, 0);
+    leaf.rotation.z = 0.45;
+    ag.add(orb, leaf);
+    ag.visible = false;
+    group.add(ag);
+
+    appleBaskets.push({
+      group: bg,
+      seg,
+      x: cx,
+      y: by,
+      z: bz,
+      hit: false,
+      bounceTimer: 0,
+      appleGroup: ag,
+      appleActive: false,
+      appleX: cx,
+      appleY: by + 0.9,
+      appleZ: bz,
+      appleVy: 0,
+    });
+  });
+
+  // 4d. Overhead Slamming Boulders ("roca a lo alto") above selected platforms!
+  interface OverheadBoulder {
+    group: THREE.Group;
+    warnRing: THREE.Mesh;
+    seg: ChainSegmentSpec;
+    x: number;
+    z: number;
+    y: number;
+    phase: number;
+    cycleLen: number;
+    slamming: boolean;
+    resting: boolean;
+  }
+  const overheadBoulders: OverheadBoulder[] = [];
+  const boulderMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x5c606a,
+      roughness: 0.94,
+      metalness: 0.08,
+    })
+  );
+  const boulderGeo = tGeo(new THREE.DodecahedronGeometry(1.42, 0));
+  const boulderWarnGeo = tGeo(new THREE.RingGeometry(0.9, 1.55, 16));
+  [6, 13, 20, 24].forEach((sIdx, bi) => {
+    const seg = chainSegments[sIdx];
+    if (!seg || seg.kind !== 'main') return;
+    const bz = (seg.z0 + seg.z1) * 0.5;
+    const bg = new THREE.Group();
+    const rock = new THREE.Mesh(boulderGeo, boulderMat);
+    rock.scale.set(1.05, 0.95, 1.05);
+    bg.add(rock);
+    bg.position.set(cx, seg.baseY + 9.2, bz);
+    group.add(bg);
+
+    const wMat = tMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x1e1818,
+        transparent: true,
+        opacity: 0.45,
+        side: THREE.DoubleSide,
+      })
+    );
+    const warnRing = new THREE.Mesh(boulderWarnGeo, wMat);
+    warnRing.rotation.x = -Math.PI / 2;
+    warnRing.position.set(cx, seg.baseY + 0.08, bz);
+    group.add(warnRing);
+
+    overheadBoulders.push({
+      group: bg,
+      warnRing,
+      seg,
+      x: cx,
+      z: bz,
+      y: seg.baseY + 9.2,
+      phase: bi * 1.45,
+      cycleLen: 5.6 + (bi % 2) * 0.9,
+      slamming: false,
+      resting: false,
+    });
   });
 
   // 4b. Retro 8-Bit 2D Side-View Power-Ups resting on segments #2 and #7 (20s effect!)
@@ -1520,23 +1738,148 @@ export function buildEquilibrionArena(
           ? THREE.MathUtils.damp(sz.currentX, 0, 10, dt)
           : Math.sin(elapsed * sz.freq + sz.phase) * sz.amp;
       }
+      const rockCoolColor = new THREE.Color(0x7c8089);
+      const rockMidColor = new THREE.Color(0xff7718);
+      const rockHotColor = new THREE.Color(0xff1e0e);
       for (let i = 0; i < chainSegments.length; i++) {
         const seg = chainSegments[i];
         seg.prevY = seg.currentY;
-        const targetY = isRetroMode && seg.kind !== 'balance_rope'
+
+        // Periodic under-platform lava flare (main rock platforms only)
+        if (seg.kind === 'main' && seg.rockMat && seg.flareGroup && seg.flareCone && seg.flareRing) {
+          const fc = (elapsed + seg.flarePhase) % seg.flareCycle;
+          let targetHeat = 0;
+          let targetElev = 0;
+          const midZ = (seg.z0 + seg.z1) * 0.5;
+          const sx = cx + (seg.swayZone ? seg.swayZone.currentX : 0);
+          if (fc >= 4.2 && fc < 7.1) {
+            // Fire erupts underneath and elevates platform +30% of its base height!
+            const p = (fc - 4.2) / 2.9;
+            const rampUp = Math.min(1, p / 0.25);
+            const coolDown = p > 0.78 ? Math.max(0, 1 - (p - 0.78) / 0.22) : 1;
+            const flarePow = rampUp * coolDown;
+            targetElev = seg.baseY * 0.30 * flarePow;
+            targetHeat = Math.min(1, p / 0.55) * (p > 0.85 ? Math.max(0, 1 - (p - 0.85) / 0.15) : 1);
+            seg.flareGroup.visible = true;
+            seg.flareGroup.position.set(sx, seg.currentY - 3.35, midZ);
+            const flicker = 0.88 + Math.sin(elapsed * 26 + i * 1.9) * 0.18;
+            seg.flareCone.scale.set(flicker, 0.85 + flarePow * 0.42, flicker);
+            seg.flareCone.rotation.y = elapsed * 5 + i;
+            seg.flareRing.scale.setScalar(0.85 + flarePow * 0.45);
+          } else {
+            // Cooling down smoothly after flare stops
+            seg.flareGroup.visible = false;
+            targetElev = 0;
+            targetHeat = 0;
+          }
+          seg.elevBoost = THREE.MathUtils.damp(seg.elevBoost, targetElev, 4.5, dt);
+          seg.heat = THREE.MathUtils.damp(seg.heat, targetHeat, targetHeat > seg.heat ? 2.2 : 1.15, dt);
+          seg.isHot = seg.heat >= 0.76;
+
+          // Progressive color transition: gray rock -> orange -> bright glowing red!
+          if (seg.heat < 0.5) {
+            seg.rockMat.color.copy(rockCoolColor).lerp(rockMidColor, seg.heat * 2);
+          } else {
+            seg.rockMat.color.copy(rockMidColor).lerp(rockHotColor, (seg.heat - 0.5) * 2);
+          }
+          seg.rockMat.emissive.setHex(seg.isHot ? 0xff2200 : 0xff5a00);
+          seg.rockMat.emissiveIntensity = seg.heat > 0.15 ? seg.heat * 1.35 : 0;
+        }
+
+        const baseTargetY = isRetroMode && seg.kind !== 'balance_rope'
           ? seg.baseY + Math.sin(elapsed * seg.bobFreq + seg.bobPhase) * seg.bobAmp
           : seg.baseY;
+        const targetY = baseTargetY + seg.elevBoost;
         seg.currentY = THREE.MathUtils.damp(seg.currentY, targetY, isRetroMode ? 14 : 9, dt);
       }
       for (let i = 0; i < chainLinks.length; i++) {
         const cl = chainLinks[i];
         cl.mesh.position.x = cx + (cl.seg.swayZone ? cl.seg.swayZone.currentX : 0);
-        cl.mesh.position.y = cl.seg.currentY - 0.48;
+        cl.mesh.position.y = cl.seg.currentY - 0.78;
       }
       for (let i = 0; i < treadMeshes.length; i++) {
         const tm = treadMeshes[i];
         tm.mesh.position.x = cx + (tm.seg.swayZone ? tm.seg.swayZone.currentX : 0);
         tm.mesh.position.y = tm.seg.currentY + tm.yOff;
+      }
+
+      // Animate overhead Apple Baskets & spawned growth apples
+      for (let i = 0; i < appleBaskets.length; i++) {
+        const bk = appleBaskets[i];
+        bk.x = cx + (bk.seg.swayZone ? bk.seg.swayZone.currentX : 0);
+        if (bk.bounceTimer > 0) bk.bounceTimer = Math.max(0, bk.bounceTimer - dt);
+        bk.y = bk.seg.currentY + 2.75 + Math.sin((bk.bounceTimer / 0.25) * Math.PI) * 0.45;
+        bk.group.position.set(bk.x, bk.y, bk.z);
+        bk.group.rotation.y = Math.sin(elapsed * 1.2 + i) * 0.08;
+        if (bk.appleActive) {
+          bk.appleVy -= 14.0 * dt;
+          bk.appleY += bk.appleVy * dt;
+          const restY = bk.seg.currentY + 0.55;
+          if (bk.appleY < restY) {
+            bk.appleY = restY;
+            bk.appleVy = Math.abs(bk.appleVy) > 1.8 ? Math.abs(bk.appleVy) * 0.42 : 0;
+          }
+          bk.appleX = THREE.MathUtils.damp(bk.appleX, bk.x, 8, dt);
+          bk.appleGroup.position.set(bk.appleX, bk.appleY + Math.sin(elapsed * 5 + i) * 0.08, bk.appleZ);
+          bk.appleGroup.rotation.y = elapsed * 2.6;
+        }
+      }
+
+      // Animate overhead Slamming Boulders
+      for (let i = 0; i < overheadBoulders.length; i++) {
+        const ob = overheadBoulders[i];
+        ob.x = cx + (ob.seg.swayZone ? ob.seg.swayZone.currentX : 0);
+        const ct = (elapsed + ob.phase) % ob.cycleLen;
+        const wMat = ob.warnRing.material as THREE.MeshBasicMaterial;
+        const highY = ob.seg.currentY + 9.2;
+        const lowY = ob.seg.currentY + 1.35;
+        if (ct < 2.3) {
+          // Hovering high
+          ob.y = highY + Math.sin(elapsed * 2.0 + i) * 0.25;
+          ob.slamming = false;
+          ob.resting = false;
+          wMat.color.setHex(0x1f191a);
+          wMat.opacity = 0.28;
+          ob.warnRing.scale.setScalar(0.8);
+        } else if (ct < 3.1) {
+          // Telegraph shake!
+          const p = (ct - 2.3) / 0.8;
+          ob.y = highY - p * 0.55;
+          ob.slamming = false;
+          ob.resting = false;
+          wMat.color.setHex(p > 0.5 ? 0xff2222 : 0xffaa22);
+          wMat.opacity = 0.55 + Math.sin(elapsed * 28) * 0.25;
+          ob.warnRing.scale.setScalar(0.85 + p * 0.45);
+          ob.group.position.set(ob.x + Math.sin(elapsed * 52) * 0.16, ob.y, ob.z);
+          ob.warnRing.position.set(ob.x, ob.seg.currentY + 0.08, ob.z);
+          continue;
+        } else if (ct < 3.45) {
+          // Fast slam drop!
+          const p = (ct - 3.1) / 0.35;
+          ob.y = THREE.MathUtils.lerp(highY - 0.55, lowY, p * p);
+          ob.slamming = true;
+          ob.resting = false;
+          wMat.color.setHex(0xff1e2d);
+          wMat.opacity = 0.9;
+          ob.warnRing.scale.setScalar(1.3);
+        } else if (ct < 4.35) {
+          // Resting slammed on platform
+          ob.y = lowY;
+          ob.slamming = false;
+          ob.resting = true;
+          wMat.color.setHex(0xff5a00);
+          wMat.opacity = 0.6;
+        } else {
+          // Hoist back up
+          const p = (ct - 4.35) / (ob.cycleLen - 4.35);
+          ob.y = THREE.MathUtils.lerp(lowY, highY, p);
+          ob.slamming = false;
+          ob.resting = false;
+          wMat.opacity = 0.25;
+          ob.warnRing.scale.setScalar(0.85);
+        }
+        ob.group.position.set(ob.x, ob.y, ob.z);
+        ob.warnRing.position.set(ob.x, ob.seg.currentY + 0.08, ob.z);
       }
       if (isRetroMode) {
         for (let i = 0; i < retroEdgeTrimRefs.length; i++) {
@@ -1743,6 +2086,7 @@ export function buildEquilibrionArena(
             swayDy,
             centerX,
             isReset3d: seg.kind === 'reset3d',
+            isHot: seg.isHot,
           };
         }
       }
@@ -1753,7 +2097,18 @@ export function buildEquilibrionArena(
       y: number,
       z: number,
       radius: number
-    ): 'skull' | 'rock' | null => {
+    ): 'skull' | 'rock' | 'crush' | 'burn' | null => {
+      for (let i = 0; i < overheadBoulders.length; i++) {
+        const ob = overheadBoulders[i];
+        if (!ob.slamming && !ob.resting) continue;
+        if (
+          Math.hypot(x - ob.x, z - ob.z) <= 1.5 + radius &&
+          y <= ob.y + 1.15 &&
+          y + 1.2 >= ob.y - 1.35
+        ) {
+          return 'crush';
+        }
+      }
       for (let i = 0; i < skulls.length; i++) {
         const sk = skulls[i];
         if (!sk.active) continue;
@@ -1781,10 +2136,48 @@ export function buildEquilibrionArena(
           Math.hypot(x - g.x, z - g.z) <= g.radius + radius * 0.6 &&
           y <= g.height + 0.5
         ) {
-          return 'rock';
+          return 'burn';
         }
       }
       return null;
+    },
+    checkAppleBasketHit: (x: number, y: number, z: number, vy: number, radius: number): boolean => {
+      if (vy <= 0.2) return false;
+      for (let i = 0; i < appleBaskets.length; i++) {
+        const bk = appleBaskets[i];
+        if (bk.hit) continue;
+        if (
+          Math.hypot(x - bk.x, z - bk.z) <= 1.25 + radius &&
+          y + 1.2 >= bk.y - 0.55 &&
+          y + 1.2 <= bk.y + 0.45
+        ) {
+          bk.hit = true;
+          bk.bounceTimer = 0.25;
+          bk.appleActive = true;
+          bk.appleX = bk.x;
+          bk.appleY = bk.y + 0.8;
+          bk.appleZ = bk.z;
+          bk.appleVy = 6.2;
+          bk.appleGroup.visible = true;
+          return true;
+        }
+      }
+      return false;
+    },
+    checkApplePickupHit: (x: number, y: number, z: number, radius: number): boolean => {
+      for (let i = 0; i < appleBaskets.length; i++) {
+        const bk = appleBaskets[i];
+        if (!bk.appleActive) continue;
+        if (
+          Math.hypot(x - bk.appleX, z - bk.appleZ) <= 1.15 + radius &&
+          Math.abs(y + 0.65 - bk.appleY) <= 1.45
+        ) {
+          bk.appleActive = false;
+          bk.appleGroup.visible = false;
+          return true;
+        }
+      }
+      return false;
     },
     checkRetroPowerUpHit: (x: number, y: number, z: number, radius: number): boolean => {
       for (let i = 0; i < retroPickups.length; i++) {
@@ -1805,6 +2198,13 @@ export function buildEquilibrionArena(
       for (let i = 0; i < retroPickups.length; i++) {
         retroPickups[i].collected = false;
         retroPickups[i].group.visible = true;
+      }
+      for (let i = 0; i < appleBaskets.length; i++) {
+        const bk = appleBaskets[i];
+        bk.hit = false;
+        bk.bounceTimer = 0;
+        bk.appleActive = false;
+        bk.appleGroup.visible = false;
       }
     },
     setRetroMode: (enabled: boolean) => {

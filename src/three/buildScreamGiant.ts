@@ -9,6 +9,7 @@ export interface ScreamGiantRig {
   leftArmGroup: THREE.Group;
   rightArmGroup: THREE.Group;
   setFootScale: (scale: number) => void;
+  setMaskVisible: (visible: boolean) => void;
   update: (elapsed: number, isMoving: boolean, footTier: number) => void;
   dispose: () => void;
 }
@@ -368,6 +369,12 @@ export function createScreamGiantRig(maxAnisotropy = 4): ScreamGiantRig {
     headGroup.rotation.y = Math.sin(elapsed * 1.9) * 0.07;
   };
 
+  const setMaskVisible = (visible: boolean) => {
+    maskBase.visible = visible;
+    maskFace.visible = visible;
+    maskChin.visible = visible;
+  };
+
   return {
     root,
     bodyGroup,
@@ -377,6 +384,7 @@ export function createScreamGiantRig(maxAnisotropy = 4): ScreamGiantRig {
     leftArmGroup,
     rightArmGroup,
     setFootScale,
+    setMaskVisible,
     update,
     dispose: () => {
       geometries.forEach((g) => g.dispose());

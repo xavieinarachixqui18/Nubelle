@@ -36,6 +36,7 @@ export interface GameSessionConfig {
   roomCode: string;
   createNewRoom?: boolean;
   serverUrl?: string;
+  screamRoleChoice?: 'choose_self' | 'choose_other' | 'roulette';
 }
 
 export const DEFAULT_GAME_SESSION: GameSessionConfig = {
@@ -470,7 +471,12 @@ export interface OnlineClientCallbacks {
     scores: Record<string, number>;
   }) => void;
   onRabbitEnded?: (payload: { byName: string }) => void;
-  onMiniInvite?: (payload: { fromId: string; fromName: string }) => void;
+  onMiniInvite?: (payload: {
+    fromId: string;
+    fromName: string;
+    screamRoleChoice?: 'choose_self' | 'choose_other' | 'roulette';
+    screamPlayerId?: string;
+  }) => void;
   onMiniStart?: (payload: {
     challengerId: string;
     challengerName: string;
@@ -478,6 +484,9 @@ export interface OnlineClientCallbacks {
     opponentName: string;
     countdownSec: number;
     stomps: Record<string, number>;
+    screamPlayerId?: string;
+    roleMode?: 'choose' | 'roulette';
+    screamHp?: number;
   }) => void;
   onMiniDeclined?: (payload: { fromId: string; fromName: string }) => void;
   onMiniState?: (payload: {
@@ -486,6 +495,19 @@ export interface OnlineClientCallbacks {
     gyaw: number;
     footTier: number;
     moving: boolean;
+    screamHp?: number;
+  }) => void;
+  onMiniDamage?: (payload: {
+    damage: number;
+    screamHp: number;
+    byId: string;
+    byName: string;
+  }) => void;
+  onMiniMaskThrow?: (payload: {
+    sx: number;
+    sz: number;
+    tx: number;
+    tz: number;
   }) => void;
   onMiniStomp?: (payload: {
     victimId: string;
@@ -500,6 +522,7 @@ export interface OnlineClientCallbacks {
     winnerId: string;
     winnerName: string;
     stomps: Record<string, number>;
+    reason?: 'hp_zero' | 'stomps';
   }) => void;
   onMiniEnded?: (payload: { byName: string }) => void;
   onTagInvite?: (payload: { fromId: string; fromName: string }) => void;
@@ -841,6 +864,8 @@ export class OnlineRoomClient {
     participants: string[];
     names: Record<string, string>;
     stomps: Record<string, number>;
+    screamPlayerId: string;
+    screamHp: number;
     timer: ReturnType<typeof setTimeout> | null;
   } | null = null;
   private lastMqttMiniSentMs = 0;
@@ -2185,6 +2210,8 @@ export class OnlineRoomClient {
         kind === 'rabbit:stop' ||
         kind === 'mini:response' ||
         kind === 'mini:stomp' ||
+        kind === 'mini:damage' ||
+        kind === 'mini:mask_throw' ||
         kind === 'mini:stop' ||
         kind === 'fight:response' ||
         kind === 'fight:stop');
@@ -2864,6 +2891,19 @@ export class OnlineRoomClient {
             [challengerId]: 0,
             [senderUid]: 0,
           };
+          const roleChoice = String(msg.screamRoleChoice || 'choose_self');
+          const requestedScreamId = String(msg.screamPlayerId || '');
+          let screamPlayerId = challengerId;
+          let roleMode: 'choose' | 'roulette' = 'choose';
+          if (roleChoice === 'roulette') {
+            roleMode = 'roulette';
+            const pool = [challengerId, senderUid];
+            screamPlayerId = pool[Math.floor(Math.random() * pool.length)];
+          } else if (roleChoice === 'choose_other') {
+            screamPlayerId = senderUid;
+          } else if (requestedScreamId) {
+            screamPlayerId = requestedScreamId;
+          }
           this.miniMatch = {
             active: true,
             phase: 'countdown',
@@ -2874,6 +2914,8 @@ export class OnlineRoomClient {
               [senderUid]: senderName,
             },
             stomps,
+            screamPlayerId,
+            screamHp: 100,
             timer: null,
           };
           this.emitEvent('mini:start', {
@@ -2881,14 +2923,17 @@ export class OnlineRoomClient {
             challengerName: this.getPlayerName(challengerId),
             opponentId: senderUid,
             opponentName: senderName,
-            countdownSec: 3,
+            countdownSec: roleMode === 'roulette' ? 5 : 3,
             stomps,
+            screamPlayerId,
+            roleMode,
+            screamHp: 100,
           });
           this.miniMatch.timer = setTimeout(() => {
             if (this.miniMatch && this.miniMatch.active) {
               this.miniMatch.phase = 'playing';
             }
-          }, 3000);
+          }, roleMode === 'roulette' ? 5000 : 3000);
         } else if (challengerId) {
           this.emitEvent(
             'mini:declined',
@@ -2896,6 +2941,46 @@ export class OnlineRoomClient {
             challengerId
           );
         }
+        return;
+      }
+
+      if (kind === 'mini:damage') {
+        const m = this.miniMatch;
+        if (!m || !m.active) return;
+        const dmg = Math.max(1, Math.min(50, Number(msg.damage || 15)));
+        m.screamHp = Math.max(0, m.screamHp - dmg);
+        this.emitEvent('mini:damage_sync', {
+          damage: dmg,
+          screamHp: m.screamHp,
+          byId: senderUid,
+          byName: senderName,
+        });
+        if (m.screamHp <= 0) {
+          const loserId = m.screamPlayerId || senderUid;
+          const winnerId = m.participants.find((pid) => pid !== loserId) || senderUid;
+          const finalStomps = { ...m.stomps };
+          const loserName = m.names[loserId] || 'Scream';
+          const winnerName = m.names[winnerId] || senderName;
+          this.stopMiniTimers();
+          this.emitEvent('mini:win', {
+            loserId,
+            loserName,
+            winnerId,
+            winnerName,
+            stomps: finalStomps,
+            reason: 'hp_zero',
+          });
+        }
+        return;
+      }
+
+      if (kind === 'mini:mask_throw') {
+        this.emitEvent('mini:mask_sync', {
+          sx: clampNum(Number(msg.sx || 520), -950, 950),
+          sz: clampNum(Number(msg.sz || -320), -950, 950),
+          tx: clampNum(Number(msg.tx || 520), -950, 950),
+          tz: clampNum(Number(msg.tz || -320), -950, 950),
+        });
         return;
       }
 
@@ -2908,8 +2993,8 @@ export class OnlineRoomClient {
         this.emitEvent('mini:stomp_sync', {
           victimId,
           victimName: m.names[victimId] || senderName,
-          sx: Number(msg.sx || 218),
-          sz: Number(msg.sz || 0),
+          sx: Number(msg.sx || 520),
+          sz: Number(msg.sz || -320),
           stomps: { ...m.stomps },
         });
         if (nextCount >= 3) {
@@ -2924,6 +3009,7 @@ export class OnlineRoomClient {
             winnerId,
             winnerName,
             stomps: finalStomps,
+            reason: 'stomps',
           });
         }
         return;
@@ -3674,7 +3760,15 @@ export class OnlineRoomClient {
         byName: String(msg.byName || senderName),
       });
     } else if (kind === 'mini:invite' && fromOther) {
-      this.callbacks.onMiniInvite?.({ fromId: senderUid, fromName: senderName });
+      this.callbacks.onMiniInvite?.({
+        fromId: senderUid,
+        fromName: senderName,
+        screamRoleChoice:
+          msg.screamRoleChoice === 'roulette' || msg.screamRoleChoice === 'choose_other'
+            ? msg.screamRoleChoice
+            : 'choose_self',
+        screamPlayerId: msg.screamPlayerId ? String(msg.screamPlayerId) : undefined,
+      });
     } else if (kind === 'mini:start') {
       this.callbacks.onMiniStart?.({
         challengerId: String(msg.challengerId || ''),
@@ -3683,6 +3777,9 @@ export class OnlineRoomClient {
         opponentName: String(msg.opponentName || 'Jugador'),
         countdownSec: Number(msg.countdownSec || 3),
         stomps: (msg.stomps as Record<string, number>) || {},
+        screamPlayerId: msg.screamPlayerId ? String(msg.screamPlayerId) : undefined,
+        roleMode: msg.roleMode === 'roulette' ? 'roulette' : 'choose',
+        screamHp: typeof msg.screamHp === 'number' ? msg.screamHp : 100,
       });
     } else if (kind === 'mini:declined' && fromOther) {
       this.callbacks.onMiniDeclined?.({
@@ -3691,18 +3788,33 @@ export class OnlineRoomClient {
       });
     } else if (kind === 'mini:state' && fromOther) {
       this.callbacks.onMiniState?.({
-        gx: Number(msg.gx || 218),
-        gz: Number(msg.gz || 0),
+        gx: Number(msg.gx || 520),
+        gz: Number(msg.gz || -320),
         gyaw: Number(msg.gyaw || 0),
         footTier: Number(msg.footTier || 0),
         moving: Boolean(msg.moving),
+        screamHp: typeof msg.screamHp === 'number' ? msg.screamHp : undefined,
+      });
+    } else if (kind === 'mini:damage_sync') {
+      this.callbacks.onMiniDamage?.({
+        damage: Number(msg.damage || 15),
+        screamHp: Number(msg.screamHp ?? 100),
+        byId: String(msg.byId || senderUid),
+        byName: String(msg.byName || senderName),
+      });
+    } else if (kind === 'mini:mask_sync') {
+      this.callbacks.onMiniMaskThrow?.({
+        sx: Number(msg.sx || 520),
+        sz: Number(msg.sz || -320),
+        tx: Number(msg.tx || 520),
+        tz: Number(msg.tz || -320),
       });
     } else if (kind === 'mini:stomp_sync') {
       this.callbacks.onMiniStomp?.({
         victimId: String(msg.victimId || ''),
         victimName: String(msg.victimName || 'Jugador'),
-        sx: Number(msg.sx || 218),
-        sz: Number(msg.sz || 0),
+        sx: Number(msg.sx || 520),
+        sz: Number(msg.sz || -320),
         stomps: (msg.stomps as Record<string, number>) || {},
       });
     } else if (kind === 'mini:win') {
@@ -3712,6 +3824,7 @@ export class OnlineRoomClient {
         winnerId: String(msg.winnerId || ''),
         winnerName: String(msg.winnerName || 'Jugador'),
         stomps: (msg.stomps as Record<string, number>) || {},
+        reason: msg.reason === 'hp_zero' ? 'hp_zero' : 'stomps',
       });
     } else if (kind === 'mini:ended') {
       this.callbacks.onMiniEnded?.({
@@ -4457,12 +4570,30 @@ export class OnlineRoomClient {
     this.emitEvent('rabbit:stop', {});
   }
 
-  public sendMiniInvite(targetId: string) {
-    this.emitEvent('mini:invite', {}, targetId);
+  public sendMiniInvite(
+    targetId: string,
+    screamRoleChoice: 'choose_self' | 'choose_other' | 'roulette' = 'choose_self',
+    screamPlayerId?: string
+  ) {
+    this.emitEvent(
+      'mini:invite',
+      { screamRoleChoice, screamPlayerId: screamPlayerId || this.selfId },
+      targetId
+    );
   }
 
-  public sendMiniResponse(targetId: string, accepted: boolean) {
-    this.emitEvent('mini:response', { targetId, accepted });
+  public sendMiniResponse(
+    targetId: string,
+    accepted: boolean,
+    screamRoleChoice: 'choose_self' | 'choose_other' | 'roulette' = 'choose_self',
+    screamPlayerId?: string
+  ) {
+    this.emitEvent('mini:response', {
+      targetId,
+      accepted,
+      screamRoleChoice,
+      screamPlayerId,
+    });
   }
 
   public sendMiniState(payload: {
@@ -4471,6 +4602,7 @@ export class OnlineRoomClient {
     gyaw: number;
     footTier: number;
     moving: boolean;
+    screamHp?: number;
   }) {
     const clean = {
       gx: clampNum(payload.gx, -950, 950),
@@ -4478,6 +4610,10 @@ export class OnlineRoomClient {
       gyaw: normalizeYaw(payload.gyaw),
       footTier: Math.max(0, Math.min(20, Math.round(payload.footTier || 0))),
       moving: Boolean(payload.moving),
+      screamHp:
+        typeof payload.screamHp === 'number'
+          ? Math.max(0, Math.min(100, Math.round(payload.screamHp)))
+          : undefined,
     };
     const p2pOk = this.broadcastP2P('mini:state', clean, false);
     if (!p2pOk) {
@@ -4487,6 +4623,21 @@ export class OnlineRoomClient {
         this.emitEvent('mini:state', clean);
       }
     }
+  }
+
+  public sendMiniDamage(damage: number) {
+    this.emitEvent('mini:damage', {
+      damage: Math.max(1, Math.min(50, Math.round(damage))),
+    });
+  }
+
+  public sendMiniMaskThrow(sx: number, sz: number, tx: number, tz: number) {
+    this.emitEvent('mini:mask_throw', {
+      sx: clampNum(sx, -950, 950),
+      sz: clampNum(sz, -950, 950),
+      tx: clampNum(tx, -950, 950),
+      tz: clampNum(tz, -950, 950),
+    });
   }
 
   public sendMiniStomp(victimId: string, sx: number, sz: number) {
