@@ -799,6 +799,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
     let pSquashX = 1;
     let pSquashY = 1;
     let pCrouchLerp = 0;
+    let camLeadLerp = 0.34;
     let wasGrounded = true;
     let runDustAccum = 0;
     let throwCount = 0;
@@ -882,6 +883,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       pSquashX = 1;
       pSquashY = 1;
       pCrouchLerp = 0;
+      camLeadLerp = 0.34;
       wasGrounded = true;
       runDustAccum = 0;
       throwCount = 0;
@@ -2585,7 +2587,8 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       const worldSpan = worldRight - worldLeft;
 
       const groundY = h * 0.80;
-      const camX = p.x - w * 0.34;
+      // In Phases 2 & 3, smoothly shift the player ~30% further forward on screen so you can clearly appreciate Mom & her Nahual morphs!
+      const camX = p.x - w * camLeadLerp;
       const zone = getZoneAt(p.x);
       const bossPhase = getBossPhase(p.x);
       const ceilingY = groundY - 252;
@@ -3423,16 +3426,28 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         }
       }
 
-      // Speed dash / soda boost cyan afterimages trailing behind the player!
+      // Glowing speed-trail ("Estela de velocidad") ribbon + cyan/gold afterimages behind the player!
       for (let i = 0; i < afterimages.length; i++) {
         const ai = afterimages[i];
+        const ratio = Math.max(0, ai.life / 0.28);
+        const ax = ai.x - camX;
+        const ay = groundY - ai.y;
         ctx.save();
-        ctx.globalAlpha = Math.max(0, (ai.life / 0.28) * 0.34);
-        ctx.translate(ai.x - camX, groundY - ai.y);
-        ctx.fillStyle = '#38bdf8';
+        ctx.globalAlpha = ratio * 0.42;
+        ctx.translate(ax, ay);
+        ctx.fillStyle = i % 2 === 0 ? '#38bdf8' : '#fde047';
         ctx.beginPath();
-        ctx.ellipse(0, -34, 18, 30, -0.18, 0, Math.PI * 2);
+        ctx.ellipse(0, -34, 20 * ratio + 6, 28, -0.22, 0, Math.PI * 2);
         ctx.fill();
+        // Horizontal speed-trail wind ribbons
+        ctx.strokeStyle = i % 2 === 0 ? '#7dd3fc' : '#ffffff';
+        ctx.lineWidth = 3 * ratio + 1;
+        ctx.beginPath();
+        ctx.moveTo(-6, -46);
+        ctx.lineTo(-52 - (1 - ratio) * 24, -46);
+        ctx.moveTo(-10, -24);
+        ctx.lineTo(-64 - (1 - ratio) * 26, -24);
+        ctx.stroke();
         ctx.restore();
       }
 
@@ -4196,18 +4211,21 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           }
 
           const baseSpeed = 240;
-          // Phase 3 allows players to pull up to 30% further ahead of Mom!
-          const phase3LeadMult = bossPhaseEarly === 3 ? 1.1 : 1.0;
+          // In Phases 2 & 3, let the player pull ~30% further ahead on screen to appreciate Mom's giant face & Nahual morphs!
+          const targetCamLead = bossPhaseEarly >= 2 ? 0.58 : 0.34;
+          camLeadLerp += (targetCamLead - camLeadLerp) * Math.min(1, dt * 2.2);
+          const phaseLeadMult = bossPhaseEarly >= 2 ? 1.12 : 1.0;
           const speedMult =
             (p.boostTimer > 0 ? 1.58 : 1.0) *
             (p.slowTimer > 0 ? 0.56 : 1.0) *
             (inputRef.current.dash && p.dashCd <= 0 ? 1.45 : 1.0) *
-            phase3LeadMult;
+            phaseLeadMult;
           if (inputRef.current.dash && p.dashCd <= 0) {
-            p.boostTimer = Math.max(p.boostTimer, 0.55);
-            p.dashCd = 3.2;
+            p.boostTimer = Math.max(p.boostTimer, 3.0); // Full 3-second speed-trail boost!
+            p.dashCd = 4.6;
             sound.soda(!mutedRef.current, cfg.volume);
-            spawnParticles(p.x, p.y + 18, 6, '#38bdf8', 'fizz', 80);
+            spawnParticles(p.x - 10, p.y + 28, 12, '#38bdf8', 'fizz', 125);
+            spawnParticles(p.x - 14, p.y + 34, 6, '#fde047', 'spark', 110);
           }
 
           p.boostTimer = Math.max(0, p.boostTimer - dt);
@@ -4366,9 +4384,14 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             mom.pickTimer = Math.max(0, mom.pickTimer - dt);
           } else {
             mom.x += momSpeed * dt;
-            // In Phase 3 ONLY, players can pull 30% further ahead of Mom!
-            const phaseBaseGap = bossPhaseNow === 3 ? Math.round(280 * 1.3) : bossPhaseNow === 2 ? 330 : 390;
-            const maxGap = Math.max(bossPhaseNow === 3 ? 260 : 200, phaseBaseGap - Math.min(70, brokenCount * 7));
+            // In Phases 2 & 3, allow pulling 30% further ahead of Mom so you can clearly appreciate everything!
+            const phaseBaseGap =
+              bossPhaseNow === 3
+                ? Math.round(320 * 1.3)
+                : bossPhaseNow === 2
+                  ? Math.round(330 * 1.3)
+                  : 390;
+            const maxGap = Math.max(bossPhaseNow >= 2 ? 260 : 200, phaseBaseGap - Math.min(70, brokenCount * 7));
             if (p.x - mom.x > maxGap) mom.x = p.x - maxGap;
             mom.runCycle += dt * (0.85 + bossPhaseNow * 0.25 + Math.min(0.45, brokenCount * 0.05));
             mom.pickTimer = Math.max(0, mom.pickTimer - dt);
@@ -4750,7 +4773,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
                       hud.boosted ? 'text-[#7dd3fc]' : 'text-[#fca5a5]'
                     }`}
                   >
-                    {hud.boosted ? '🥤 ¡ACELERÓN!' : '😵 ¡RALENTIZADO!'}
+                    {hud.boosted ? '💨 ¡ESTELA DE VELOCIDAD!' : '😵 ¡RALENTIZADO!'}
                   </span>
                 )}
                 {hud.brokenCount > 0 && (
@@ -4839,10 +4862,11 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               onPointerLeave={() => {
                 inputRef.current.dash = false;
               }}
-              className="min-h-[60px] min-w-[88px] px-3 bg-[#0284c7]/80 active:bg-[#0369a1] active:scale-95 transition-transform border-[3px] border-white shadow-[0_4px_12px_rgba(2,132,199,0.5)] rounded-2xl font-pixel text-xs text-white flex flex-col items-center justify-center leading-tight"
+              className="min-h-[70px] min-w-[116px] px-2.5 bg-gradient-to-br from-[#0284c7]/88 to-[#38bdf8]/82 active:from-[#0369a1] active:scale-95 transition-transform border-[3px] border-white shadow-[0_4px_14px_rgba(56,189,248,0.55)] rounded-2xl font-pixel text-[10px] text-white flex flex-col items-center justify-center leading-tight text-center"
             >
-              <span className="text-lg">🥤</span>
-              <span>DASH</span>
+              <span className="text-lg">💨</span>
+              <span>Córrele</span>
+              <span>mamasita</span>
             </button>
             <button
               type="button"
