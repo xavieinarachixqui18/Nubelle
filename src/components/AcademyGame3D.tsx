@@ -2102,6 +2102,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       hitImmunityTimer?: number;
       stinkSlowTimer?: number;
       stinkSlowCd?: number;
+      vehicleMode?: 'kart' | 'moto';
+      pendingMotoSwap?: boolean;
+      potholeSlowTimer?: number;
+      boulderCrushTimer?: number;
+      boulderRampTimer?: number;
     };
     p2: {
       x: number;
@@ -2130,6 +2135,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       hitImmunityTimer?: number;
       stinkSlowTimer?: number;
       stinkSlowCd?: number;
+      vehicleMode?: 'kart' | 'moto';
+      pendingMotoSwap?: boolean;
+      potholeSlowTimer?: number;
+      boulderCrushTimer?: number;
+      boulderRampTimer?: number;
     };
   }>({
     active: false,
@@ -2553,6 +2563,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     retro2dSec: number;
     isLocal: boolean;
     sizeTier: 'dwarf' | 'normal';
+    carrying: boolean;
     standings: Array<{ id: string; name: string; progressPct: number; falls: number }>;
   }>({
     active: false,
@@ -2565,6 +2576,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     retro2dSec: 0,
     isLocal: true,
     sizeTier: 'dwarf',
+    carrying: false,
     standings: [],
   });
   const [equilibrionWinner, setEquilibrionWinner] = useState<{
@@ -2594,6 +2606,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     isLocal: boolean;
     retro2dTimer: number;
     sizeTier: 'dwarf' | 'normal';
+    p2SizeTier: 'dwarf' | 'normal';
+    carryingId: string | null;
+    carriedById: string | null;
     invulnTimer: number;
     deathTimer: number;
     deathCause: 'burn' | 'crush' | 'fall' | 'skull' | 'rock' | null;
@@ -2629,11 +2644,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     isLocal: false,
     retro2dTimer: 0,
     sizeTier: 'dwarf',
+    p2SizeTier: 'dwarf',
+    carryingId: null,
+    carriedById: null,
     invulnTimer: 0,
     deathTimer: 0,
     deathCause: null,
     bots: [],
   });
+  const eqCarryToggleQueuedRef = useRef(false);
   const equilibrionStartQueueRef = useRef<{
     opponentId?: string;
     opponentName: string;
@@ -3223,6 +3242,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       isLocal: isLocalSplit,
       retro2dTimer: 0,
       sizeTier: 'dwarf',
+      p2SizeTier: 'dwarf',
+      carryingId: null,
+      carriedById: null,
       invulnTimer: 0,
       deathTimer: 0,
       deathCause: null,
@@ -3239,6 +3261,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       retro2dSec: 0,
       isLocal: isLocalSplit,
       sizeTier: 'dwarf',
+      carrying: false,
       standings: [],
     });
     setEquilibrionWinner(null);
@@ -3373,6 +3396,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const raceLavaFireSkyColor = new THREE.Color(0x421106);
     const raceAutumnJumpSkyColor = new THREE.Color(0xd9965f);
     const racePartyParkSkyColor = new THREE.Color(0x9be2ff);
+    const raceCrimsonNightSkyColor = new THREE.Color(0x090414);
     const windowDuelSkyColor = new THREE.Color(0x7cc7ff);
     const dayHemiSkyColor = new THREE.Color(0xeef8ff);
     const dayHemiGroundColor = new THREE.Color(0xffdced);
@@ -5177,18 +5201,24 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       renderYaw: number;
       dodgeTimer: number;
       dodgeTilt: number;
+      lastColorMode: string;
+      lastEquippedSig: string;
     }
     const remotePlayers = new Map<string, RemotePlayerRuntime>();
+    let lastOnlineCountSent = 1;
 
     const spawnOrUpdateRemotePlayer = (rp: RemotePlayerState) => {
+      const nextColor = rp.turnoColor || 'red_black';
+      const nextEqObj = rp.equipped || {};
+      const nextEqSig = Object.keys(nextEqObj).filter((k) => nextEqObj[k]).sort().join(',');
       let entry = remotePlayers.get(rp.id);
       if (!entry) {
         const rig = createCharacterRig(rp.character, maxAniso);
         rig.root.scale.setScalar(0.84);
         rig.root.position.set(rp.x, rp.y, rp.z);
         rig.root.rotation.y = rp.yaw;
-        rig.setColorMode?.(rp.turnoColor || 'red_black');
-        rig.setAccessories(rp.equipped || {});
+        rig.setColorMode?.(nextColor);
+        rig.setAccessories(nextEqObj);
         const tagBg =
           rp.character === 'turnoman'
             ? '#240b12'
@@ -5226,6 +5256,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           renderYaw: rp.yaw,
           dodgeTimer: 0,
           dodgeTilt: 0,
+          lastColorMode: nextColor,
+          lastEquippedSig: nextEqSig,
         };
         remotePlayers.set(rp.id, entry);
       } else {
@@ -5239,6 +5271,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           newRig.root.scale.setScalar(0.84);
           newRig.root.position.set(entry.renderX, entry.renderY, entry.renderZ);
           newRig.root.rotation.y = entry.renderYaw;
+          newRig.setColorMode?.(nextColor);
+          newRig.setAccessories(nextEqObj);
           const tagBg2 =
             rp.character === 'turnoman'
               ? '#240b12'
@@ -5261,6 +5295,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           entry.sleepZzz = newSleepZzz;
           entry.emoteBubble = newEmoteBubble;
           entry.character = rp.character;
+          entry.lastColorMode = nextColor;
+          entry.lastEquippedSig = nextEqSig;
         }
         const seq = Number(rp.emoteSeq || 0);
         if (seq !== entry.emoteLastSeq && rp.emote && EMOTE_META_MAP[rp.emote]) {
@@ -5271,10 +5307,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           entry.emote = null;
         }
         entry.state = { ...rp };
-        entry.rig.setColorMode?.(rp.turnoColor || 'red_black');
-        entry.rig.setAccessories(rp.equipped || {});
+        if (entry.lastColorMode !== nextColor) {
+          entry.lastColorMode = nextColor;
+          entry.rig.setColorMode?.(nextColor);
+        }
+        if (nextEqSig !== entry.lastEquippedSig) {
+          entry.lastEquippedSig = nextEqSig;
+          entry.rig.setAccessories(nextEqObj);
+        }
       }
-      setOnlinePlayerCount(1 + remotePlayers.size);
+      const nextCount = 1 + remotePlayers.size;
+      if (nextCount !== lastOnlineCountSent) {
+        lastOnlineCountSent = nextCount;
+        setOnlinePlayerCount(nextCount);
+      }
     };
 
     const removeRemotePlayer = (id: string) => {
@@ -5286,7 +5332,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       entry.emoteBubble.dispose();
       entry.rig.dispose();
       remotePlayers.delete(id);
-      setOnlinePlayerCount(1 + remotePlayers.size);
+      const nextCount = 1 + remotePlayers.size;
+      if (nextCount !== lastOnlineCountSent) {
+        lastOnlineCountSent = nextCount;
+        setOnlinePlayerCount(nextCount);
+      }
     };
 
     // Sync already-collected coins from localStorage
@@ -8430,6 +8480,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }
       if (e.code === 'KeyC' && kartRaceRef.current.active) {
         raceMissileQueueRef.current.push({ isP1: true });
+      } else if (e.code === 'KeyC' && equilibrionRef.current.active) {
+        eqCarryToggleQueuedRef.current = true;
       }
       if (isLocalSplit) {
         if (e.code === 'KeyM' && kartRaceRef.current.active) {
@@ -9104,7 +9156,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         return;
       }
       const isMiniDwarf = miniScreamRef.current.active;
-      const isEqDwarf = isP1 && equilibrionRef.current.active && equilibrionRef.current.sizeTier === 'dwarf';
+      const isEqDwarf =
+        equilibrionRef.current.active &&
+        (isP1
+          ? equilibrionRef.current.sizeTier === 'dwarf'
+          : equilibrionRef.current.p2SizeTier === 'dwarf');
       const isTiny = isP1 && powerUpsRef.current.tinyMode > 0;
       const colR = isMiniDwarf ? 0.16 : isEqDwarf ? 0.28 : isTiny ? 0.08 : 0.42;
       const targetScale = isMiniDwarf ? 0.26 : isEqDwarf ? 0.50 : isTiny ? 0.084 : 0.84;
@@ -9714,7 +9770,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         const kAir = getKartAir(kState);
         const isInclinedCamTrack =
           kartRaceRef.current.trackTheme === 'snow_recta' ||
-          kartRaceRef.current.trackTheme === 'party_park';
+          kartRaceRef.current.trackTheme === 'party_park' ||
+          kartRaceRef.current.trackTheme === 'crimson_night';
         const targetFov = kAir.cannonFlight
           ? 64
           : kState.turboTimer > 0
@@ -9805,10 +9862,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         return;
       }
 
-      // Equilibrion 2D lateral side-view camera when 8-bit retro power-up is active
+      // Equilibrion 2D lateral side-view camera when 8-bit retro power-up is active (+30% farther)
       if (isP1 && equilibrionRef.current.active && equilibrionRef.current.retro2dTimer > 0) {
-        const desiredCamX = actor.x - 22.0;
-        const desiredCamY = actor.y + 3.2;
+        const desiredCamX = actor.x - 28.6;
+        const desiredCamY = actor.y + 4.1;
         const desiredCamZ = actor.z;
         cam.position.x = THREE.MathUtils.damp(cam.position.x, desiredCamX, 9, delta);
         cam.position.y = THREE.MathUtils.damp(cam.position.y, desiredCamY, 9, delta);
@@ -9870,7 +9927,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           ? Math.min(cs.distance, 5.4)
           : isTiny
             ? Math.min(cs.distance, 1.35)
-            : cs.distance;
+            : equilibrionRef.current.active
+              ? cs.distance * 1.3
+              : cs.distance;
       cs.effectiveDist = THREE.MathUtils.damp(
         cs.effectiveDist,
         targetDist,
@@ -10090,6 +10149,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     snowWindGroup.visible = false;
     scene.add(snowWindGroup);
     const activeKartPosList: Array<{ x: number; y: number; z: number; speed: number }> = [];
+    let lastCrimsonBoulderWarnSeq = 0;
+    let lastCrimsonBoulderImpactSeq = 0;
     const sheepedRemoteIds = new Set<string>();
     const sheepRemoteMeshes = new Map<string, THREE.Group>();
     const buildRemoteCuteSheep = (): THREE.Group => {
@@ -12085,6 +12146,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           isLocal: info.isLocal,
           retro2dTimer: 0,
           sizeTier: 'dwarf',
+          p2SizeTier: 'dwarf',
+          carryingId: null,
+          carriedById: null,
           invulnTimer: 0,
           deathTimer: 0,
           deathCause: null,
@@ -12103,6 +12167,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           retro2dSec: 0,
           isLocal: info.isLocal,
           sizeTier: 'dwarf',
+          carrying: false,
           standings: [],
         });
         retroAudio.playCountdownBeep(
@@ -13955,10 +14020,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                                         ? raceAutumnJumpSkyColor
                                         : raceTheme === 'party_park'
                                           ? racePartyParkSkyColor
-                                          : raceSkySkyColor;
+                                          : raceTheme === 'crimson_night'
+                                            ? raceCrimsonNightSkyColor
+                                            : raceSkySkyColor;
                       return _workSkyColor
                         .copy(baseThemeSky)
-                        .lerp(baseCycleSky, dc.cycle === 'night' ? 0.58 : 0.34);
+                        .lerp(baseCycleSky, raceTheme === 'crimson_night' ? 0.25 : dc.cycle === 'night' ? 0.58 : 0.34);
                     })()
                   : inSunsetSoccer
                     ? sunsetSkyColor
@@ -13995,8 +14062,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                         ? 0.0072
                         : inKartRace && (raceTheme === 'cemetery' || raceTheme === 'lava_fire')
                           ? 0.0066
-                          : inKartRace && (raceTheme === 'snow_recta' || raceTheme === 'party_park')
-                            ? 0.00085
+                          : inKartRace && (raceTheme === 'snow_recta' || raceTheme === 'party_park' || raceTheme === 'crimson_night')
+                            ? raceTheme === 'crimson_night'
+                              ? 0.00055
+                              : 0.00085
                             : inKartRace
                               ? 0.0044
                             : inParkourOnly
@@ -15717,6 +15786,65 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 26);
             showToast('🍎✨ ¡Tamaño Normal! Ahora resistes 1 golpe sin morir');
           }
+          if (eqCarryToggleQueuedRef.current) {
+            eqCarryToggleQueuedRef.current = false;
+            if (eq.carryingId) {
+              eq.carryingId = null;
+              showToast('📥 ¡Soltaste a tu compañero!');
+            } else {
+              let bestCarryId: string | null = null;
+              let bestD = 3.2;
+              if (eq.isLocal && isLocalSplit) {
+                const dP2 = Math.hypot(player2.x - player.x, player2.z - player.z);
+                if (dP2 < bestD) {
+                  bestD = dP2;
+                  bestCarryId = 'p2';
+                }
+              }
+              if (!eq.isLocal) {
+                remotePlayers.forEach((rp) => {
+                  const dR = Math.hypot(rp.renderX - player.x, rp.renderZ - player.z);
+                  if (dR < bestD) {
+                    bestD = dR;
+                    bestCarryId = rp.state.id;
+                  }
+                });
+              }
+              if (bestCarryId) {
+                eq.carryingId = bestCarryId;
+                retroAudio.playSillyBoing(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+                showToast('🤝 ¡Cargando a tu compañero! Pulsa C o Soltar para bajarlo');
+              } else {
+                showToast('Acércate más a un compañero para cargarlo');
+              }
+            }
+          }
+          // Follow carrier if another online player is carrying us!
+          const selfIdEq = onlineClient?.selfId || '';
+          if (!eq.isLocal && selfIdEq) {
+            let carrierRp: RemotePlayerRuntime | null = null;
+            remotePlayers.forEach((rp) => {
+              if (rp.state.carryingId === selfIdEq) carrierRp = rp;
+            });
+            if (carrierRp) {
+              const c = carrierRp as RemotePlayerRuntime;
+              eq.carriedById = c.state.id;
+              player.x = c.renderX;
+              player.y = c.renderY + 1.15;
+              player.z = c.renderZ;
+              player.vy = 0;
+              player.grounded = true;
+            } else {
+              eq.carriedById = null;
+            }
+          }
+          if (eq.carryingId === 'p2' && eq.isLocal && isLocalSplit) {
+            player2.x = player.x;
+            player2.y = player.y + 1.15;
+            player2.z = player.z;
+            player2.vy = 0;
+            player2.grounded = true;
+          }
           if (eq.retro2dTimer > 0) {
             eq.retro2dTimer = Math.max(0, eq.retro2dTimer - delta);
             if (eq.retro2dTimer <= 0) {
@@ -16111,6 +16239,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             hitImmunityTimer: 0,
             stinkSlowTimer: 0,
             stinkSlowCd: 0,
+            vehicleMode: 'kart',
+            pendingMotoSwap: false,
+            potholeSlowTimer: 0,
+            boulderCrushTimer: 0,
+            boulderRampTimer: 0,
           });
           Object.assign(kr.p2, {
             x: st2.x,
@@ -16139,6 +16272,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             hitImmunityTimer: 0,
             stinkSlowTimer: 0,
             stinkSlowCd: 0,
+            vehicleMode: 'kart',
+            pendingMotoSwap: false,
+            potholeSlowTimer: 0,
+            boulderCrushTimer: 0,
+            boulderRampTimer: 0,
           });
           [kr.p1, kr.p2].forEach((ks, ki) => {
             const st = ki === 0 ? st1 : st2;
@@ -16284,7 +16422,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             const sy = throwingGiant ? 1.65 : 1.15;
             const sz = kState.z + fwdZ * spawnDist;
             const isInclinedThrowTrack =
-              kr.trackTheme === 'snow_recta' || kr.trackTheme === 'party_park';
+              kr.trackTheme === 'snow_recta' ||
+              kr.trackTheme === 'party_park' ||
+              kr.trackTheme === 'crimson_night';
             const throwSpeedMult = isInclinedThrowTrack ? 1.5 : 1.0;
             const launchSpeed =
               (throwingGiant
@@ -16435,6 +16575,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }
           if ((kState.stopTimer ?? 0) > 0) {
             kState.stopTimer = Math.max(0, (kState.stopTimer ?? 0) - delta);
+          }
+          if ((kState.potholeSlowTimer ?? 0) > 0) {
+            kState.potholeSlowTimer = Math.max(0, (kState.potholeSlowTimer ?? 0) - delta);
+          }
+          if ((kState.boulderCrushTimer ?? 0) > 0) {
+            const nxtCrush = Math.max(0, (kState.boulderCrushTimer ?? 0) - delta);
+            kState.boulderCrushTimer = nxtCrush;
+            if (nxtCrush <= 0) {
+              kState.boulderRampTimer = 1.0;
+            }
+          } else if ((kState.boulderRampTimer ?? 0) > 0) {
+            kState.boulderRampTimer = Math.max(0, (kState.boulderRampTimer ?? 0) - delta);
           }
           if ((kState.purpleJellyTimer ?? 0) > 0) {
             kState.purpleJellyTimer = Math.max(0, (kState.purpleJellyTimer ?? 0) - delta);
@@ -16638,9 +16790,34 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             }
             const inStinkCloud = touchingStinkCloud && (kState.stinkSlowTimer ?? 0) > 0;
             const stinkMult = inStinkCloud ? 0.5 : 1.0;
+            // Crimson Night potholes slow vehicle for 1s!
+            if (
+              kr.trackTheme === 'crimson_night' &&
+              !kartImmuneNow &&
+              air.y < 0.35 &&
+              (kState.potholeSlowTimer ?? 0) <= 0 &&
+              world.kartTrack.checkPotholeHit(kState.x, kState.z)
+            ) {
+              kState.potholeSlowTimer = 1.0;
+              if (isP1) {
+                retroAudio.playSillyBoing(settingsRef.current.sfxEnabled, settingsRef.current.volume);
+                triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 20);
+                showToast('🕳️ ¡Bache! Velocidad reducida 1s');
+              }
+            }
+            const potholeMult = (kState.potholeSlowTimer ?? 0) > 0 ? 0.54 : 1.0;
+            const boulderCrushActive = (kState.boulderCrushTimer ?? 0) > 0;
+            const boulderRampMult = boulderCrushActive
+              ? 0.0
+              : (kState.boulderRampTimer ?? 0) > 0
+                ? THREE.MathUtils.lerp(0.18, 1.0, 1 - (kState.boulderRampTimer ?? 0))
+                : 1.0;
+            const motoSpeedMult = kState.vehicleMode === 'moto' ? 1.14 : 1.0;
             // +7% base speed & accel boost across all karts; +30% extra speed on inclined tracks!
             const isInclinedRun =
-              kr.trackTheme === 'snow_recta' || kr.trackTheme === 'party_park';
+              kr.trackTheme === 'snow_recta' ||
+              kr.trackTheme === 'party_park' ||
+              kr.trackTheme === 'crimson_night';
             const snowSpeedMult = isInclinedRun ? 1.3 : 1.0;
             const slopeBoost = isInclinedRun
               ? THREE.MathUtils.clamp(-preProg.pitch * 0.42, -0.18, 0.28)
@@ -16648,21 +16825,31 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             const maxSpd =
               (kState.turboTimer > 0 ? 39.6 : 25.7) *
               snowSpeedMult *
+              motoSpeedMult *
               (1 + slopeBoost) *
-              stinkMult;
+              stinkMult *
+              potholeMult *
+              boulderRampMult;
             const accel =
-              (kState.turboTimer > 0 ? 47.1 : 26.8) * snowSpeedMult * stinkMult;
-            if (throttle > 0.1) {
+              (kState.turboTimer > 0 ? 47.1 : 26.8) *
+              snowSpeedMult *
+              motoSpeedMult *
+              stinkMult *
+              potholeMult *
+              boulderRampMult;
+            if (boulderCrushActive) {
+              kState.speed = 0;
+            } else if (throttle > 0.1) {
               kState.speed += accel * throttle * delta;
             } else if (throttle < -0.1) {
               kState.speed += 19.3 * stinkMult * throttle * delta;
             } else {
               kState.speed *= Math.exp(-2.6 * delta);
             }
-            if (inStinkCloud && Math.abs(kState.speed) > maxSpd) {
+            if ((inStinkCloud || (kState.potholeSlowTimer ?? 0) > 0) && Math.abs(kState.speed) > maxSpd) {
               const targetSpd = Math.sign(kState.speed) * maxSpd;
               kState.speed += (targetSpd - kState.speed) * Math.min(1, delta * 7.5);
-            } else {
+            } else if (!boulderCrushActive) {
               kState.speed = THREE.MathUtils.clamp(kState.speed, -9.6 * stinkMult, maxSpd);
             }
             const turnSign = kState.speed >= -0.4 ? 1 : -1;
@@ -16700,7 +16887,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           air.pitch = exactProg.pitch;
           air.bank = exactProg.bank;
 
-          if (kr.trackTheme === 'snow_recta' || kr.trackTheme === 'party_park') {
+          if (
+            kr.trackTheme === 'snow_recta' ||
+            kr.trackTheme === 'party_park' ||
+            kr.trackTheme === 'crimson_night'
+          ) {
             const drop = prevY - exactProg.closestY;
             const dPitch = exactProg.pitch - prevPitch;
             if (
@@ -16785,17 +16976,35 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               const surfY = frac * ramp.height;
               if (surfY > onRampSurfY) onRampSurfY = surfY;
               if (lz >= ramp.length * 0.16 && Math.abs(kState.speed) > 7.5 && air.rampCd <= 0) {
-                air.vy = (ramp.isLog ? 17.5 : 11.4) + Math.min(5.2, Math.abs(kState.speed) * (ramp.isLog ? 0.18 : 0.14));
-                air.y = Math.max(air.y, surfY);
-                air.rampCd = ramp.isLog ? 0.85 : 0.68;
-                kState.speed = Math.max(kState.speed, ramp.isLog ? 31.5 : 28.5);
-                if (isP1) {
-                  retroAudio.playSillyBoing(
-                    settingsRef.current.sfxEnabled,
-                    settingsRef.current.volume
-                  );
-                  triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
-                  showToast(ramp.isLog ? '🪵 ¡Súper salto de tronco!' : '🛫 ¡Salto de rampa!');
+                if (ramp.isMotoSwapRamp) {
+                  // Giant Crimson Night Ramp: 200% flying speed boost + shatter kart into Motorcycle on landing!
+                  air.vy = 26.5;
+                  air.y = Math.max(air.y, surfY);
+                  air.rampCd = 1.4;
+                  kState.speed = Math.max(kState.speed * 2.0, 74.0);
+                  kState.turboTimer = Math.max(kState.turboTimer, 2.0);
+                  kState.pendingMotoSwap = true;
+                  if (isP1) {
+                    retroAudio.playKartBoostBog(
+                      settingsRef.current.sfxEnabled,
+                      settingsRef.current.volume
+                    );
+                    triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 34);
+                    showToast('🚀🏍️ ¡SALTO GIGANTE 200%! Prepárate para la MOTO');
+                  }
+                } else {
+                  air.vy = (ramp.isLog ? 17.5 : 11.4) + Math.min(5.2, Math.abs(kState.speed) * (ramp.isLog ? 0.18 : 0.14));
+                  air.y = Math.max(air.y, surfY);
+                  air.rampCd = ramp.isLog ? 0.85 : 0.68;
+                  kState.speed = Math.max(kState.speed, ramp.isLog ? 31.5 : 28.5);
+                  if (isP1) {
+                    retroAudio.playSillyBoing(
+                      settingsRef.current.sfxEnabled,
+                      settingsRef.current.volume
+                    );
+                    triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 24);
+                    showToast(ramp.isLog ? '🪵 ¡Súper salto de tronco!' : '🛫 ¡Salto de rampa!');
+                  }
                 }
                 spawnRainbowTrail(
                   kState.x,
@@ -16849,7 +17058,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     );
                   }
                 } else {
-                  if (air.vy < -5 && voidFloorY === 0) {
+                  if (kState.pendingMotoSwap) {
+                    kState.pendingMotoSwap = false;
+                    kState.vehicleMode = 'moto';
+                    spawnShards(kState.x, air.groundY + 0.8, kState.z, 'appleRed', 14);
+                    spawnShards(kState.x, air.groundY + 0.8, kState.z, 'sparkGold', 10);
+                    if (isP1) {
+                      retroAudio.playVehicleSwap(
+                        settingsRef.current.sfxEnabled,
+                        settingsRef.current.volume
+                      );
+                      triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 40);
+                      showToast('💥🏍️ ¡Kart roto! ¡Ahora con MOTO (+14% velocidad)!');
+                    }
+                  } else if (air.vy < -5 && voidFloorY === 0) {
                     spawnShards(kState.x, air.groundY + 0.15, kState.z, 'door', 4);
                   }
                   air.vy = 0;
@@ -17365,7 +17587,38 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         // Sync P1 and P2 Mouth Kart meshes & driver avatars
         const isLavaTrack = kr.trackTheme === 'lava_fire';
         const isSnowTrack = kr.trackTheme === 'snow_recta';
-        const isInclinedTrack = isSnowTrack || kr.trackTheme === 'party_park';
+        const isInclinedTrack =
+          isSnowTrack || kr.trackTheme === 'party_park' || kr.trackTheme === 'crimson_night';
+        if (kr.trackTheme === 'crimson_night' && kr.phase === 'racing') {
+          const bSt = world.kartTrack.getCrimsonBoulderState();
+          if (bSt.warnSeq !== lastCrimsonBoulderWarnSeq) {
+            lastCrimsonBoulderWarnSeq = bSt.warnSeq;
+            retroAudio.playCrimsonBoulderWarn(
+              settingsRef.current.sfxEnabled,
+              settingsRef.current.volume
+            );
+            showToast('🪨⚠️ ¡ROCA GIGANTE cayendo adelante!');
+          }
+          if (bSt.impactSeq !== lastCrimsonBoulderImpactSeq) {
+            lastCrimsonBoulderImpactSeq = bSt.impactSeq;
+            spawnShards(bSt.impactX, bSt.impactY + 0.8, bSt.impactZ, 'wood', 10);
+            const hitCheck = (ks: typeof kr.p1, isP1Flag: boolean) => {
+              const airC = getKartAir(ks);
+              if (airC.y > 1.8 || ks.shieldTimer > 0 || ks.missileTimer > 0) return;
+              if (Math.hypot(ks.x - bSt.impactX, ks.z - bSt.impactZ) <= bSt.impactRadius) {
+                ks.boulderCrushTimer = 1.0;
+                ks.speed = 0;
+                if (isP1Flag) {
+                  retroAudio.playGiantStomp(settingsRef.current.sfxEnabled, settingsRef.current.volume, 2);
+                  triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 45);
+                  showToast('🪨😵 ¡Te aplastó la roca gigante! (1s)');
+                }
+              }
+            };
+            hitCheck(kr.p1, true);
+            if (kr.isLocal) hitCheck(kr.p2, false);
+          }
+        }
         activeKartPosList.length = 0;
 
         const syncKartVisual = (
@@ -17420,6 +17673,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           rig.setMissileMode(kState.missileTimer > 0 && !inFlight, t);
           rig.setFireTires(isLavaTrack && !inFlight, t);
           rig.setRockMode(inRock, t);
+          rig.setVehicleMode(kState.vehicleMode === 'moto' ? 'moto' : 'kart');
+          if ((kState.boulderCrushTimer ?? 0) > 0) {
+            rig.root.scale.set(1.38, 0.25, 1.25);
+          } else {
+            rig.root.scale.set(1, 1, 1);
+          }
           const wheelSpin = kState.speed * delta * 1.4;
           for (let wIdx = 0; wIdx < rig.wheels.length; wIdx++) {
             rig.wheels[wIdx].rotation.x += wheelSpin;
@@ -17934,14 +18193,32 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         ) {
           return;
         }
-        rp.rig.root.scale.setScalar(miniScreamRef.current.active ? 0.26 : 0.84);
-        rp.renderX = THREE.MathUtils.damp(rp.renderX, rp.state.x, 12, delta);
-        rp.renderY = THREE.MathUtils.damp(rp.renderY, rp.state.y, 12, delta);
-        rp.renderZ = THREE.MathUtils.damp(rp.renderZ, rp.state.z, 12, delta);
-        let yDiff = rp.state.yaw - rp.renderYaw;
-        while (yDiff > Math.PI) yDiff -= Math.PI * 2;
-        while (yDiff < -Math.PI) yDiff += Math.PI * 2;
-        rp.renderYaw += yDiff * Math.min(1, delta * 12);
+        const targetRemoteScale = miniScreamRef.current.active
+          ? 0.26
+          : equilibrionRef.current.active
+            ? rp.state.isDwarf
+              ? 0.5
+              : 0.84
+            : 0.84;
+        rp.rig.root.scale.setScalar(
+          THREE.MathUtils.damp(rp.rig.root.scale.x, targetRemoteScale, 10, delta)
+        );
+        const isCarriedByMe =
+          equilibrionRef.current.active && equilibrionRef.current.carryingId === rp.state.id;
+        if (isCarriedByMe) {
+          rp.renderX = player.x;
+          rp.renderY = player.y + 1.15;
+          rp.renderZ = player.z;
+          rp.renderYaw = player.yaw;
+        } else {
+          rp.renderX = THREE.MathUtils.damp(rp.renderX, rp.state.x, 12, delta);
+          rp.renderY = THREE.MathUtils.damp(rp.renderY, rp.state.y, 12, delta);
+          rp.renderZ = THREE.MathUtils.damp(rp.renderZ, rp.state.z, 12, delta);
+          let yDiff = rp.state.yaw - rp.renderYaw;
+          while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+          while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+          rp.renderYaw += yDiff * Math.min(1, delta * 12);
+        }
 
         const isRemoteSheep = sheepedRemoteIds.has(rp.state.id);
         rp.rig.root.visible = !isRemoteSheep;
@@ -18883,7 +19160,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const trackLen = Math.max(120, world.kartTrack.curve.getLength());
           const isInclinedProj =
             kartRaceRef.current.trackTheme === 'snow_recta' ||
-            kartRaceRef.current.trackTheme === 'party_park';
+            kartRaceRef.current.trackTheme === 'party_park' ||
+            kartRaceRef.current.trackTheme === 'crimson_night';
           const chaseSpd = 56.0 * (isInclinedProj ? 1.5 : 1.0);
           tp.trackT = world.kartTrack.isOpenTrack
             ? Math.min(0.999, tp.trackT + (chaseSpd * delta) / trackLen)
@@ -18945,7 +19223,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           if (tp.phase === 'track') {
             const trackLen = Math.max(120, world.kartTrack.curve.getLength());
             const isInclinedProj =
-              kr.trackTheme === 'snow_recta' || kr.trackTheme === 'party_park';
+              kr.trackTheme === 'snow_recta' ||
+              kr.trackTheme === 'party_park' ||
+              kr.trackTheme === 'crimson_night';
             const chaseSpd = 62.0 * (isInclinedProj ? 1.5 : 1.0);
             const stepT = (chaseSpd * delta) / trackLen;
             if (world.kartTrack.isOpenTrack && targetEntry) {
@@ -19574,6 +19854,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               emote: player.emoteTimer > 0 && player.emote ? player.emote : '',
               emoteSeq: player.emoteSeq,
               equipped: economyRef.current.equipped as Record<string, boolean>,
+              isDwarf: equilibrionRef.current.active && equilibrionRef.current.sizeTier === 'dwarf',
+              carryingId: equilibrionRef.current.active ? equilibrionRef.current.carryingId || '' : '',
+              carriedById: equilibrionRef.current.active ? equilibrionRef.current.carriedById || '' : '',
             });
             if (
               miniScreamRef.current.active &&
@@ -19722,7 +20005,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           });
           standingsNow.sort((a, b) => b.progressPct - a.progressPct || a.falls - b.falls);
           const standingsSig = standingsNow.map((s) => `${s.id}:${s.progressPct}:${s.falls}`).join(',');
-          const nextEqKey = `${eqSync.phase}|${cdSync}|${eqSync.p1Zone}|${pctSync}|${eqSync.falls}|${r2dSync}|${standingsSig}`;
+          const isCarryingNow = Boolean(eqSync.carryingId);
+          const nextEqKey = `${eqSync.phase}|${cdSync}|${eqSync.p1Zone}|${pctSync}|${eqSync.falls}|${r2dSync}|${isCarryingNow ? 1 : 0}|${standingsSig}`;
           if (nextEqKey !== lastEqHudKey) {
             lastEqHudKey = nextEqKey;
             setEquilibrionHud({
@@ -19736,6 +20020,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               retro2dSec: r2dSync,
               isLocal: eqSync.isLocal,
               sizeTier: eqSync.sizeTier,
+              carrying: isCarryingNow,
               standings: standingsNow,
             });
           }
@@ -22027,6 +22312,43 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               ))}
             </div>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              eqCarryToggleQueuedRef.current = true;
+            }}
+            className="mt-0.5 px-2.5 py-0.5 border border-[#ffbe6b] bg-[#5c2614]/90 hover:bg-[#7d361d] font-pixel text-[9px] text-[#fff2db]"
+          >
+            {equilibrionHud.carrying ? '📥 Soltar (C)' : '🤝 Cargar (C)'}
+          </button>
+        </div>
+      )}
+
+      {/* Faint Right-Side Vertical Progress Bar for Equilibrion */}
+      {equilibrionHud.active && (
+        <div
+          aria-label="Progreso de Equilibrion"
+          className="pointer-events-none fixed right-2.5 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-1 opacity-55"
+        >
+          <span className="font-pixel text-[8px] text-[#ffe8b5]">🏁</span>
+          <div className="relative w-2.5 h-44 bg-black/35 border border-[#ffd296]/55">
+            <div
+              className="absolute bottom-0 left-0 right-0 bg-[#ff9a2e]/65 transition-[height] duration-150"
+              style={{ height: `${equilibrionHud.progressPct}%` }}
+            />
+            {equilibrionHud.standings.slice(0, 4).map((s) => (
+              <div
+                key={s.id}
+                className={`absolute left-1/2 -translate-x-1/2 translate-y-1/2 w-3.5 h-1.5 border ${
+                  s.id === 'self'
+                    ? 'bg-[#ffffff] border-[#ff9a2e] z-10'
+                    : 'bg-[#70f8ff]/80 border-black/50'
+                }`}
+                style={{ bottom: `${s.progressPct}%` }}
+              />
+            ))}
+          </div>
+          <span className="font-pixel text-[8px] text-[#ffe8b5]">{equilibrionHud.progressPct}%</span>
         </div>
       )}
 

@@ -172,6 +172,136 @@ function createLavaTexture(
   return tex;
 }
 
+/** Procedural chiseled volcanic gray rock albedo texture (SRGB) for Equilibrion platforms. */
+function createRockPlatformTexture(
+  trackTex: <T extends THREE.Texture>(t: T) => T,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#6f747f';
+    ctx.fillRect(0, 0, 512, 512);
+    // Layered stone grain & fractured strata patches
+    for (let i = 0; i < 65; i++) {
+      const gx = (i * 89 + 17) % 512;
+      const gy = (i * 151 + 43) % 512;
+      const rw = 34 + (i % 5) * 18;
+      const rh = 22 + (i % 4) * 14;
+      const shade = i % 3 === 0 ? '#8a909c' : i % 3 === 1 ? '#575c67' : '#7b808c';
+      ctx.fillStyle = shade;
+      ctx.globalAlpha = 0.42;
+      ctx.beginPath();
+      ctx.ellipse(gx, gy, rw, rh, (i * 0.61) % Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // Fine mineral speckles (light quartz + dark basalt)
+    for (let i = 0; i < 900; i++) {
+      const sx = (i * 73 + (i % 7) * 19) % 512;
+      const sy = (i * 139 + (i % 11) * 13) % 512;
+      const s = (i % 3) + 1;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(218, 224, 236, 0.28)' : 'rgba(34, 36, 44, 0.34)';
+      ctx.fillRect(sx, sy, s, s);
+    }
+    // Crisp dark fracture cracks & subtle warm bevel rim
+    ctx.strokeStyle = 'rgba(24, 26, 32, 0.55)';
+    ctx.lineWidth = 2.5;
+    for (let i = 0; i < 18; i++) {
+      let px = (i * 107 + 29) % 512;
+      let py = (i * 67 + 19) % 512;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      for (let s = 0; s < 4; s++) {
+        px += ((i + s * 3) % 5 - 2) * 22;
+        py += 14 + ((i + s) % 4) * 9;
+        ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+    // Subtle ash-stone border frame along edges so each platform reads crisply from afar
+    ctx.strokeStyle = 'rgba(225, 230, 240, 0.22)';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, 502, 502);
+  }
+  const tex = trackTex(new THREE.CanvasTexture(c));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1.2, 1.5);
+  tex.anisotropy = Math.min(8, maxAnisotropy);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Procedural linear bump map matching fractured volcanic rock. */
+function createRockBumpTexture(
+  trackTex: <T extends THREE.Texture>(t: T) => T,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 240; i++) {
+      const x = (i * 61 + 13) % 256;
+      const y = (i * 97 + 29) % 256;
+      const r = 6 + (i % 5) * 4;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(220,220,220,0.22)' : 'rgba(30,30,30,0.24)';
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = '#282828';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 12; i++) {
+      const x = (i * 53) % 256;
+      const y = (i * 41) % 256;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 28, y + 34);
+      ctx.stroke();
+    }
+  }
+  const tex = trackTex(new THREE.CanvasTexture(c));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = Math.min(4, maxAnisotropy);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Prebaked soft radial glow texture for prefabricated path lighting & lava underglow. */
+function createBakedGlowTexture(
+  innerRgba: string,
+  midRgba: string,
+  outerRgba: string,
+  trackTex: <T extends THREE.Texture>(t: T) => T
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 256, 256);
+    const g = ctx.createRadialGradient(128, 128, 6, 128, 128, 124);
+    g.addColorStop(0, innerRgba);
+    g.addColorStop(0.42, midRgba);
+    g.addColorStop(1, outerRgba);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
+  }
+  const tex = trackTex(new THREE.CanvasTexture(c));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function createVolcanoBannerTexture(
   title: string,
   subtitle: string,
@@ -498,6 +628,20 @@ export function buildEquilibrionArena(
 
   // Materials
   const lavaTex = createLavaTexture(tTex, deps.maxAnisotropy);
+  const rockAlbedoTex = createRockPlatformTexture(tTex, deps.maxAnisotropy);
+  const rockBumpTex = createRockBumpTexture(tTex, deps.maxAnisotropy);
+  const pathGlowTex = createBakedGlowTexture(
+    'rgba(255, 244, 196, 0.72)',
+    'rgba(255, 196, 98, 0.28)',
+    'rgba(255, 140, 40, 0)',
+    tTex
+  );
+  const lavaUnderglowTex = createBakedGlowTexture(
+    'rgba(255, 118, 28, 0.82)',
+    'rgba(255, 58, 10, 0.34)',
+    'rgba(180, 18, 0, 0)',
+    tTex
+  );
   const lavaMat = tMat(
     new THREE.MeshBasicMaterial({
       map: lavaTex,
@@ -507,15 +651,19 @@ export function buildEquilibrionArena(
   );
   const basaltMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0x2e2124,
-      roughness: 0.9,
+      color: 0x3b2d31,
+      map: rockAlbedoTex,
+      bumpMap: rockBumpTex,
+      bumpScale: 0.14,
+      roughness: 0.88,
       metalness: 0.08,
     })
   );
   const darkRockMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0x1e1518,
-      roughness: 0.95,
+      color: 0x261c20,
+      map: rockAlbedoTex,
+      roughness: 0.92,
       metalness: 0.06,
     })
   );
@@ -808,7 +956,18 @@ export function buildEquilibrionArena(
     flareCone: THREE.Mesh | null;
     flareRing: THREE.Mesh | null;
     rockMat: THREE.MeshStandardMaterial | null;
+    isBasketPlatform: boolean;
+    widthScale: number;
+    sizeScale: number;
+    halfWidth: number;
+    pathLightMesh: THREE.Mesh | null;
+    lavaGlowMesh: THREE.Mesh | null;
   }
+  const BASKET_PLATFORM_INDICES = new Set([4, 11, 18, 25]);
+  // Preallocated colors for zero-GC updates
+  const rockCoolColor = new THREE.Color(0x888d98);
+  const rockMidColor = new THREE.Color(0xff7718);
+  const rockHotColor = new THREE.Color(0xff1e0e);
 
   // Build exact sequential Z positions from scaled lengths + crisp 1.2m gaps
   const rawSegBounds: Array<[number, number, number, 'main' | 'reset3d' | 'balance_rope']> = [];
@@ -875,6 +1034,13 @@ export function buildEquilibrionArena(
       flareCone: null,
       flareRing: null,
       rockMat: null,
+      isBasketPlatform: BASKET_PLATFORM_INDICES.has(idx),
+      // +30% wider on ALL platforms, and +30% TOTAL size on apple-basket platforms!
+      widthScale: BASKET_PLATFORM_INDICES.has(idx) ? 1.3 * 1.3 : 1.3,
+      sizeScale: BASKET_PLATFORM_INDICES.has(idx) ? 1.3 : 1.0,
+      halfWidth: 0,
+      pathLightMesh: null,
+      lavaGlowMesh: null,
     };
   });
 
@@ -978,49 +1144,124 @@ export function buildEquilibrionArena(
     }
 
     const mat8bit = seg.swayZone ? retroMoveMat : seg.isSkull ? retroDangerMat : retroIronMat;
+    const platW = 2.95 * seg.widthScale;
+    const platH = 0.72 * seg.sizeScale;
+    const platL = segLen * seg.sizeScale;
+    seg.halfWidth = platW * 0.5 + 0.16;
 
-    // Dedicated gray rock material per platform so lava flares can heat individual platforms to glowing red!
+    // Dedicated textured gray rock material per platform so lava flares can heat individual platforms to glowing red!
     const rockPlatformMat = tMat(
       new THREE.MeshStandardMaterial({
-        color: seg.swayZone ? 0x868a94 : seg.isSkull ? 0x72747e : 0x7c8089,
-        roughness: 0.92,
-        metalness: 0.05,
+        color: seg.swayZone ? 0x9297a3 : seg.isSkull ? 0x7c808b : 0x888d98,
+        map: rockAlbedoTex,
+        bumpMap: rockBumpTex,
+        bumpScale: 0.18,
+        roughness: 0.88,
+        metalness: 0.06,
         emissive: 0xff2200,
         emissiveIntensity: 0,
       })
     );
     seg.rockMat = rockPlatformMat;
 
-    // Faceted thick gray floating rock slab (top flat walking tread + rugged tapered rocky underbelly)
+    // Faceted thick textured gray floating rock slab (top flat walking tread + rugged tapered rocky underbelly)
     const tread = new THREE.Mesh(
-      tGeo(new THREE.BoxGeometry(2.95, 0.72, segLen)),
+      tGeo(new THREE.BoxGeometry(platW, platH, platL)),
       rockPlatformMat
     );
-    tread.position.set(cx, seg.baseY - 0.36, midZ);
+    tread.position.set(cx, seg.baseY - platH * 0.5, midZ);
     group.add(tread);
     regSwap(tread, rockPlatformMat, mat8bit);
-    treadMeshes.push({ mesh: tread, seg, yOff: -0.36 });
+    treadMeshes.push({ mesh: tread, seg, yOff: -platH * 0.5 });
 
     const rockBelly = new THREE.Mesh(
-      tGeo(new THREE.BoxGeometry(2.25, 0.65, Math.max(1.2, segLen * 0.78))),
+      tGeo(new THREE.BoxGeometry(platW * 0.76, 0.65 * seg.sizeScale, Math.max(1.4, platL * 0.78))),
       rockPlatformMat
     );
-    rockBelly.position.set(cx, seg.baseY - 0.92, midZ);
+    rockBelly.position.set(cx, seg.baseY - platH - 0.28 * seg.sizeScale, midZ);
     group.add(rockBelly);
     regSwap(rockBelly, rockPlatformMat, mat8bit);
-    treadMeshes.push({ mesh: rockBelly, seg, yOff: -0.92 });
+    treadMeshes.push({ mesh: rockBelly, seg, yOff: -platH - 0.28 * seg.sizeScale });
+
+    // Prebaked path illumination pool on top surface (warm guide light along the course!)
+    const pathPoolMat = tMat(
+      new THREE.MeshBasicMaterial({
+        map: pathGlowTex,
+        transparent: true,
+        opacity: seg.isBasketPlatform ? 0.68 : 0.42,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      })
+    );
+    const pathLightMesh = new THREE.Mesh(
+      tGeo(new THREE.PlaneGeometry(platW * 0.92, platL * 0.94)),
+      pathPoolMat
+    );
+    pathLightMesh.rotation.x = -Math.PI / 2;
+    pathLightMesh.position.set(cx, seg.baseY + 0.03, midZ);
+    group.add(pathLightMesh);
+    seg.pathLightMesh = pathLightMesh;
+    treadMeshes.push({ mesh: pathLightMesh, seg, yOff: 0.03 });
+
+    // Prebaked lava underglow light pool rising from below onto the underside of the rock & lava surface
+    const underGlowMat = tMat(
+      new THREE.MeshBasicMaterial({
+        map: lavaUnderglowTex,
+        transparent: true,
+        opacity: 0.56,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    const lavaGlowMesh = new THREE.Mesh(
+      tGeo(new THREE.PlaneGeometry(platW * 2.1, platL * 2.0)),
+      underGlowMat
+    );
+    lavaGlowMesh.rotation.x = -Math.PI / 2;
+    lavaGlowMesh.position.set(cx, 0.14, midZ);
+    group.add(lavaGlowMesh);
+    seg.lavaGlowMesh = lavaGlowMesh;
+
+    // Prebaked glowing upward under-slab rim light directly beneath each rock platform
+    const underRimMesh = new THREE.Mesh(
+      tGeo(new THREE.PlaneGeometry(platW * 1.18, platL * 1.14)),
+      underGlowMat
+    );
+    underRimMesh.rotation.x = Math.PI / 2;
+    underRimMesh.position.set(cx, seg.baseY - platH - 0.62 * seg.sizeScale, midZ);
+    group.add(underRimMesh);
+    treadMeshes.push({ mesh: underRimMesh, seg, yOff: -platH - 0.62 * seg.sizeScale });
 
     // Subtle chiseled corner rock chips along sides for rich stone silhouette
-    const chipGeo = tGeo(new THREE.DodecahedronGeometry(0.46, 0));
+    const chipGeo = tGeo(new THREE.DodecahedronGeometry(0.46 * seg.sizeScale, 0));
     const subChips = Math.max(2, Math.min(4, Math.round(segLen / 3.2)));
     for (let ci = 0; ci < subChips; ci++) {
       const lz = seg.z0 + ((ci + 0.5) / subChips) * segLen;
       const chip = new THREE.Mesh(chipGeo, rockPlatformMat);
       chip.scale.set(0.95, 0.68, 1.35);
-      chip.position.set(cx + (ci % 2 === 0 ? -1.18 : 1.18), seg.baseY - 0.78, lz);
+      chip.position.set(cx + (ci % 2 === 0 ? -(platW * 0.42) : platW * 0.42), seg.baseY - 0.78 * seg.sizeScale, lz);
       group.add(chip);
       regSwap(chip, rockPlatformMat, mat8bit);
       chainLinks.push({ mesh: chip, seg, z: lz });
+    }
+
+    // Subtle glowing warm lantern stone edge beacons every 2nd platform to light the path ahead
+    if (si % 2 === 0 || seg.isBasketPlatform) {
+      const beaconGeo = tGeo(new THREE.OctahedronGeometry(0.24, 0));
+      const beaconMat = tMat(
+        new THREE.MeshBasicMaterial({ color: seg.isBasketPlatform ? 0xffe45e : 0xffbe6b })
+      );
+      const bL = new THREE.Mesh(beaconGeo, beaconMat);
+      bL.position.set(cx - platW * 0.46, seg.baseY + 0.52, midZ);
+      const bR = new THREE.Mesh(beaconGeo, beaconMat);
+      bR.position.set(cx + platW * 0.46, seg.baseY + 0.52, midZ);
+      group.add(bL, bR);
+      treadMeshes.push({ mesh: bL, seg, yOff: 0.52 });
+      treadMeshes.push({ mesh: bR, seg, yOff: 0.52 });
     }
 
     // Under-platform animated lava flare jet (strikes upward beneath the rock platform!)
@@ -1043,12 +1284,12 @@ export function buildEquilibrionArena(
       })
     );
     const flareCone = new THREE.Mesh(
-      tGeo(new THREE.ConeGeometry(1.75, 5.4, 10, 1, true)),
+      tGeo(new THREE.ConeGeometry(1.75 * seg.sizeScale, 5.4, 10, 1, true)),
       flareConeMat
     );
     flareCone.position.y = -0.2;
     const flareRing = new THREE.Mesh(
-      tGeo(new THREE.RingGeometry(1.05, 2.25, 16)),
+      tGeo(new THREE.RingGeometry(1.05 * seg.sizeScale, 2.25 * seg.sizeScale, 16)),
       flareRingMat
     );
     flareRing.rotation.x = Math.PI / 2;
@@ -1738,9 +1979,6 @@ export function buildEquilibrionArena(
           ? THREE.MathUtils.damp(sz.currentX, 0, 10, dt)
           : Math.sin(elapsed * sz.freq + sz.phase) * sz.amp;
       }
-      const rockCoolColor = new THREE.Color(0x7c8089);
-      const rockMidColor = new THREE.Color(0xff7718);
-      const rockHotColor = new THREE.Color(0xff1e0e);
       for (let i = 0; i < chainSegments.length; i++) {
         const seg = chainSegments[i];
         seg.prevY = seg.currentY;
@@ -1792,10 +2030,18 @@ export function buildEquilibrionArena(
         const targetY = baseTargetY + seg.elevBoost;
         seg.currentY = THREE.MathUtils.damp(seg.currentY, targetY, isRetroMode ? 14 : 9, dt);
       }
+      for (let i = 0; i < chainSegments.length; i++) {
+        const seg = chainSegments[i];
+        if (seg.lavaGlowMesh) {
+          seg.lavaGlowMesh.position.x = cx + (seg.swayZone ? seg.swayZone.currentX : 0);
+          const lgMat = seg.lavaGlowMesh.material as THREE.MeshBasicMaterial;
+          lgMat.opacity = 0.44 + seg.heat * 0.42 + Math.sin(elapsed * 2.4 + i) * 0.08;
+        }
+      }
       for (let i = 0; i < chainLinks.length; i++) {
         const cl = chainLinks[i];
         cl.mesh.position.x = cx + (cl.seg.swayZone ? cl.seg.swayZone.currentX : 0);
-        cl.mesh.position.y = cl.seg.currentY - 0.78;
+        cl.mesh.position.y = cl.seg.currentY - 0.78 * cl.seg.sizeScale;
       }
       for (let i = 0; i < treadMeshes.length; i++) {
         const tm = treadMeshes[i];
@@ -2071,11 +2317,15 @@ export function buildEquilibrionArena(
         return { hit: true, y: bankTopY, zone: 'finish', swayDx: 0, swayDy: 0, centerX: cx };
       }
       // Stepped chain segments + short 3D-reset pad + 3 finale swaying balance ropes
-      const seg = getChainSegAt(z, Math.min(0.45, footRadius * 0.65));
+      const seg = getChainSegAt(z, Math.min(0.95, footRadius * 0.65 + 0.5));
       if (seg) {
         const centerX = cx + (seg.swayZone ? seg.swayZone.currentX : 0);
-        const halfW = (seg.kind === 'balance_rope' ? 1.25 : 1.65) + footRadius * 0.38;
-        if (Math.abs(x - centerX) <= halfW) {
+        const segLenHalfExtra = (seg.z1 - seg.z0) * (seg.sizeScale - 1) * 0.5;
+        const midZ = (seg.z0 + seg.z1) * 0.5;
+        const inScaledZ = z >= seg.z0 - segLenHalfExtra - 0.25 && z <= seg.z1 + segLenHalfExtra + 0.25;
+        const baseHalfW = seg.kind === 'balance_rope' ? 1.25 : seg.halfWidth > 0 ? seg.halfWidth : 2.15;
+        const halfW = baseHalfW + footRadius * 0.38;
+        if ((seg.sizeScale <= 1 || inScaledZ || Math.abs(z - midZ) <= (seg.z1 - seg.z0) * 0.5 * seg.sizeScale + 0.3) && Math.abs(x - centerX) <= halfW) {
           const swayDx = seg.swayZone ? seg.swayZone.currentX - seg.swayZone.prevX : 0;
           const swayDy = seg.currentY - seg.prevY;
           return {
@@ -2147,9 +2397,9 @@ export function buildEquilibrionArena(
         const bk = appleBaskets[i];
         if (bk.hit) continue;
         if (
-          Math.hypot(x - bk.x, z - bk.z) <= 1.25 + radius &&
-          y + 1.2 >= bk.y - 0.55 &&
-          y + 1.2 <= bk.y + 0.45
+          Math.hypot(x - bk.x, z - bk.z) <= 1.85 + radius &&
+          y + 1.2 >= bk.y - 0.85 &&
+          y + 1.2 <= bk.y + 0.75
         ) {
           bk.hit = true;
           bk.bounceTimer = 0.25;
@@ -2169,8 +2419,8 @@ export function buildEquilibrionArena(
         const bk = appleBaskets[i];
         if (!bk.appleActive) continue;
         if (
-          Math.hypot(x - bk.appleX, z - bk.appleZ) <= 1.15 + radius &&
-          Math.abs(y + 0.65 - bk.appleY) <= 1.45
+          Math.hypot(x - bk.appleX, z - bk.appleZ) <= 1.65 + radius &&
+          Math.abs(y + 0.65 - bk.appleY) <= 1.65
         ) {
           bk.appleActive = false;
           bk.appleGroup.visible = false;

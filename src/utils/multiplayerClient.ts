@@ -93,6 +93,9 @@ export interface RemotePlayerState {
   emote?: EmoteId | '';
   emoteSeq?: number;
   equipped: Record<string, boolean>;
+  isDwarf?: boolean;
+  carryingId?: string;
+  carriedById?: string;
 }
 
 export type OnlineStatus = 'connecting' | 'connected' | 'disconnected' | 'error';
@@ -741,10 +744,19 @@ export class OnlineRoomClient {
 
   private lastSelfState: Omit<RemotePlayerState, 'id'>;
   private lastMqttPosSentMs = 0;
+  private lastP2pPosSentMs = 0;
   private lastMqttRaceSentMs = 0;
   private lastSittingFlag = false;
   private lastSlidingFlag = false;
   private lastCharacter: CharacterId = 'nubelle';
+  private lastDwarfFlag = false;
+  private lastCarryingId = '';
+  private lastCarriedById = '';
+  private lastPunchActive = false;
+  private lastSentX = NaN;
+  private lastSentY = NaN;
+  private lastSentZ = NaN;
+  private lastSentYaw = NaN;
 
   private lobbyHeartbeatTimer = 0;
   private helloRetryTimer = 0;
@@ -1097,6 +1109,9 @@ export class OnlineRoomClient {
           msg.equipped && typeof msg.equipped === 'object'
             ? (msg.equipped as Record<string, boolean>)
             : existing?.equipped || {},
+        isDwarf: Boolean(msg.isDwarf),
+        carryingId: typeof msg.carryingId === 'string' ? msg.carryingId.slice(0, 60) : '',
+        carriedById: typeof msg.carriedById === 'string' ? msg.carriedById.slice(0, 60) : '',
       };
       this.knownPlayers.set(senderId, rp);
 
@@ -1852,6 +1867,11 @@ export class OnlineRoomClient {
     this.peers.forEach((entry) => {
       const ch = useReliable ? entry.reliableChannel : entry.fastChannel;
       if (ch && ch.readyState === 'open') {
+        // Drop stale unreliable frames when DataChannel buffer is backed up
+        if (!useReliable && ch.bufferedAmount > 16384) {
+          sentCount += 1;
+          return;
+        }
         try {
           ch.send(packet);
           sentCount += 1;
@@ -2164,6 +2184,9 @@ export class OnlineRoomClient {
           msg.equipped && typeof msg.equipped === 'object'
             ? (msg.equipped as Record<string, boolean>)
             : existing?.equipped || {},
+        isDwarf: Boolean(msg.isDwarf),
+        carryingId: typeof msg.carryingId === 'string' ? msg.carryingId.slice(0, 60) : '',
+        carriedById: typeof msg.carriedById === 'string' ? msg.carriedById.slice(0, 60) : '',
       };
       this.knownPlayers.set(senderUid, rp);
       if (!existing) {
@@ -2513,11 +2536,12 @@ export class OnlineRoomClient {
             'lava_fire',
             'autumn_jump',
             'party_park',
+            'crimson_night',
           ].includes(rawChoice)
             ? rawChoice
             : 'random'
         ) as KartTrackChoice;
-        const allShuffled = generateRandomTrackSequence(10);
+        const allShuffled = generateRandomTrackSequence(12);
         const trackSequence: KartTrackTheme[] =
           trackChoice === 'random'
             ? allShuffled.slice(0, 3)
@@ -3464,6 +3488,7 @@ export class OnlineRoomClient {
         'lava_fire',
         'autumn_jump',
         'party_park',
+        'crimson_night',
       ].includes(String(msg.trackTheme || ''))
         ? (String(msg.trackTheme) as KartTrackChoice)
         : undefined;
@@ -3473,7 +3498,7 @@ export class OnlineRoomClient {
         trackTheme,
       });
     } else if (kind === 'race:start') {
-      const validThemes = ['volcano', 'ocean', 'dessert', 'cemetery', 'sky', 'jelly', 'snow_recta', 'lava_fire', 'autumn_jump', 'party_park'];
+      const validThemes = ['volcano', 'ocean', 'dessert', 'cemetery', 'sky', 'jelly', 'snow_recta', 'lava_fire', 'autumn_jump', 'party_park', 'crimson_night'];
       const trackTheme = validThemes.includes(String(msg.trackTheme || ''))
         ? (String(msg.trackTheme) as KartTrackTheme)
         : undefined;
@@ -3579,7 +3604,7 @@ export class OnlineRoomClient {
         laps: (msg.laps as Record<string, number>) || {},
       });
     } else if (kind === 'race:next_track') {
-      const validThemes = ['volcano', 'ocean', 'dessert', 'cemetery', 'sky', 'jelly', 'snow_recta', 'lava_fire', 'autumn_jump', 'party_park'];
+      const validThemes = ['volcano', 'ocean', 'dessert', 'cemetery', 'sky', 'jelly', 'snow_recta', 'lava_fire', 'autumn_jump', 'party_park', 'crimson_night'];
       const finishedTrack = validThemes.includes(String(msg.finishedTrack || ''))
         ? (String(msg.finishedTrack) as KartTrackTheme)
         : 'volcano';
@@ -4171,40 +4196,72 @@ export class OnlineRoomClient {
   public sendPlayerUpdate(state: Omit<RemotePlayerState, 'id'>) {
     if (this.closedByUser) return;
 
+    const qx = Math.round(clampNum(state.x, -950, 950) * 100) / 100;
+    const qy = Math.round(clampNum(state.y, -90, 450) * 100) / 100;
+    const qz = Math.round(clampNum(state.z, -950, 950) * 100) / 100;
+    const qyaw = Math.round(normalizeYaw(state.yaw) * 100) / 100;
+    const isDwarf = Boolean(state.isDwarf);
+    const carryingId = state.carryingId ? String(state.carryingId).slice(0, 60) : '';
+    const carriedById = state.carriedById ? String(state.carriedById).slice(0, 60) : '';
+    const punchActive = state.punchTimer > 0.18;
+
     const cleanPayload: Omit<RemotePlayerState, 'id'> = {
       name: sanitizeName(state.name),
       character: normalizeCharacterId(state.character),
       turnoColor: normalizeTurnoColorMode(state.turnoColor),
-      x: clampNum(state.x, -950, 950),
-      y: clampNum(state.y, -90, 450),
-      z: clampNum(state.z, -950, 950),
-      yaw: normalizeYaw(state.yaw),
+      x: qx,
+      y: qy,
+      z: qz,
+      yaw: qyaw,
       isMoving: Boolean(state.isMoving),
       isSitting: Boolean(state.isSitting),
       isSliding: Boolean(state.isSliding),
       isLying: Boolean(state.isLying),
       isSleeping: Boolean(state.isSleeping),
-      punchTimer: clampNum(state.punchTimer, 0, 5),
+      punchTimer: Math.round(clampNum(state.punchTimer, 0, 5) * 100) / 100,
       emote: sanitizeEmoteId(state.emote),
       emoteSeq: Math.max(0, Math.round(Number(state.emoteSeq || 0))),
       equipped: sanitizeEquipped(state.equipped),
+      ...(isDwarf ? { isDwarf: true } : {}),
+      ...(carryingId ? { carryingId } : {}),
+      ...(carriedById ? { carriedById } : {}),
     };
     this.lastSelfState = cleanPayload;
 
-    const p2pActive = this.broadcastP2P('p2p:player', cleanPayload, false);
-
     const now = Date.now();
+    const moved =
+      !Number.isFinite(this.lastSentX) ||
+      Math.abs(qx - this.lastSentX) > 0.03 ||
+      Math.abs(qy - this.lastSentY) > 0.03 ||
+      Math.abs(qz - this.lastSentZ) > 0.03 ||
+      Math.abs(qyaw - this.lastSentYaw) > 0.04;
     const stateChanged =
       cleanPayload.isSitting !== this.lastSittingFlag ||
       cleanPayload.isSliding !== this.lastSlidingFlag ||
       Boolean(cleanPayload.isLying) !== this.lastLyingFlag ||
       Boolean(cleanPayload.isSleeping) !== this.lastSleepingFlag ||
       cleanPayload.character !== this.lastCharacter ||
-      cleanPayload.punchTimer > 0.18 ||
+      isDwarf !== this.lastDwarfFlag ||
+      carryingId !== this.lastCarryingId ||
+      carriedById !== this.lastCarriedById ||
+      (punchActive && !this.lastPunchActive) ||
       (cleanPayload.emoteSeq || 0) !== this.lastEmoteSeqSent;
 
-    const minIntervalMs = p2pActive ? 2500 : 120;
-    if (!stateChanged && now - this.lastMqttPosSentMs < minIntervalMs) {
+    // Rate-limit P2P updates (18 Hz moving, 1.5 Hz idle heartbeat) to eliminate mobile lag spikes!
+    const p2pMinMs = moved ? 55 : 680;
+    let p2pActive = this.knownPlayers.size > 0 && this.getOpenP2PCount() >= this.knownPlayers.size;
+    if (stateChanged || now - this.lastP2pPosSentMs >= p2pMinMs) {
+      this.lastP2pPosSentMs = now;
+      p2pActive = this.broadcastP2P('p2p:player', cleanPayload, false);
+      this.lastSentX = qx;
+      this.lastSentY = qy;
+      this.lastSentZ = qz;
+      this.lastSentYaw = qyaw;
+    }
+
+    const mqttMinMs = p2pActive ? 2800 : moved ? 105 : 1200;
+    if (!stateChanged && now - this.lastMqttPosSentMs < mqttMinMs) {
+      this.lastPunchActive = punchActive;
       return;
     }
 
@@ -4213,6 +4270,10 @@ export class OnlineRoomClient {
     this.lastLyingFlag = Boolean(cleanPayload.isLying);
     this.lastSleepingFlag = Boolean(cleanPayload.isSleeping);
     this.lastCharacter = cleanPayload.character;
+    this.lastDwarfFlag = isDwarf;
+    this.lastCarryingId = carryingId;
+    this.lastCarriedById = carriedById;
+    this.lastPunchActive = punchActive;
     this.lastEmoteSeqSent = cleanPayload.emoteSeq || 0;
     this.publishSelfPos();
   }

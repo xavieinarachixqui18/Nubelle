@@ -15,7 +15,8 @@ export type KartTrackTheme =
   | 'snow_recta'
   | 'lava_fire'
   | 'autumn_jump'
-  | 'party_park';
+  | 'party_park'
+  | 'crimson_night';
 
 export type KartTrackChoice = KartTrackTheme | 'random';
 
@@ -117,6 +118,14 @@ export const KART_TRACK_THEMES: KartTrackThemeMeta[] = [
     desc: 'Bajada de parque de diversiones con trampolines ragdoll, tinas de pelotas, túneles de colores y pasamanos',
     bannerTitle: 'META · PARQUE DE FIESTAS (1 VUELTA)',
   },
+  {
+    id: 'crimson_night',
+    label: 'Reto Nocturno Carmesí',
+    shortLabel: 'Carmesí',
+    emoji: '🏍️',
+    desc: 'Bajada nocturna 2× más larga, 25% más inclinada, asfalto carmesí, baches, rocas y salto con cambio a moto',
+    bannerTitle: 'META · RETO NOCTURNO CARMESÍ (1 VUELTA)',
+  },
 ];
 
 export const KART_TRACK_CHOICES: KartTrackChoiceMeta[] = [
@@ -169,6 +178,7 @@ export interface MouthKartRig {
   setMissileMode: (on: boolean, elapsed?: number) => void;
   setFireTires: (on: boolean, elapsed?: number) => void;
   setRockMode: (on: boolean, elapsed?: number) => void;
+  setVehicleMode: (mode: 'kart' | 'moto') => void;
   dispose?: () => void;
 }
 
@@ -188,6 +198,7 @@ export interface JumpRampSpec {
   baseY?: number;
   isBubble?: boolean;
   isLog?: boolean;
+  isMotoSwapRamp?: boolean;
   phase?: number;
   dynamicScaleY?: number;
   bubbleMesh?: THREE.Object3D;
@@ -255,6 +266,17 @@ export interface KartTrackSystem {
   readonly defaultLaps: number;
   readonly cannonZone: CannonZoneSpec | null;
   readonly trampolineZones: CannonZoneSpec[];
+  readonly potholes: Array<{ x: number; y: number; z: number; radius: number }>;
+  readonly crimsonMotoRampGap: { startT: number; endT: number } | null;
+  checkPotholeHit: (x: number, z: number) => boolean;
+  getCrimsonBoulderState: () => {
+    warnSeq: number;
+    impactSeq: number;
+    impactX: number;
+    impactY: number;
+    impactZ: number;
+    impactRadius: number;
+  };
   trackWidth: number;
   turboPads: TurboPadSpec[];
   jumpRamps: JumpRampSpec[];
@@ -508,6 +530,25 @@ const ROAD_PALETTES: Record<KartTrackTheme, RoadPalette> = {
     bannerBg: '#7e22ce',
     bannerBorder: '#fde047',
     bannerText: 'META · PARQUE DE FIESTAS (1 VUELTA)',
+  },
+  crimson_night: {
+    base: '#8a0e24',
+    groove: 'rgba(42, 4, 14, 0.42)',
+    speckA: 'rgba(56, 6, 18, 0.45)',
+    speckB: 'rgba(255, 196, 210, 0.16)',
+    edge: '#ffffff',
+    shoulder: '#2d0610',
+    centerDash: '#ffffff',
+    laneDash: 'rgba(255, 255, 255, 0.96)',
+    crack: 'rgba(255, 232, 238, 0.2)',
+    kerbA: 0xffffff,
+    kerbB: 0x6b081b,
+    lampPole: 0x1c1428,
+    lampGlow: 0xfff1c2,
+    lampHalo: 0xffa633,
+    bannerBg: '#4d0616',
+    bannerBorder: '#ffffff',
+    bannerText: 'META · RETO NOCTURNO CARMESÍ (1 VUELTA)',
   },
 };
 
@@ -816,6 +857,46 @@ function createDetailedRoadTexture(
       ctx.fillRect(0, y, 52, 64);
       ctx.fillStyle = (y / 64) % 2 === 0 ? '#38bdf8' : '#4ade80';
       ctx.fillRect(size - 52, y, 52, 64);
+    }
+  } else if (theme === 'crimson_night') {
+    // Rich nocturnal crimson tarmac with subtle wet-asphalt specular ribbons & pure white stripes
+    const cGrad = ctx.createLinearGradient(0, 0, size, 0);
+    cGrad.addColorStop(0, '#5a0818');
+    cGrad.addColorStop(0.18, '#9b1029');
+    cGrad.addColorStop(0.5, '#b51432');
+    cGrad.addColorStop(0.82, '#9b1029');
+    cGrad.addColorStop(1, '#5a0818');
+    ctx.fillStyle = cGrad;
+    ctx.fillRect(0, 0, size, size);
+
+    // Subtle dark rubber tire sheen bands
+    ctx.fillStyle = 'rgba(28, 3, 10, 0.28)';
+    ctx.fillRect(195, 0, 175, size);
+    ctx.fillRect(654, 0, 175, size);
+
+    // Delicate wet-night specular highlight strips along lanes
+    const sheen = ctx.createLinearGradient(0, 0, size, 0);
+    sheen.addColorStop(0, 'rgba(255, 190, 210, 0)');
+    sheen.addColorStop(0.35, 'rgba(255, 190, 210, 0.08)');
+    sheen.addColorStop(0.5, 'rgba(255, 255, 255, 0.06)');
+    sheen.addColorStop(0.65, 'rgba(255, 190, 210, 0.08)');
+    sheen.addColorStop(1, 'rgba(255, 190, 210, 0)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(52, 0, size - 104, size);
+
+    // Micro aggregate sparkle for crisp sense of speed at night
+    for (let i = 0; i < 4800; i++) {
+      const gx = (i * 193 + 31) % size;
+      const gy = (i * 367 + 71) % size;
+      ctx.fillStyle = i % 7 === 0 ? 'rgba(255, 240, 245, 0.26)' : i % 2 === 0 ? 'rgba(40, 4, 12, 0.34)' : 'rgba(180, 32, 62, 0.2)';
+      ctx.fillRect(gx, gy, i % 9 === 0 ? 3 : 2, i % 9 === 0 ? 3 : 2);
+    }
+
+    // Alternating crimson/white racing shoulder blocks
+    for (let y = 0; y < size; y += 64) {
+      ctx.fillStyle = (y / 64) % 2 === 0 ? '#ffffff' : '#6e071c';
+      ctx.fillRect(0, y, 48, 64);
+      ctx.fillRect(size - 48, y, 48, 64);
     }
   }
 
@@ -1735,8 +1816,116 @@ export function buildMouthKartRig(
   rockShellGroup.add(rockCore, rockLump1, rockLump2, rockLump3);
   root.add(rockShellGroup);
 
+  // Sleek Sport Motorcycle Rig (transformed after landing the giant jump on crimson_night -> +14% faster!)
+  const motoGroup = new THREE.Group();
+  motoGroup.visible = false;
+  const motoBodyMat = tm(
+    new THREE.MeshStandardMaterial({
+      color: variant === 'crimson' ? 0xe61938 : pal.lip,
+      emissive: variant === 'crimson' ? 0x4c0512 : 0x111118,
+      emissiveIntensity: 0.42,
+      roughness: 0.22,
+      metalness: 0.55,
+    })
+  );
+  const motoNeonMat = tm(
+    new THREE.MeshBasicMaterial({ color: 0xffffff })
+  );
+  const motoTailMat = tm(
+    new THREE.MeshBasicMaterial({ color: 0xff2244 })
+  );
+  const motoTireGeo = tg(new THREE.CylinderGeometry(0.46, 0.46, 0.26, 16));
+  const motoRimGeo = tg(new THREE.TorusGeometry(0.32, 0.045, 8, 16));
+  const motoFrontW = new THREE.Mesh(motoTireGeo, tireMat);
+  motoFrontW.rotation.z = Math.PI / 2;
+  motoFrontW.position.set(0, 0.46, 1.15);
+  motoFrontW.castShadow = true;
+  const mFRim = new THREE.Mesh(motoRimGeo, rimMat);
+  mFRim.rotation.x = Math.PI / 2;
+  motoFrontW.add(mFRim);
+
+  const motoRearW = new THREE.Mesh(motoTireGeo, tireMat);
+  motoRearW.rotation.z = Math.PI / 2;
+  motoRearW.scale.set(1.06, 1.38, 1.06);
+  motoRearW.position.set(0, 0.48, -1.08);
+  motoRearW.castShadow = true;
+  const mRRim = new THREE.Mesh(motoRimGeo, rimMat);
+  mRRim.rotation.x = Math.PI / 2;
+  motoRearW.add(mRRim);
+
+  const motoChassis = new THREE.Mesh(tg(new THREE.BoxGeometry(0.56, 0.48, 1.75)), motoBodyMat);
+  motoChassis.position.set(0, 0.68, -0.05);
+  motoChassis.castShadow = true;
+  const motoTank = new THREE.Mesh(tg(new THREE.BoxGeometry(0.62, 0.36, 0.88)), motoBodyMat);
+  motoTank.position.set(0, 0.98, 0.28);
+  motoTank.rotation.x = 0.16;
+  const motoFairing = new THREE.Mesh(tg(new THREE.BoxGeometry(0.66, 0.56, 0.72)), motoBodyMat);
+  motoFairing.position.set(0, 0.92, 0.92);
+  motoFairing.rotation.x = -0.38;
+  const motoStripe = new THREE.Mesh(tg(new THREE.BoxGeometry(0.16, 0.08, 1.72)), motoNeonMat);
+  motoStripe.position.set(0, 1.16, 0.32);
+  const motoSeat = new THREE.Mesh(tg(new THREE.BoxGeometry(0.46, 0.14, 0.78)), tireMat);
+  motoSeat.position.set(0, 0.88, -0.46);
+  const motoTail = new THREE.Mesh(tg(new THREE.BoxGeometry(0.42, 0.22, 0.68)), motoBodyMat);
+  motoTail.position.set(0, 1.04, -1.02);
+  motoTail.rotation.x = 0.22;
+  const motoTailBar = new THREE.Mesh(tg(new THREE.BoxGeometry(0.44, 0.09, 0.08)), motoTailMat);
+  motoTailBar.position.set(0, 1.08, -1.36);
+
+  // Forks, handlebars & headlight
+  const forkGeo = tg(new THREE.CylinderGeometry(0.05, 0.05, 0.92, 8));
+  [-0.22, 0.22].forEach((fx) => {
+    const fk = new THREE.Mesh(forkGeo, chromeMat);
+    fk.position.set(fx, 0.76, 1.02);
+    fk.rotation.x = -0.38;
+    motoGroup.add(fk);
+  });
+  const handleBar = new THREE.Mesh(tg(new THREE.CylinderGeometry(0.04, 0.04, 0.96, 8)), chromeMat);
+  handleBar.rotation.z = Math.PI / 2;
+  handleBar.position.set(0, 1.18, 0.74);
+  const motoLamp = new THREE.Mesh(lampLensGeo, lampLensMat);
+  motoLamp.position.set(0, 0.96, 1.29);
+  const motoBeam = new THREE.Mesh(beamGeo, beamMat);
+  motoBeam.position.set(0, 0.12, 8.2);
+  motoBeam.scale.set(0.75, 1, 1.15);
+  motoBeam.visible = false;
+
+  // Twin side exhausts
+  const mPipeGeo = tg(new THREE.CylinderGeometry(0.075, 0.09, 0.78, 8));
+  [-0.32, 0.32].forEach((px) => {
+    const p = new THREE.Mesh(mPipeGeo, chromeMat);
+    p.rotation.x = Math.PI / 2.25;
+    p.position.set(px, 0.56, -0.96);
+    motoGroup.add(p);
+  });
+  motoGroup.add(
+    motoFrontW,
+    motoRearW,
+    motoChassis,
+    motoTank,
+    motoFairing,
+    motoStripe,
+    motoSeat,
+    motoTail,
+    motoTailBar,
+    handleBar,
+    motoLamp,
+    motoBeam
+  );
+  root.add(motoGroup);
+
   let missileActiveState = false;
   let rockActiveState = false;
+  let vehicleModeState: 'kart' | 'moto' = 'kart';
+  let headlightsOnState = false;
+
+  const syncVehicleVisibility = () => {
+    const showVehicle = !missileActiveState && !rockActiveState;
+    bodyGroup.visible = showVehicle && vehicleModeState === 'kart';
+    motoGroup.visible = showVehicle && vehicleModeState === 'moto';
+    bakedBeamMesh.visible = headlightsOnState && vehicleModeState === 'kart';
+    motoBeam.visible = headlightsOnState && vehicleModeState === 'moto';
+  };
 
   return {
     root,
@@ -1745,8 +1934,10 @@ export function buildMouthKartRig(
     exhaustFlames,
     mouthJaw,
     setHeadlights: (on: boolean) => {
-      lampLensMat.emissiveIntensity = on ? 2.1 : 0;
-      bakedBeamMesh.visible = on;
+      headlightsOnState = on;
+      lampLensMat.emissiveIntensity = on ? 2.4 : 0;
+      bakedBeamMesh.visible = on && vehicleModeState === 'kart';
+      motoBeam.visible = on && vehicleModeState === 'moto';
     },
     setShield: (on: boolean) => {
       shieldDomeGroup.visible = on;
@@ -1757,7 +1948,7 @@ export function buildMouthKartRig(
     setMissileMode: (on: boolean, elapsed = 0) => {
       missileActiveState = on;
       missileGroup.visible = on;
-      bodyGroup.visible = !on && !rockActiveState;
+      syncVehicleVisibility();
       if (on) {
         const pulse = 0.85 + Math.sin(elapsed * 32) * 0.25;
         mOuterFlame.scale.set(1, pulse, 1);
@@ -1783,12 +1974,17 @@ export function buildMouthKartRig(
     setRockMode: (on: boolean, elapsed = 0) => {
       rockActiveState = on;
       rockShellGroup.visible = on;
-      bodyGroup.visible = !on && !missileActiveState;
+      syncVehicleVisibility();
       if (on) {
         rockShellGroup.rotation.x = elapsed * 6.5;
         rockShellGroup.rotation.y = elapsed * 3.8;
         rockShellGroup.rotation.z = elapsed * 2.4;
       }
+    },
+    setVehicleMode: (mode: 'kart' | 'moto') => {
+      if (mode === vehicleModeState) return;
+      vehicleModeState = mode;
+      syncVehicleVisibility();
     },
     dispose: () => {
       bakedBeamTex.dispose();
@@ -1863,6 +2059,7 @@ export function buildKartTrack({
     lava_fire: { ground: 0x2a0802, hills: 0x160301 },
     autumn_jump: { ground: 0x3f4a2e, hills: 0x5c381f },
     party_park: { ground: 0x8ad8ff, hills: 0xffa8d5 },
+    crimson_night: { ground: 0x0b0514, hills: 0x1e0824 },
   };
   const syncHorizonPalette = (theme: KartTrackTheme) => {
     const pal = HORIZON_PALETTES[theme];
@@ -1959,6 +2156,17 @@ export function buildKartTrack({
       ];
       return base.map(([bx, bz]): [number, number] => [bx - 1500, bz - 85]);
     })(),
+    // 11. Reto Nocturno Carmesí -> 2× longer than snow_recta (~5240m), ultra-steep straight highway with giant mid-track jump chasm!
+    crimson_night: (() => {
+      const base: Array<[number, number]> = [
+        [0, 0], [340, 0], [680, 0], [1020, 0],
+        [1360, 0], [1700, 0], [2040, 0],
+        [2380, 0], [2620, 0], [2860, 0], [3120, 0],
+        [3460, 0], [3800, 0], [4140, 0],
+        [4480, 0], [4820, 0], [5200, 0],
+      ];
+      return base.map(([bx, bz]): [number, number] => [bx - 2600, bz]);
+    })(),
   };
 
   // Universal non-self-intersection & minimum leg clearance guard so no track overlaps itself
@@ -2018,7 +2226,7 @@ export function buildKartTrack({
 
   // Track-specific topology helpers (open point-to-point, multi-gap voids, 3D elevation & banking)
   const isInclinedTrack = (theme: KartTrackTheme) =>
-    theme === 'snow_recta' || theme === 'party_park';
+    theme === 'snow_recta' || theme === 'party_park' || theme === 'crimson_night';
   const isTrackOpen = (theme: KartTrackTheme) => isInclinedTrack(theme);
   let activeIsOpen = false;
   let activeGapSpans: Array<{ startT: number; endT: number }> = [];
@@ -2114,7 +2322,10 @@ export function buildKartTrack({
         }
         const avgC = sumC / Math.max(1, cnt);
         const bendFactor = Math.min(1, avgC / 0.085);
-        smoothSlope[i] = THREE.MathUtils.lerp(-0.32, 0.07, bendFactor);
+        smoothSlope[i] =
+          theme === 'crimson_night'
+            ? THREE.MathUtils.lerp(-0.4, 0.0875, bendFactor)
+            : THREE.MathUtils.lerp(-0.32, 0.07, bendFactor);
       }
       const rawY: number[] = [0];
       for (let i = 1; i < pts.length; i++) {
@@ -2918,20 +3129,37 @@ export function buildKartTrack({
   let activeLampGlobeMat: THREE.MeshStandardMaterial | null = null;
   let activeGantryLightMat: THREE.MeshBasicMaterial | null = null;
   let activeSkySunGroup: THREE.Group | null = null;
+  let activeCrimsonPotholes: Array<{ x: number; y: number; z: number; radius: number }> = [];
+  let activeCrimsonMotoRampGap: { startT: number; endT: number } | null = null;
+  let activeCrimsonBoulderGroup: THREE.Group | null = null;
+  let activeCrimsonBoulderWarnRing: THREE.Mesh | null = null;
+  const crimsonBoulderState = {
+    timer: 2.2,
+    phase: 'idle' as 'idle' | 'warn' | 'fall' | 'settle',
+    targetX: 0,
+    targetY: 0,
+    targetZ: 0,
+    warnSeq: 0,
+    impactSeq: 0,
+    impactX: 0,
+    impactY: 0,
+    impactZ: 0,
+    impactRadius: 7.4,
+  };
   let currentDayCycle: 'morning' | 'afternoon' | 'night' = 'afternoon';
   let currentTheme: KartTrackTheme = 'volcano';
   const sharedBumpTex = trackTex(createRoadBumpTexture(maxAnisotropy));
 
   const applyDayCycleLighting = (cycle: 'morning' | 'afternoon' | 'night') => {
     currentDayCycle = cycle;
-    const isNight = cycle === 'night';
+    const isNight = cycle === 'night' || currentTheme === 'crimson_night';
     const isAfternoon = cycle === 'afternoon';
-    // Precalculated baked light pools strictly ON at night, OFF during afternoon sunset
+    // Precalculated baked light pools strictly ON at night (and always ON for crimson_night!)
     if (activeLampHaloMat) {
-      activeLampHaloMat.opacity = isNight ? 0.48 : 0.0;
+      activeLampHaloMat.opacity = isNight ? 0.62 : 0.0;
     }
     if (activeLampBulbGlowMat) {
-      activeLampBulbGlowMat.opacity = isNight ? 0.36 : 0.0;
+      activeLampBulbGlowMat.opacity = isNight ? 0.52 : 0.0;
     }
     for (let i = 0; i < lampPoolMeshes.length; i++) {
       lampPoolMeshes[i].visible = isNight;
@@ -2940,7 +3168,7 @@ export function buildKartTrack({
       lampHaloMeshes[i].visible = isNight;
     }
     if (activeLampGlobeMat) {
-      activeLampGlobeMat.emissiveIntensity = isNight ? 3.2 : 0.0;
+      activeLampGlobeMat.emissiveIntensity = isNight ? 3.5 : 0.0;
     }
     if (activeGantryLightMat) {
       activeGantryLightMat.opacity = isNight ? 1.0 : 0.14;
@@ -2976,6 +3204,12 @@ export function buildKartTrack({
     activeCannonZone = null;
     activeTrampolineZones = [];
     activeGapSpans = [];
+    activeCrimsonPotholes = [];
+    activeCrimsonMotoRampGap = null;
+    activeCrimsonBoulderGroup = null;
+    activeCrimsonBoulderWarnRing = null;
+    crimsonBoulderState.timer = 2.2;
+    crimsonBoulderState.phase = 'idle';
     lampPoolMeshes = [];
     lampHaloMeshes = [];
     activeLampHaloMat = null;
@@ -3261,6 +3495,11 @@ export function buildKartTrack({
         { startT: 0.556, endT: 0.576 },
         { startT: 0.785, endT: 0.812 }
       );
+    } else if (theme === 'crimson_night') {
+      // Dramatic giant mid-track chasm where kart launches at 200% speed & transforms into a motorcycle on landing!
+      const motoGap = { startT: 0.484, endT: 0.514 };
+      activeGapSpans.push(motoGap);
+      activeCrimsonMotoRampGap = motoGap;
     }
     rebuildCurveLut();
     jumpRamps.length = 0;
@@ -3268,7 +3507,7 @@ export function buildKartTrack({
     // 1. High-Detail Procedural Asphalt Surface (1024px + bump + roughness maps!)
     const roadGeo = dtg(buildRoadGeoFromCurve(curve, theme, activeIsOpen));
     const roadTex = dtt(createDetailedRoadTexture(theme, maxAnisotropy));
-    roadTex.repeat.set(1, activeIsOpen ? 160 : 48);
+    roadTex.repeat.set(1, theme === 'crimson_night' ? 320 : activeIsOpen ? 160 : 48);
     activeRoadTex = roadTex;
     const roadMat = dtm(
       new THREE.MeshStandardMaterial({
@@ -3282,27 +3521,40 @@ export function buildKartTrack({
               ? 0.032
               : theme === 'lava_fire'
                 ? 0.14
-                : 0.055,
-        emissive: theme === 'lava_fire' ? 0xff4500 : 0x000000,
+                : theme === 'crimson_night'
+                  ? 0.048
+                  : 0.055,
+        emissive: theme === 'lava_fire' ? 0xff4500 : theme === 'crimson_night' ? 0x3b0511 : 0x000000,
         emissiveMap: theme === 'lava_fire' ? roadTex : undefined,
-        emissiveIntensity: theme === 'lava_fire' ? 0.95 : 0,
+        emissiveIntensity: theme === 'lava_fire' ? 0.95 : theme === 'crimson_night' ? 0.24 : 0,
         roughness:
           theme === 'jelly'
             ? 0.36
-            : theme === 'lava_fire'
-              ? 0.48
-              : theme === 'snow_recta'
-                ? 0.76
-                : theme === 'party_park'
-                  ? 0.72
-                  : theme === 'ocean'
-                    ? 0.62
-                    : theme === 'sky'
-                      ? 0.94
-                      : theme === 'dessert'
-                        ? 0.72
-                        : 0.86,
-        metalness: theme === 'jelly' ? 0.14 : theme === 'ocean' ? 0.1 : theme === 'volcano' ? 0.08 : 0.03,
+            : theme === 'crimson_night'
+              ? 0.44
+              : theme === 'lava_fire'
+                ? 0.48
+                : theme === 'snow_recta'
+                  ? 0.76
+                  : theme === 'party_park'
+                    ? 0.72
+                    : theme === 'ocean'
+                      ? 0.62
+                      : theme === 'sky'
+                        ? 0.94
+                        : theme === 'dessert'
+                          ? 0.72
+                          : 0.86,
+        metalness:
+          theme === 'crimson_night'
+            ? 0.22
+            : theme === 'jelly'
+              ? 0.14
+              : theme === 'ocean'
+                ? 0.1
+                : theme === 'volcano'
+                  ? 0.08
+                  : 0.03,
         side: THREE.DoubleSide,
         polygonOffset: true,
         polygonOffsetFactor: -1,
@@ -3843,6 +4095,75 @@ export function buildKartTrack({
       });
     }
 
+    // Add GIANT mid-track launch ramp for crimson_night (200% flying boost & kart -> motorcycle swap on landing!)
+    if (theme === 'crimson_night' && activeGapSpans.length >= 1) {
+      const mGap = activeGapSpans[0];
+      const rt = mGap.startT - 0.0046;
+      const rp = curve.getPointAt(rt);
+      const rtgRaw = curve.getTangentAt(rt);
+      const rHl = Math.max(0.001, Math.hypot(rtgRaw.x, rtgRaw.z));
+      const ryaw = Math.atan2(rtgRaw.x / rHl, rtgRaw.z / rHl);
+      const rPitch = Math.atan2(rtgRaw.y, rHl);
+      const gRampW = trackWidth * 0.92;
+      const gRampLen = 19.0;
+      const gRampH = 5.6;
+      const gGeo = dtg(makeJumpRampGeometry(gRampW, gRampLen, gRampH));
+      const gMat = dtm(
+        new THREE.MeshStandardMaterial({
+          color: 0xdc143c,
+          emissive: 0x990b28,
+          emissiveIntensity: 0.48,
+          roughness: 0.28,
+          metalness: 0.3,
+        })
+      );
+      const gGroup = new THREE.Group();
+      gGroup.position.set(rp.x, rp.y, rp.z);
+      gGroup.rotation.order = 'YXZ';
+      gGroup.rotation.set(-rPitch, ryaw, 0);
+      const gMesh = new THREE.Mesh(gGeo, gMat);
+      gGroup.add(gMesh);
+
+      const neonWhiteMat = dtm(new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      const neonGoldMat = dtm(new THREE.MeshBasicMaterial({ color: 0xffd166 }));
+      [-gRampW * 0.48, gRampW * 0.48].forEach((sx) => {
+        const sideRail = new THREE.Mesh(dtg(new THREE.BoxGeometry(0.45, 0.55, gRampLen)), neonWhiteMat);
+        sideRail.position.set(sx, gRampH * 0.5, 0);
+        sideRail.rotation.x = -Math.atan2(gRampH, gRampLen);
+        gGroup.add(sideRail);
+      });
+      for (let ci = 0; ci < 4; ci++) {
+        const cz0 = -gRampLen * 0.34 + ci * 4.4;
+        const cy0 = ((cz0 + gRampLen * 0.5) / gRampLen) * gRampH;
+        const strip = new THREE.Mesh(dtg(new THREE.BoxGeometry(gRampW * 0.72, 0.14, 0.9)), ci % 2 === 0 ? neonGoldMat : neonWhiteMat);
+        strip.position.set(0, cy0 + 0.1, cz0);
+        strip.rotation.x = -Math.atan2(gRampH, gRampLen);
+        gGroup.add(strip);
+      }
+      themeGroup.add(gGroup);
+
+      // Glowing landing pad beacon across the giant chasm
+      const pLand = curve.getPointAt(mGap.endT + 0.004);
+      const landBeacon = new THREE.Mesh(
+        dtg(new THREE.RingGeometry(6.5, 8.8, 24)),
+        dtm(new THREE.MeshBasicMaterial({ color: 0xffd166, side: THREE.DoubleSide }))
+      );
+      landBeacon.rotation.x = -Math.PI / 2;
+      landBeacon.position.set(pLand.x, pLand.y + 0.16, pLand.z);
+      themeGroup.add(landBeacon);
+
+      jumpRamps.push({
+        x: rp.x,
+        z: rp.z,
+        yaw: ryaw,
+        width: gRampW,
+        length: gRampLen,
+        height: gRampH,
+        baseY: rp.y,
+        isMotoSwapRamp: true,
+      });
+    }
+
     // Place turbo pads & ALL pickups strictly away from ramps and each other!
     repositionTrackItemsForCurve();
 
@@ -3858,8 +4179,9 @@ export function buildKartTrack({
       lava_fire: 0x260906,
       autumn_jump: 0x5c6b2f,
       party_park: 0x5ac96f,
+      crimson_night: 0x0e0518,
     };
-    if (theme === 'snow_recta' || theme === 'party_park') {
+    if (theme === 'snow_recta' || theme === 'party_park' || theme === 'crimson_night') {
       // Vast valley beneath the entire downhill run
       const valleyGeo = dtg(new THREE.PlaneGeometry(4600, 2000));
       const valleyMat = dtm(new THREE.MeshStandardMaterial({ color: infieldColorMap[theme], roughness: 0.92 }));
@@ -3970,6 +4292,7 @@ export function buildKartTrack({
       lava_fire: 0xea580c,
       autumn_jump: 0xb45309,
       party_park: 0xff4fa3,
+      crimson_night: 0xbe123c,
     };
     const startArchT = activeIsOpen ? 0.015 : 0;
     const curStartPt = curve.getPointAt(startArchT);
@@ -4075,7 +4398,7 @@ export function buildKartTrack({
     const lampPoolGeo = dtg(new THREE.PlaneGeometry(11.8, 11.8));
     const lampGlowPlaneGeo = dtg(new THREE.PlaneGeometry(3.4, 3.4));
 
-    const LAMP_COUNT = activeIsOpen ? 30 : 24;
+    const LAMP_COUNT = theme === 'crimson_night' ? 54 : activeIsOpen ? 30 : 24;
     for (let i = 0; i < LAMP_COUNT; i++) {
       const t = activeIsOpen ? 0.02 + (i / (LAMP_COUNT - 1)) * 0.96 : i / LAMP_COUNT;
       if (isTInGap(t)) continue;
@@ -5517,6 +5840,146 @@ export function buildKartTrack({
         themeGroup.add(bGroup);
         animatedFloaters.push({ mesh: b1, baseY: 12.2, speed: 1.8, phase: idx * 0.8, amp: 0.65 });
       });
+    } else if (theme === 'crimson_night') {
+      // Towering Night Mountains flanking BOTH sides + Prebaked Ridge Beacons + Potholes + Periodic Falling Boulder!
+      const mtNightMat = dtm(
+        new THREE.MeshStandardMaterial({
+          color: 0x1d1030,
+          emissive: 0x12061c,
+          emissiveIntensity: 0.4,
+          roughness: 0.92,
+          flatShading: true,
+        })
+      );
+      const mtCapMat = dtm(
+        new THREE.MeshStandardMaterial({
+          color: 0x6b1734,
+          emissive: 0x3a071a,
+          emissiveIntensity: 0.35,
+          roughness: 0.78,
+          flatShading: true,
+        })
+      );
+      const mtGeo = dtg(new THREE.ConeGeometry(1, 1, 6));
+      const mtCapGeo = dtg(new THREE.ConeGeometry(0.54, 0.48, 6));
+      const mtMatrices: THREE.Matrix4[] = [];
+      const capMatrices: THREE.Matrix4[] = [];
+
+      const MT_STEPS = 78;
+      for (let i = 0; i <= MT_STEPS; i++) {
+        const t = 0.004 + (i / MT_STEPS) * 0.992;
+        const p = curve.getPointAt(t);
+        for (const side of [-1, 1] as const) {
+          const s = Math.sin(i * 19.3 + side * 41.7) * 43758.5453;
+          const rnd = s - Math.floor(s);
+          const off = halfW + 44 + rnd * 26;
+          const rad = 38 + rnd * 28;
+          const ht = 105 + rnd * 85;
+          _tmpDummy.position.set(p.x, p.y - 24 + ht * 0.24, p.z + side * off);
+          _tmpDummy.rotation.set(0, rnd * Math.PI * 2, 0);
+          _tmpDummy.scale.set(rad, ht, rad * 0.95);
+          _tmpDummy.updateMatrix();
+          mtMatrices.push(_tmpDummy.matrix.clone());
+
+          _tmpDummy.position.set(p.x, p.y - 24 + ht * 0.56, p.z + side * off);
+          _tmpDummy.scale.set(rad * 0.96, ht * 0.96, rad * 0.92);
+          _tmpDummy.updateMatrix();
+          capMatrices.push(_tmpDummy.matrix.clone());
+        }
+      }
+      const mtInst = new THREE.InstancedMesh(mtGeo, mtNightMat, mtMatrices.length);
+      const capInst = new THREE.InstancedMesh(mtCapGeo, mtCapMat, capMatrices.length);
+      for (let k = 0; k < mtMatrices.length; k++) {
+        mtInst.setMatrixAt(k, mtMatrices[k]);
+        capInst.setMatrixAt(k, capMatrices[k]);
+      }
+      mtInst.instanceMatrix.needsUpdate = true;
+      capInst.instanceMatrix.needsUpdate = true;
+      mtInst.frustumCulled = false;
+      capInst.frustumCulled = false;
+      themeGroup.add(mtInst, capInst);
+
+      // Luminous crescent-style night moon floating in the distant horizon ahead
+      const moon = new THREE.Mesh(
+        dtg(new THREE.SphereGeometry(52, 16, 12)),
+        dtm(new THREE.MeshBasicMaterial({ color: 0xfff5de }))
+      );
+      moon.position.set(2750, 260, -280);
+      themeGroup.add(moon);
+
+      // Kart-sized Potholes ("Baches") scattered along the crimson highway
+      const potholeMat = dtm(
+        new THREE.MeshStandardMaterial({
+          color: 0x16030a,
+          roughness: 0.98,
+        })
+      );
+      const potholeRimMat = dtm(
+        new THREE.MeshBasicMaterial({
+          color: 0xf43f5e,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.68,
+        })
+      );
+      const potholeGeo = dtg(new THREE.CylinderGeometry(2.25, 1.8, 0.14, 14));
+      const potholeRimGeo = dtg(new THREE.RingGeometry(2.15, 2.55, 18));
+      const potholeTs = [
+        0.075, 0.115, 0.155, 0.195, 0.235, 0.285, 0.325, 0.365, 0.405, 0.445,
+        0.555, 0.595, 0.64, 0.685, 0.725, 0.765, 0.81, 0.855, 0.895, 0.935,
+      ];
+      potholeTs.forEach((ptT, idx) => {
+        const pp = curve.getPointAt(ptT);
+        const tg = curve.getTangentAt(ptT);
+        const pitch = Math.atan2(tg.y, Math.max(0.001, Math.hypot(tg.x, tg.z)));
+        const lane = ((idx * 37) % 3) - 1; // -1, 0, +1
+        const pz = pp.z + lane * 5.8;
+        const holeG = new THREE.Group();
+        holeG.position.set(pp.x, pp.y + 0.08, pz);
+        holeG.rotation.z = pitch;
+        const holeMesh = new THREE.Mesh(potholeGeo, potholeMat);
+        const rimMesh = new THREE.Mesh(potholeRimGeo, potholeRimMat);
+        rimMesh.rotation.x = -Math.PI / 2;
+        rimMesh.position.y = 0.08;
+        holeG.add(holeMesh, rimMesh);
+        themeGroup.add(holeG);
+        activeCrimsonPotholes.push({ x: pp.x, y: pp.y, z: pz, radius: 2.35 });
+      });
+
+      // Giant Falling Boulder Hazard (pre-allocated once, moved over road ahead of player!)
+      const bGroup = new THREE.Group();
+      bGroup.visible = false;
+      const bMat = dtm(
+        new THREE.MeshStandardMaterial({
+          color: 0x3b2c32,
+          emissive: 0x5c0c18,
+          emissiveIntensity: 0.32,
+          roughness: 0.94,
+          flatShading: true,
+        })
+      );
+      const bCore = new THREE.Mesh(dtg(new THREE.DodecahedronGeometry(3.8, 1)), bMat);
+      const bCrag = new THREE.Mesh(dtg(new THREE.DodecahedronGeometry(2.1, 0)), bMat);
+      bCrag.position.set(2.2, 1.4, -1.1);
+      bGroup.add(bCore, bCrag);
+      themeGroup.add(bGroup);
+      activeCrimsonBoulderGroup = bGroup;
+
+      const warnRing = new THREE.Mesh(
+        dtg(new THREE.RingGeometry(5.6, 7.6, 28)),
+        dtm(
+          new THREE.MeshBasicMaterial({
+            color: 0xff2244,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.85,
+          })
+        )
+      );
+      warnRing.rotation.x = -Math.PI / 2;
+      warnRing.visible = false;
+      themeGroup.add(warnRing);
+      activeCrimsonBoulderWarnRing = warnRing;
     }
 
     // Apply current dynamic day/afternoon/night mood to all lamps & sun immediately
@@ -5652,6 +6115,22 @@ export function buildKartTrack({
     get trampolineZones() {
       return activeTrampolineZones;
     },
+    get potholes() {
+      return activeCrimsonPotholes;
+    },
+    get crimsonMotoRampGap() {
+      return activeCrimsonMotoRampGap;
+    },
+    checkPotholeHit: (x: number, z: number) => {
+      for (let i = 0; i < activeCrimsonPotholes.length; i++) {
+        const h = activeCrimsonPotholes[i];
+        const dx = x - h.x;
+        const dz = z - h.z;
+        if (dx * dx + dz * dz <= h.radius * h.radius) return true;
+      }
+      return false;
+    },
+    getCrimsonBoulderState: () => crimsonBoulderState,
     getStartTransform: (slotIndex: number) => {
       const s = Math.max(0, Math.min(3, Math.floor(slotIndex)));
       const row = Math.floor(s / 2);
@@ -6048,6 +6527,73 @@ export function buildKartTrack({
             }
           }
           if (dirty) activeLeavesMesh.instanceMatrix.needsUpdate = true;
+        }
+      }
+
+      // CRIMSON NIGHT: Periodic Giant Falling Boulder with warning pulse & impact trigger!
+      if (
+        currentTheme === 'crimson_night' &&
+        activeCrimsonBoulderGroup &&
+        activeCrimsonBoulderWarnRing &&
+        kartPositions &&
+        kartPositions.length > 0
+      ) {
+        const st = crimsonBoulderState;
+        st.timer -= dt;
+        if (st.phase === 'idle') {
+          activeCrimsonBoulderGroup.visible = false;
+          activeCrimsonBoulderWarnRing.visible = false;
+          if (st.timer <= 0) {
+            const lead = kartPositions[0];
+            const aheadX = lead.x + Math.max(24, lead.speed * 1.15);
+            const sample = lutPts.reduce(
+              (best, p) => {
+                const d = Math.abs(p.x - aheadX);
+                return d < best.d ? { p, d } : best;
+              },
+              { p: lutPts[0], d: Infinity }
+            ).p;
+            st.targetX = sample.x;
+            st.targetY = sample.y + 0.1;
+            st.targetZ = Math.max(-halfW + 3.2, Math.min(halfW - 3.2, lead.z));
+            st.phase = 'warn';
+            st.timer = 1.45;
+            st.warnSeq += 1;
+            activeCrimsonBoulderWarnRing.position.set(st.targetX, st.targetY + 0.18, st.targetZ);
+            activeCrimsonBoulderWarnRing.visible = true;
+          }
+        } else if (st.phase === 'warn') {
+          const pulse = 0.72 + Math.abs(Math.sin(elapsed * 14)) * 0.42;
+          activeCrimsonBoulderWarnRing.scale.setScalar(pulse);
+          if (st.timer <= 0) {
+            st.phase = 'fall';
+            st.timer = 0.72;
+            activeCrimsonBoulderGroup.visible = true;
+          }
+        } else if (st.phase === 'fall') {
+          const frac = 1 - Math.max(0, st.timer / 0.72);
+          const curY = st.targetY + 54 * (1 - frac * frac);
+          activeCrimsonBoulderGroup.position.set(st.targetX, curY, st.targetZ);
+          activeCrimsonBoulderGroup.rotation.x += dt * 4.5;
+          activeCrimsonBoulderGroup.rotation.z += dt * 2.8;
+          if (st.timer <= 0) {
+            st.phase = 'settle';
+            st.timer = 0.85;
+            st.impactSeq += 1;
+            st.impactX = st.targetX;
+            st.impactY = st.targetY;
+            st.impactZ = st.targetZ;
+            activeCrimsonBoulderWarnRing.visible = false;
+            activeCrimsonBoulderGroup.position.set(st.targetX, st.targetY + 2.4, st.targetZ);
+          }
+        } else if (st.phase === 'settle') {
+          const sink = Math.max(0, 1 - st.timer / 0.85);
+          activeCrimsonBoulderGroup.position.y = st.targetY + 2.4 - sink * 3.8;
+          if (st.timer <= 0) {
+            st.phase = 'idle';
+            st.timer = 3.8;
+            activeCrimsonBoulderGroup.visible = false;
+          }
         }
       }
     },

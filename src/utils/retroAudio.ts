@@ -1865,6 +1865,65 @@ class RetroAudioEngine {
     this.playTone(175, 0.14, 'triangle', 0.09 * volume, 0.09);
   }
 
+  /** Warning descending whistle + rock rumble before a giant boulder slams the Crimson Night track. */
+  playCrimsonBoulderWarn(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc2.type = 'triangle';
+    osc.frequency.setValueAtTime(620, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.72);
+    osc2.frequency.setValueAtTime(140, now);
+    osc2.frequency.exponentialRampToValueAtTime(52, now + 0.78);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14 * volume, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.8);
+    osc.connect(gain);
+    osc2.connect(gain);
+    gain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      osc2.disconnect();
+      gain.disconnect();
+    };
+    osc.start(now);
+    osc2.start(now);
+    osc.stop(now + 0.82);
+    osc2.stop(now + 0.82);
+  }
+
+  /** Dramatic crash shatter + high-revving sport motorcycle ignition when kart transforms into moto. */
+  playVehicleSwap(enabled = true, volume = 0.7) {
+    if (!enabled) return;
+    this.playGlassBreak(enabled, Math.min(1, volume * 0.9));
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(95, now + 0.05);
+    osc.frequency.exponentialRampToValueAtTime(480, now + 0.36);
+    osc.frequency.exponentialRampToValueAtTime(240, now + 0.48);
+    osc.frequency.exponentialRampToValueAtTime(760, now + 0.76);
+    gain.gain.setValueAtTime(0.001, now + 0.05);
+    gain.gain.linearRampToValueAtTime(0.16 * volume, now + 0.12);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.82);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+    osc.start(now + 0.05);
+    osc.stop(now + 0.84);
+  }
+
   stopBgm() {
     if (this.bgmTimer !== null) {
       window.clearInterval(this.bgmTimer);

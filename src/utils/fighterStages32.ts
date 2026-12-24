@@ -18,6 +18,7 @@ export const FIGHTER_STAGES: FighterStageChoice[] = [
   { id: 'lava_fire', label: 'Núcleo de Fuego', emoji: '🔥', accent: '#ff7c1a' },
   { id: 'autumn_jump', label: 'Cañón de Otoño', emoji: '🍂', accent: '#f58a38' },
   { id: 'party_park', label: 'Parque de Fiestas', emoji: '🎪', accent: '#ff52a8' },
+  { id: 'crimson_night', label: 'Reto Nocturno Carmesí', emoji: '🏍️', accent: '#ff1f4b' },
 ];
 
 function drawLamp(
@@ -461,6 +462,53 @@ export function drawFighterStage32(
     }
     drawLamp(ctx, w * 0.16, groundY, 128, '#ff70c8', t, 0.5);
     drawLamp(ctx, w * 0.84, groundY, 128, '#4be3ff', t, 2.2);
+  } else if (theme === 'crimson_night') {
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, '#070412');
+    sky.addColorStop(0.58, '#1a0a28');
+    sky.addColorStop(1, '#4a0c24');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Stars
+    ctx.fillStyle = 'rgba(255,244,224,0.82)';
+    for (let i = 0; i < 36; i++) {
+      const sx = (i * 89 + 19) % w;
+      const sy = (i * 53 + 11) % Math.max(40, groundY - 90);
+      ctx.fillRect(sx, sy, i % 4 === 0 ? 3 : 2, i % 4 === 0 ? 3 : 2);
+    }
+
+    // Distant night mountain ridge
+    ctx.fillStyle = '#140821';
+    ctx.beginPath();
+    ctx.moveTo(0, groundY);
+    for (let i = 0; i <= 8; i++) {
+      const mx = i * (w / 6) + px(0.16) - 60;
+      const my = i % 2 === 0 ? groundY - 210 - (i % 3) * 28 : groundY - 110;
+      ctx.lineTo(mx, my);
+    }
+    ctx.lineTo(w + 120, groundY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing moon
+    ctx.fillStyle = '#fff3d6';
+    ctx.beginPath();
+    ctx.arc(w * 0.76, 82, 34, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crimson asphalt highway with pure white lines
+    ctx.fillStyle = '#8c0f24';
+    ctx.fillRect(0, groundY, w, h - groundY);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, groundY, w, 7);
+    for (let i = -2; i < 16; i++) {
+      const rx = ((i * 96 + px(1.0)) % (w + 192)) - 96;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(rx, groundY + 26, 48, 8);
+    }
+    drawLamp(ctx, w * 0.16, groundY, 134, '#ffc46b', t, 0.4);
+    drawLamp(ctx, w * 0.84, groundY, 134, '#ffc46b', t, 2.3);
   } else {
     // autumn_jump — Cañón de Otoño con cañón gigante!
     const sky = ctx.createLinearGradient(0, 0, 0, h);

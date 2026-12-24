@@ -103,6 +103,7 @@ export class MqttWsClient {
   private callbacks: MqttWsCallbacks;
   private subscriptions = new Set<string>();
   private rxBuffer = new Uint8Array(0);
+  private rxOffset = 0;
   private pingTimer = 0;
   private reconnectTimer = 0;
   private connectTimeoutTimer = 0;
@@ -132,6 +133,10 @@ export class MqttWsClient {
 
   public publish(topic: string, payload: string, retain = false): boolean {
     if (!this.isConnected() || !this.ws) return false;
+    // Drop volatile (non-retained) position updates if network queue is backed up to stop lag buildup
+    if (!retain && topic.includes('/pos/') && this.ws.bufferedAmount > 24576) {
+      return false;
+    }
     try {
       this.ws.send(buildPublishPacket(topic, payload, retain));
       return true;
@@ -159,6 +164,7 @@ export class MqttWsClient {
       ws.binaryType = 'arraybuffer';
       this.ws = ws;
       this.rxBuffer = new Uint8Array(0);
+      this.rxOffset = 0;
 
       this.connectTimeoutTimer = window.setTimeout(() => {
         if (!this.connected && !this.closedByUser) {
@@ -186,10 +192,18 @@ export class MqttWsClient {
       ws.onmessage = (ev) => {
         if (this.closedByUser) return;
         const chunk = new Uint8Array(ev.data as ArrayBuffer);
-        if (this.rxBuffer.length + chunk.length > 131072) {
+        const remaining = this.rxBuffer.length - this.rxOffset;
+        if (remaining <= 0) {
+          // Common fast path: zero extra copy!
           this.rxBuffer = chunk;
+          this.rxOffset = 0;
+        } else if (remaining + chunk.length > 131072) {
+          this.rxBuffer = chunk;
+          this.rxOffset = 0;
         } else {
-          this.rxBuffer = concatBytes(this.rxBuffer, chunk);
+          const unread = this.rxBuffer.subarray(this.rxOffset);
+          this.rxBuffer = concatBytes(unread, chunk);
+          this.rxOffset = 0;
         }
         this.processRxBuffer();
       };
@@ -213,25 +227,26 @@ export class MqttWsClient {
         window.clearTimeout(this.reconnectTimer);
         this.reconnectTimer = window.setTimeout(() => {
           this.openSocket();
-        }, 700);
+        }, 650);
       };
     } catch {
       rotateBrokerOnce();
       this.reconnectTimer = window.setTimeout(() => {
         this.openSocket();
-      }, 900);
+      }, 850);
     }
   }
 
   private processRxBuffer() {
-    while (this.rxBuffer.length >= 2) {
-      const header = this.rxBuffer[0];
+    while (this.rxBuffer.length - this.rxOffset >= 2) {
+      const start = this.rxOffset;
+      const header = this.rxBuffer[start];
       const pktType = header >> 4;
       const flags = header & 0x0f;
 
       let multiplier = 1;
       let remLen = 0;
-      let idx = 1;
+      let idx = start + 1;
       let encodedByte = 0;
       let completeHeader = true;
 
@@ -249,8 +264,8 @@ export class MqttWsClient {
         break;
       }
 
-      const body = this.rxBuffer.slice(idx, idx + remLen);
-      this.rxBuffer = this.rxBuffer.slice(idx + remLen);
+      const body = this.rxBuffer.subarray(idx, idx + remLen);
+      this.rxOffset = idx + remLen;
 
       if (pktType === 2) {
         // CONNACK
@@ -283,15 +298,22 @@ export class MqttWsClient {
           const topicLen = (body[0] << 8) | body[1];
           let pos = 2 + topicLen;
           if (pos <= body.length) {
-            const topic = textDecoder.decode(body.slice(2, pos));
+            const topic = textDecoder.decode(body.subarray(2, pos));
             const qos = (flags >> 1) & 0x03;
             if (qos > 0) pos += 2;
             const payload =
-              pos <= body.length ? textDecoder.decode(body.slice(pos)) : '';
+              pos <= body.length ? textDecoder.decode(body.subarray(pos)) : '';
             this.callbacks.onMessage?.(topic, payload);
           }
         }
       }
+    }
+    if (this.rxOffset >= this.rxBuffer.length) {
+      this.rxBuffer = new Uint8Array(0);
+      this.rxOffset = 0;
+    } else if (this.rxOffset > 32768) {
+      this.rxBuffer = this.rxBuffer.slice(this.rxOffset);
+      this.rxOffset = 0;
     }
   }
 
