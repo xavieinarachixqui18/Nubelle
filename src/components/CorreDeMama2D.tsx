@@ -55,6 +55,8 @@ interface ZoneDef {
 
 const PHASE_LEN = 7000;
 const TRACK_LEN = PHASE_LEN * 3; // 3x longer for 3 full epic phases!
+const DOG_TOY_X = Math.round(PHASE_LEN * 2 + PHASE_LEN * 0.44); // Inside Phase 3 (Nahual stage)!
+const PUPPY_SPRITE_URL = '/assets/clean_white_puppy.png';
 
 const ZONES: ZoneDef[] = [
   {
@@ -456,6 +458,29 @@ function makeSoundPlayer() {
       g.connect(ac.destination);
       noise.start(now);
     },
+    dogToySqueak: (en: boolean, v: number) => {
+      const ac = ensure();
+      if (!en || !ac) return;
+      const chirp = (delay: number, startF: number, peakF: number, endF: number) => {
+        const now = ac.currentTime + delay;
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(startF, now);
+        osc.frequency.exponentialRampToValueAtTime(peakF, now + 0.06);
+        osc.frequency.exponentialRampToValueAtTime(endF, now + 0.16);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.24 * v, now + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        osc.connect(g);
+        g.connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + 0.19);
+      };
+      // Playful double rubber dog-toy "SQUEAK-SQUEAK!"
+      chirp(0, 1450, 2350, 1320);
+      chirp(0.21, 1620, 2580, 1480);
+    },
     endingSweet: (en: boolean, v: number) => {
       const notes = [523.25, 659.25, 783.99, 1046.5];
       notes.forEach((n, idx) => {
@@ -487,19 +512,22 @@ function buildCourseData(): { obstacles: ObstacleItem[]; powerUps: PowerUpItem[]
     { kind: 'christmas_ornament', label: 'Adorno navideño', w: 66, h: 44, color: '#dc2626', accent: '#fde047' },
   ];
 
-  // Populate all 3 phases (0 -> 21000) alternating clearly between floor & overhead household items!
+  // Populate all 3 phases (0 -> 21000) with +30% wider spacing between obstacles!
   for (let ph = 0; ph < 3; ph++) {
     const baseOff = ph * PHASE_LEN;
-    const step = ph === 0 ? 270 : ph === 1 ? 245 : 225;
+    const step = Math.round((ph === 0 ? 270 : ph === 1 ? 245 : 225) * 1.3);
     const startOffset = ph === 0 ? 390 : 140;
     for (let x = startOffset; x < PHASE_LEN - 160; x += step) {
+      const absX = baseOff + x + ((oid * 29) % 36);
+      // Leave a clean visible pocket around the Phase 3 giant dog toy!
+      if (Math.abs(absX - DOG_TOY_X) < 165) continue;
       const isHigh = oid % 3 === 0 || (ph === 2 && oid % 5 === 2);
       const pick = isHigh
         ? highItems[(oid + ph) % highItems.length]
         : floorItems[(oid * 3 + ph) % floorItems.length];
       obstacles.push({
         id: oid++,
-        x: baseOff + x + ((oid * 29) % 36),
+        x: absX,
         y: isHigh ? 58 : 0,
         w: pick.w,
         h: pick.h,
@@ -633,6 +661,14 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       tw: i * 0.9,
     }));
 
+    // Preload transparent spotless white puppy sprite (sitting upright on 2 legs!)
+    const puppyImg = new Image();
+    let puppyLoaded = false;
+    puppyImg.onload = () => {
+      puppyLoaded = true;
+    };
+    puppyImg.src = PUPPY_SPRITE_URL;
+
     let course = buildCourseData();
     let introTimer = 0;
     let endingTimer = 0;
@@ -649,6 +685,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
     let brokenCount = 0;
     let rageShoutTimer = 0;
     let rageShoutText = '';
+    let dogToyPicked = false;
 
     const p = {
       x: 180,
@@ -702,6 +739,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       brokenCount = 0;
       rageShoutTimer = 0;
       rageShoutText = '';
+      dogToyPicked = false;
       Object.assign(p, {
         x: 180,
         y: 0,
@@ -2071,49 +2109,206 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       ctx.fillText(msg, w / 2, h * 0.80 + 29);
     };
 
+    const drawSqueakyDogToy = (sx: number, sy: number, scale = 1, time = 0) => {
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.scale(scale, scale);
+      const bob = Math.sin(time * 5.2) * 3;
+      ctx.drawImage(glowGold, -52, -48 + bob, 104, 104);
+      ctx.translate(0, bob);
+      // Giant bright red/yellow rubber squeaky dog bone toy!
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = '#7f1d1d';
+      ctx.lineWidth = 3;
+      // Left & right bone knobs
+      [
+        [-22, -8],
+        [-22, 8],
+        [22, -8],
+        [22, 8],
+      ].forEach(([kx, ky]) => {
+        ctx.beginPath();
+        ctx.arc(kx, ky, 9.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+      // Center shaft
+      drawRoundedRect(-24, -9, 48, 18, 7, '#ef4444', '#7f1d1d', 3);
+      // Bright yellow squeaker band & glossy highlight
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(-7, -9, 14, 18);
+      ctx.strokeStyle = 'rgba(255,255,255,0.68)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-16, -4);
+      ctx.lineTo(14, -4);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const drawCleanPuppy = (sx: number, sy: number, heightPx: number, time: number, hopAmt = 0) => {
+      ctx.save();
+      const bounceY = Math.abs(Math.sin(time * 6.5)) * -hopAmt;
+      ctx.translate(sx, sy + bounceY);
+      // Soft glowing halo & ground shadow
+      ctx.drawImage(glowPink, -heightPx * 0.58, -heightPx * 1.02, heightPx * 1.16, heightPx * 1.12);
+      ctx.fillStyle = 'rgba(0,0,0,0.34)';
+      ctx.beginPath();
+      ctx.ellipse(0, 4 - bounceY, heightPx * 0.34, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (puppyLoaded) {
+        const aspect = (puppyImg.naturalWidth || 4) / (puppyImg.naturalHeight || 5);
+        const pw = heightPx * aspect;
+        ctx.drawImage(puppyImg, -pw / 2, -heightPx, pw, heightPx);
+      } else {
+        // Fallback cute white silhouette only while loading
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(0, -heightPx * 0.45, heightPx * 0.25, heightPx * 0.35, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+
     const renderEnding = (w: number, h: number, time: number) => {
       const cfg = propsRef.current;
       if (!endSoundPlayed) {
         endSoundPlayed = true;
-        sound.endingSweet(!mutedRef.current, cfg.volume);
+        if (dogToyPicked) {
+          sound.dogToySqueak(!mutedRef.current, cfg.volume);
+          setTimeout(() => sound.endingSweet(!mutedRef.current, cfg.volume), 1400);
+        } else {
+          sound.endingSweet(!mutedRef.current, cfg.volume);
+        }
       }
-      const sweetT = Math.min(1, endingTimer / 2.8);
+      const floorY = h * 0.74;
+      const totalT = Math.min(1, endingTimer / 5.4);
+      // Stage timings:
+      // 0.0 -> 0.32: Puppy trots/bounces right in toward the squeaky toy & sits upright on 2 legs!
+      // 0.26 -> 0.70: Mom gradually transforms from Nahual back to her calm normal self!
+      // 0.58 -> 1.00: Player hands her the drawing, hearts explode, complete calm!
+      const puppyIn = Math.min(1, endingTimer / 1.4);
+      const transformT = Math.max(0, Math.min(1, (endingTimer - 1.2) / 2.2));
+      const drawT = Math.max(0, Math.min(1, (endingTimer - 2.9) / 1.2));
+
+      // Sky gently shifts from mystical Nahual violet -> warm glowing rose-amber home calm!
       const bg = ctx.createLinearGradient(0, 0, 0, h);
-      bg.addColorStop(0, '#10142c');
-      bg.addColorStop(1, '#311a36');
+      if (transformT < 0.5) {
+        bg.addColorStop(0, '#1d0d33');
+        bg.addColorStop(1, '#3b1940');
+      } else {
+        bg.addColorStop(0, '#1b1d36');
+        bg.addColorStop(1, '#47213c');
+      }
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, w, h);
 
-      ctx.drawImage(glowPink, w / 2 - 220, h * 0.16, 440, 400);
-      ctx.fillStyle = '#252630';
-      ctx.fillRect(0, h * 0.72, w, h * 0.28);
+      // Warm cozy wooden floor
+      ctx.fillStyle = '#3b261b';
+      ctx.fillRect(0, floorY, w, h - floorY);
+      ctx.fillStyle = '#6f4c36';
+      ctx.fillRect(0, floorY - 4, w, 5);
 
-      drawPlayableKid(w * 0.36, h * 0.72, cfg.p1Character, 'victory', 0.84, time, 1, cfg.playerName, false, false, false);
-      drawDrawingProp(w * 0.48, h * 0.56 + Math.sin(time * 4) * 4, 1.15);
-      drawMom(w * 0.65, h * 0.72, 1.48, Math.max(0, 1 - sweetT * 1.15), 0, false, -1, time);
+      ctx.drawImage(glowPink, w * 0.5 - 240, floorY - 260, 480, 320);
 
-      if (Math.random() < 0.28) {
-        spawnParticles(w * 0.56 + (Math.random() - 0.5) * 140, h * 0.58, 1, '#f472b6', 'heart', 40);
+      // Player standing proudly on left
+      drawPlayableKid(w * 0.28, floorY, cfg.p1Character, 'victory', 0.84, time, 1, cfg.playerName, false, false, false);
+
+      // Squeaky dog toy resting on floor near puppy
+      drawSqueakyDogToy(w * 0.43, floorY - 12, 0.92, time);
+
+      // Clean white puppy approaching smoothly and posing upright on 2 legs!
+      const puppyX = w * 0.52 + (1 - puppyIn) * (w * 0.25);
+      const hopAmt = puppyIn < 0.95 ? 18 : 2.5;
+      drawCleanPuppy(puppyX, floorY, 138, time, hopAmt);
+
+      // Mom gradually transforming back from Nahual -> Normal calm Mom!
+      const momX = w * 0.72;
+      if (transformT < 0.98) {
+        const nAlpha = Math.max(0, 1 - transformT * 1.15);
+        ctx.save();
+        ctx.globalAlpha = nAlpha;
+        ctx.translate(momX, floorY);
+        const pulseN = 1 - transformT * 0.24 + Math.sin(time * 22) * 0.03;
+        ctx.scale(-pulseN, pulseN);
+        ctx.drawImage(glowCyan, -110, -210, 220, 220);
+        // Fading Nahual spirit silhouette with glowing eyes & glasses
+        ctx.fillStyle = '#140c24';
+        ctx.strokeStyle = '#a855f7';
+        ctx.lineWidth = 3;
+        drawRoundedRect(-38, -130, 76, 86, 18, '#140c24', '#a855f7', 3);
+        ctx.beginPath();
+        ctx.arc(4, -150, 34, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(-8, -154, 6, 0, Math.PI * 2);
+        ctx.arc(16, -154, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Swirling magical de-transformation rings around Mom!
+        ctx.save();
+        ctx.translate(momX, floorY - 96);
+        ctx.strokeStyle = `rgba(253,224,71,${Math.sin(transformT * Math.PI) * 0.95})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 44 + Math.sin(time * 14) * 18, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(244,114,182,${Math.sin(transformT * Math.PI) * 0.9})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, 72 + Math.cos(time * 11) * 14, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (transformT > 0.12) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, (transformT - 0.12) / 0.65);
+        const calmAngry = Math.max(0, 0.72 * (1 - transformT) * (1 - drawT * 0.9));
+        drawMom(momX, floorY, 1.48, calmAngry, 0, false, -1, time);
+        ctx.restore();
+      }
+
+      // Drawing floating smoothly from player to Mom once puppy starts calming her!
+      if (drawT > 0.01) {
+        const dx = w * 0.35 + (w * 0.25) * drawT;
+        const dy = floorY - 82 - Math.sin(drawT * Math.PI) * 42;
+        drawDrawingProp(dx, dy, 1.05 + drawT * 0.2);
+      }
+
+      if (Math.random() < (totalT > 0.45 ? 0.36 : 0.18)) {
+        spawnParticles(
+          w * 0.54 + (Math.random() - 0.5) * 220,
+          floorY - 95,
+          1,
+          totalT > 0.45 ? '#f472b6' : '#fde047',
+          'heart',
+          48
+        );
       }
       particles.forEach((pt) => {
         ctx.save();
         ctx.globalAlpha = Math.max(0, 1 - pt.life / pt.maxLife);
         ctx.fillStyle = pt.color;
         ctx.font = `${pt.size + 6}px sans-serif`;
-        ctx.fillText('❤', pt.x, pt.y);
+        ctx.fillText(totalT > 0.45 ? '❤' : '✨', pt.x, pt.y);
         ctx.restore();
       });
 
       const msg =
-        sweetT < 0.45
-          ? '🎨 "Mira mamá, te hice este dibujo..."'
-          : '🥹💕 ¡Mamá se enterneció y se puso feliz!';
-      const cardW = Math.min(w - 28, 420);
-      drawRoundedRect(w / 2 - cardW / 2, h * 0.80, cardW, 46, 12, 'rgba(15,23,42,0.84)', '#f472b6');
-      ctx.font = 'bold 16px sans-serif';
+        endingTimer < 1.5
+          ? '🦴 ¡Sonó el juguete! Mira quién llegó...'
+          : endingTimer < 3.1
+            ? '🐶✨ ¡El perrito está calmando a mamá!'
+            : '🎨💕 ¡Le entregaste el dibujo y mamá volvió a sonreír!';
+      const cardW = Math.min(w - 24, 460);
+      drawRoundedRect(w / 2 - cardW / 2, h * 0.81, cardW, 46, 12, 'rgba(15,23,42,0.86)', '#f472b6');
+      ctx.font = 'bold 15px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#fde68a';
-      ctx.fillText(msg, w / 2, h * 0.80 + 29);
+      ctx.fillText(msg, w / 2, h * 0.81 + 29);
     };
 
     const renderWorld = (w: number, h: number, time: number) => {
@@ -2720,6 +2915,22 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.fillText(pu.kind === 'soda' ? '🥤' : '🍕', sx, sy + 8);
       }
 
+      // Phase 3 special objective: GIANT SQUEAKY DOG TOY + spotless white puppy waiting right ahead!
+      if (!dogToyPicked) {
+        const toySx = DOG_TOY_X - camX;
+        if (toySx > -140 && toySx < w + 260) {
+          drawSqueakyDogToy(toySx, groundY - 22, 1.25, time);
+          ctx.font = 'bold 12px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#fde047';
+          ctx.fillText('🦴 ¡AGARRA EL JUGUETE!', toySx, groundY - 64);
+        }
+        const pupSx = DOG_TOY_X + 118 - camX;
+        if (pupSx > -140 && pupSx < w + 160) {
+          drawCleanPuppy(pupSx, groundY, 108, time, 6);
+        }
+      }
+
       const finSx = TRACK_LEN - camX;
       if (finSx > -120 && finSx < w + 180) {
         ctx.fillStyle = '#ffffff';
@@ -3131,7 +3342,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           return pt.life < pt.maxLife;
         });
         renderEnding(w, h, time);
-        if (endingTimer >= 4.2) {
+        if (endingTimer >= 5.6) {
           phaseRef.current = 'victory';
           setPhase('victory');
           if (!rewardGiven) {
@@ -3397,12 +3608,25 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             return pt.life < pt.maxLife;
           });
 
-          if (p.hp <= 0) {
+          if (!dogToyPicked && Math.abs(p.x - DOG_TOY_X) < 52 && p.y < 68) {
+            dogToyPicked = true;
+            phaseRef.current = 'ending';
+            setPhase('ending');
+            endingTimer = 0;
+            endSoundPlayed = false;
+            particles = [];
+            if (cfg.isOnline && !winSent) {
+              winSent = true;
+              cfg.onSendWin?.();
+            }
+          } else if (p.hp <= 0) {
             phaseRef.current = 'gameover';
             setPhase('gameover');
           } else if (p.x >= TRACK_LEN) {
             phaseRef.current = 'ending';
             setPhase('ending');
+            endingTimer = 0;
+            endSoundPlayed = false;
             particles = [];
             if (cfg.isOnline && !winSent) {
               winSent = true;
