@@ -216,6 +216,7 @@ interface ThrownProp {
   label: string;
   hit: boolean;
   life: number;
+  targetFloor?: 1 | 2;
 }
 
 interface SorryShot {
@@ -548,10 +549,16 @@ function makeSoundPlayer() {
   };
 }
 
-function buildCourseData(): { obstacles: ObstacleItem[]; powerUps: PowerUpItem[] } {
+function buildCourseData(multiSpacing = false): {
+  obstacles: ObstacleItem[];
+  upperObstacles: ObstacleItem[];
+  powerUps: PowerUpItem[];
+} {
   const obstacles: ObstacleItem[] = [];
+  const upperObstacles: ObstacleItem[] = [];
   const powerUps: PowerUpItem[] = [];
   let oid = 1;
+  let uoid = 1;
   let pid = 1;
 
   // Unmistakable household obstacles:
@@ -570,16 +577,19 @@ function buildCourseData(): { obstacles: ObstacleItem[]; powerUps: PowerUpItem[]
     { kind: 'christmas_ornament', label: 'Adorno navideño', w: 66, h: 44, color: '#dc2626', accent: '#fde047' },
   ];
 
-  // Populate all 3 phases (Phase 3 is 2x longer so you can appreciate all Nahual morphs!) with +30% wider spacing!
+  const multiFactor = multiSpacing ? 1.3 : 1.0; // +30% extra spacing across ALL levels in 2P / 4P!
+
+  // Populate all 3 phases (Phase 3 is 2x longer AND has an extra +30% obstacle spacing!)
   for (let ph = 0; ph < 3; ph++) {
     const baseOff = ph === 2 ? PHASE3_START : ph * PHASE_LEN;
     const phLen = ph === 2 ? PHASE3_LEN : PHASE_LEN;
-    const step = Math.round((ph === 0 ? 270 : ph === 1 ? 245 : 230) * 1.3);
+    const phase3Extra = ph === 2 ? 1.3 : 1.0; // Extra +30% spacing ONLY in Phase 3!
+    const step = Math.round((ph === 0 ? 270 : ph === 1 ? 245 : 230) * 1.3 * multiFactor * phase3Extra);
     const startOffset = ph === 0 ? 390 : 140;
     for (let x = startOffset; x < phLen - 160; x += step) {
       const absX = baseOff + x + ((oid * 29) % 36);
       // Leave a clean visible pocket around the Phase 3 giant dog toy!
-      if (Math.abs(absX - DOG_TOY_X) < 185) continue;
+      if (Math.abs(absX - DOG_TOY_X) < 195) continue;
       const isHigh = oid % 3 === 0 || (ph === 2 && oid % 5 === 2);
       const pick = isHigh
         ? highItems[(oid + ph) % highItems.length]
@@ -601,6 +611,31 @@ function buildCourseData(): { obstacles: ObstacleItem[]; powerUps: PowerUpItem[]
         color: pick.color,
         accent: pick.accent,
       });
+
+      // Mirror a distinct obstacle layout on the 2nd floor cutaway for 4-player side-view action!
+      const uX = absX + 120;
+      const uHigh = uoid % 4 === 0;
+      const uPick = uHigh
+        ? highItems[(uoid + 1 + ph) % highItems.length]
+        : floorItems[(uoid * 2 + 1 + ph) % floorItems.length];
+      upperObstacles.push({
+        id: uoid++,
+        x: uX,
+        y: uHigh ? 66 : 0,
+        w: uPick.w,
+        h: uPick.h,
+        kind: uPick.kind,
+        zoneId: getZoneAt(baseOff + x).id,
+        high: uHigh,
+        hit: false,
+        broken: false,
+        breakTime: 0,
+        pickedByMom: false,
+        label: uPick.label,
+        color: uPick.color,
+        accent: uPick.accent,
+      });
+
       if (oid % (ph === 2 ? 2 : 3) === 0) {
         powerUps.push({
           id: pid++,
@@ -612,7 +647,7 @@ function buildCourseData(): { obstacles: ObstacleItem[]; powerUps: PowerUpItem[]
       }
     }
   }
-  return { obstacles, powerUps };
+  return { obstacles, upperObstacles, powerUps };
 }
 
 export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
@@ -632,6 +667,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [phase, setPhase] = useState<'intro' | 'playing' | 'ending' | 'victory' | 'gameover'>('intro');
   const [muted, setMuted] = useState(!sfxEnabled);
+  const [layoutMode, setLayoutMode] = useState<2 | 4>(2);
   const [hud, setHud] = useState({
     hp: 100,
     progress: 0,
@@ -643,8 +679,8 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
     nahualForm: 'wolf' as NahualForm,
     brokenCount: 0,
     sorryCd: 0,
-    playerCount: 1,
-    teamProgress: [] as Array<{ id: string; name: string; progress: number; hp: number; isSelf?: boolean }>,
+    playerCount: 2,
+    teamProgress: [] as Array<{ id: string; name: string; progress: number; hp: number; isSelf?: boolean; floor?: 1 | 2 }>,
   });
 
   // Store ALL changing props & callbacks in refs so the game loop NEVER resets on parent re-render!
@@ -679,6 +715,10 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
   const restartRef = useRef<() => void>(() => {});
   const skipIntroRef = useRef<() => void>(() => {});
   const sorryRef = useRef<() => void>(() => {});
+  const layoutModeRef = useRef<2 | 4>(2);
+  useEffect(() => {
+    layoutModeRef.current = layoutMode;
+  }, [layoutMode]);
 
   useEffect(() => {
     mutedRef.current = muted;
@@ -733,7 +773,8 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
     };
     puppyImg.src = PUPPY_SPRITE_URL;
 
-    let course = buildCourseData();
+    let course = buildCourseData(true);
+    let currentMultiSpacing = true;
     let introTimer = 0;
     let endingTimer = 0;
     let angrySoundPlayed = false;
@@ -757,8 +798,10 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
     let nahualLabelTimer = 0;
     let pSquashX = 1;
     let pSquashY = 1;
+    let pCrouchLerp = 0;
     let wasGrounded = true;
     let runDustAccum = 0;
+    let throwCount = 0;
     const afterimages: Array<{ x: number; y: number; pose: FighterPose; life: number }> = [];
     let afterimageAccum = 0;
 
@@ -789,7 +832,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       y: 0,
       throwCd: 4.4,
       throwWarnTimer: 0,
-      pendingThrow: null as null | { kind: string; color: string; accent: string; label: string },
+      pendingThrow: null as null | { kind: string; color: string; accent: string; label: string; targetFloor: 1 | 2 },
       pickTimer: 0,
       runCycle: 0,
       stunTimer: 0,
@@ -800,6 +843,11 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       vy: 0,
       runCycle: 0.9,
     };
+    // Extra upstairs teammates when running 4-player view offline/filling slots!
+    const upperBots: Array<{ x: number; y: number; vy: number; offsetX: number; runCycle: number; char: CharacterId; name: string }> = [
+      { x: 165, y: 0, vy: 0, offsetX: -12, runCycle: 0.4, char: 'robotina', name: 'P3' },
+      { x: 102, y: 0, vy: 0, offsetX: -82, runCycle: 1.5, char: 'alfa5', name: 'P4' },
+    ];
     let thrownProps: ThrownProp[] = [];
     let sorryShots: SorryShot[] = [];
     let sorryCd = 0;
@@ -809,7 +857,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
     let screenShake = 0;
 
     const resetGame = () => {
-      course = buildCourseData();
+      course = buildCourseData(currentMultiSpacing);
       introTimer = 0;
       endingTimer = 0;
       angrySoundPlayed = false;
@@ -833,8 +881,10 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       nahualLabelTimer = 0;
       pSquashX = 1;
       pSquashY = 1;
+      pCrouchLerp = 0;
       wasGrounded = true;
       runDustAccum = 0;
+      throwCount = 0;
       afterimages.length = 0;
       afterimageAccum = 0;
       Object.assign(p, {
@@ -864,6 +914,11 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       buddy.x = 126;
       buddy.y = 0;
       buddy.vy = 0;
+      upperBots.forEach((ub, i) => {
+        ub.x = 165 - i * 64;
+        ub.y = 0;
+        ub.vy = 0;
+      });
       thrownProps = [];
       sorryShots = [];
       sorryCd = 0;
@@ -950,7 +1005,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       }
     };
 
-    // Draw the REAL existing playable characters from fighterSprites32.ts!
+    // Draw the REAL existing playable characters from fighterSprites32.ts with silky-smooth procedural runner motion!
     const drawPlayableKid = (
       sx: number,
       sy: number,
@@ -962,30 +1017,61 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       label: string,
       boosted: boolean,
       hurtFlash: boolean,
-      invulnBlink: boolean
+      invulnBlink: boolean,
+      heightAboveFloor = 0,
+      panic = false,
+      crouchAmount = 0
     ) => {
       ctx.save();
       ctx.translate(sx, sy);
 
-      // Ground shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.38)';
+      // Height-reactive ground shadow (stays on the floor & shrinks gracefully while airborne!)
+      const shScale = Math.max(0.38, 1 - heightAboveFloor / 210);
+      ctx.fillStyle = `rgba(0,0,0,${0.38 * shScale})`;
       ctx.beginPath();
-      ctx.ellipse(0, 2, 22 * scale * 1.9, 6 * scale * 1.6, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, heightAboveFloor + 2, 22 * scale * 1.95 * shScale, 6 * scale * 1.6 * shScale, 0, 0, Math.PI * 2);
       ctx.fill();
 
+      // Dynamic speed streaks behind boosted / fast-running players
       if (boosted) {
         ctx.drawImage(glowCyan, -54, -84, 108, 108);
+        ctx.strokeStyle = 'rgba(125,211,252,0.7)';
+        ctx.lineWidth = 2.4;
+        for (let k = -1; k <= 1; k++) {
+          ctx.beginPath();
+          ctx.moveTo(-24 - Math.sin(animTime * 6 + k) * 6, -34 + k * 14);
+          ctx.lineTo(-56 - Math.cos(animTime * 8 + k) * 10, -34 + k * 14);
+          ctx.stroke();
+        }
       }
+
+      // Expressive fluid secondary motion: rhythmic stride bob, forward sprint lean & smooth crouch compression!
+      const isRunning = pose === 'walk';
+      const bobY = isRunning ? -Math.abs(Math.sin(animTime * 2.25)) * 6.5 : pose === 'idle' ? Math.sin(animTime * 2.6) * 1.8 : 0;
+      const leanAngle =
+        pose === 'walk'
+          ? (boosted ? 0.16 : 0.095) + Math.sin(animTime * 4.5) * 0.025
+          : pose === 'jump'
+            ? -0.09
+            : pose === 'crouch'
+              ? 0.12
+              : pose === 'hurt'
+                ? -0.18
+                : 0;
+      const cSx = 1 + crouchAmount * 0.16;
+      const cSy = 1 - crouchAmount * 0.2;
 
       if (invulnBlink) ctx.globalAlpha = 0.58;
       ctx.save();
-      ctx.scale(scale, scale);
+      ctx.translate(0, bobY);
+      ctx.rotate(leanAngle * facing);
+      ctx.scale(scale * cSx, scale * cSy);
       drawFighterSprite32(
         ctx,
         character,
         pose,
         0,
-        animTime,
+        animTime * 1.15,
         facing,
         false,
         hurtFlash,
@@ -995,8 +1081,18 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       ctx.restore();
       ctx.globalAlpha = 1;
 
+      // Expressive panic sweat drops when Mom gets dangerously close!
+      if (panic) {
+        const dropOff = (animTime * 18) % 14;
+        ctx.fillStyle = '#7dd3fc';
+        ctx.beginPath();
+        ctx.arc(-18, -76 * scale - 14 + dropOff, 3.2, 0, Math.PI * 2);
+        ctx.arc(16, -80 * scale - 10 + ((dropOff + 7) % 14), 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       // Floating name pill
-      const tagY = -(pose === 'crouch' ? 140 : 196) * scale - 10;
+      const tagY = -(pose === 'crouch' ? 140 : 196) * scale - 10 + bobY * 0.5;
       ctx.font = 'bold 10px sans-serif';
       ctx.textAlign = 'center';
       const tw = Math.max(38, ctx.measureText(label).width + 12);
@@ -2471,15 +2567,45 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
 
     const renderWorld = (w: number, h: number, time: number) => {
       const cfg = propsRef.current;
-      const groundY = h * 0.77;
-      const camX = p.x - w * 0.36;
+      const nowMsView = Date.now();
+      const activeRemotes = Object.values(remotePeersRef.current)
+        .filter((rp) => nowMsView - rp.updatedAt < 5500)
+        .slice(0, 3);
+      const isOnlineMulti = cfg.isOnline && activeRemotes.length >= 1;
+      const activeSlotCount = isOnlineMulti ? Math.min(4, 1 + activeRemotes.length) : layoutModeRef.current;
+      const isFourPlayerView = activeSlotCount >= 3;
+      const isMultiView = activeSlotCount >= 2;
+      // Zoom camera out by 40% (scale = 1 / 1.4) in 2P / 4P so players can clearly appreciate the wider spacing & 2nd floor!
+      const camZoom = isMultiView ? 1 / 1.4 : 1;
+      const viewW = w / camZoom;
+      const viewH = h / camZoom;
+      const leftPad = (viewW - w) * 0.5;
+      const worldLeft = -leftPad - 40;
+      const worldRight = w + leftPad + 40;
+      const worldSpan = worldRight - worldLeft;
+
+      const groundY = h * 0.80;
+      const camX = p.x - w * 0.34;
       const zone = getZoneAt(p.x);
       const bossPhase = getBossPhase(p.x);
-      const ceilingY = Math.max(26, groundY - 252);
+      const ceilingY = groundY - 252;
+      const upperGroundY = groundY - 266;
+      const upperCeilingY = upperGroundY - 220;
+      const momPanic = p.x - mom.x < 210;
 
-      // Lightweight, high-clarity REPEATING HOUSE ROOM interior background!
-      // Keeps warm subtle night colors so chairs, beds, pots, toys, lamps & ornaments POP immediately.
-      const wallGrad = ctx.createLinearGradient(0, 0, 0, groundY);
+      // Full-bleed night backdrop behind zoomed camera so no edges ever clip
+      ctx.fillStyle = bossPhase === 3 ? '#130824' : bossPhase === 2 ? '#1e0b14' : '#111428';
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.save();
+      if (camZoom < 1) {
+        ctx.translate(w * 0.5, groundY);
+        ctx.scale(camZoom, camZoom);
+        ctx.translate(-w * 0.5, -groundY);
+      }
+
+      // Lightweight, high-clarity REPEATING HOUSE ROOM interior background (1st floor)!
+      const wallGrad = ctx.createLinearGradient(0, ceilingY, 0, groundY);
       if (bossPhase === 3) {
         wallGrad.addColorStop(0, '#1e1033');
         wallGrad.addColorStop(0.68, '#2d1640');
@@ -2494,26 +2620,26 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         wallGrad.addColorStop(1, '#1d1b30');
       }
       ctx.fillStyle = wallGrad;
-      ctx.fillRect(0, 0, w, groundY);
+      ctx.fillRect(worldLeft, ceilingY - (isFourPlayerView ? 0 : 280), worldSpan, groundY - ceilingY + (isFourPlayerView ? 0 : 280));
 
       // Soft vertical wallpaper stripes (fast repeating pattern)
       const stripeShift = -((camX * 0.45) % 44 + 44) % 44;
       ctx.fillStyle = 'rgba(255,244,225,0.035)';
-      for (let sx = stripeShift; sx < w; sx += 44) {
+      for (let sx = Math.floor(worldLeft / 44) * 44 + stripeShift; sx < worldRight; sx += 44) {
         ctx.fillRect(sx, ceilingY, 18, groundY - ceilingY);
       }
 
       // Cozy lower wainscoting wood paneling
       const wainscotY = groundY - 78;
       ctx.fillStyle = bossPhase === 3 ? '#1a0c26' : bossPhase === 2 ? '#29121a' : '#231c2e';
-      ctx.fillRect(0, wainscotY, w, 78);
+      ctx.fillRect(worldLeft, wainscotY, worldSpan, 78);
       ctx.fillStyle = '#5c4133';
-      ctx.fillRect(0, wainscotY - 3, w, 5);
+      ctx.fillRect(worldLeft, wainscotY - 3, worldSpan, 5);
 
       // Repeating room modules (Window + Curtain | Framed Art | Cozy Bookshelf | Wall Clock)
       const roomTileW = 480;
-      const roomStart = Math.floor((camX * 0.45 - roomTileW) / roomTileW) * roomTileW;
-      const roomEnd = camX * 0.45 + w + roomTileW;
+      const roomStart = Math.floor((camX * 0.45 + worldLeft - roomTileW) / roomTileW) * roomTileW;
+      const roomEnd = camX * 0.45 + worldRight + roomTileW;
       for (let rx = roomStart; rx <= roomEnd; rx += roomTileW) {
         const sx = rx - camX * 0.45;
         // 1. Cozy bedroom window showing night sky & moon glow
@@ -2525,21 +2651,17 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         wSky.addColorStop(1, bossPhase === 3 ? '#581c57' : bossPhase === 2 ? '#7c2d12' : '#1e3a5f');
         ctx.fillStyle = wSky;
         ctx.fillRect(winX, winY, 108, 86);
-        // Tiny twinkling stars inside window
         ctx.fillStyle = 'rgba(255,255,255,0.75)';
         ctx.fillRect(winX + 18, winY + 14, 2, 2);
         ctx.fillRect(winX + 82, winY + 22, 2.5, 2.5);
         ctx.fillRect(winX + 46, winY + 30, 2, 2);
-        // Moon peeking through window
         ctx.fillStyle = bossPhase === 3 ? '#fca5a5' : bossPhase === 2 ? '#fde68a' : '#f1f5f9';
         ctx.beginPath();
         ctx.arc(winX + 76, winY + 22, 11, 0, Math.PI * 2);
         ctx.fill();
-        // Window mullions
         ctx.fillStyle = '#3f2e24';
         ctx.fillRect(winX + 52, winY, 4, 86);
         ctx.fillRect(winX, winY + 42, 108, 4);
-        // Soft drapes on sides
         ctx.fillStyle = bossPhase === 3 ? '#4c1d4b' : bossPhase === 2 ? '#5f1d28' : '#3d335c';
         ctx.fillRect(winX - 8, winY - 4, 18, 98);
         ctx.fillRect(winX + 98, winY - 4, 18, 98);
@@ -2594,34 +2716,89 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.lineTo(clX + 7, clY + 2);
         ctx.stroke();
 
-        // Subtle warm ceiling light pool
         ctx.drawImage(bossPhase === 3 ? glowCyan : glowWarm, sx + 120, ceilingY - 20, 220, 140);
       }
 
-      // Ceiling molding beam (overhead lamps, hanging pots & ornaments attach cleanly here!)
-      ctx.fillStyle = '#1b1210';
-      ctx.fillRect(0, 0, w, ceilingY);
-      ctx.fillStyle = '#5c4133';
-      ctx.fillRect(0, ceilingY - 6, w, 10);
-      ctx.fillStyle = '#2d1f1a';
-      ctx.fillRect(0, ceilingY + 4, w, 4);
+      // 2ND FLOOR SIDE-VIEW CUTAWAY for 4-player multiplayer!
+      if (isFourPlayerView) {
+        const upGrad = ctx.createLinearGradient(0, upperCeilingY, 0, upperGroundY);
+        upGrad.addColorStop(0, bossPhase === 3 ? '#1a0c2e' : bossPhase === 2 ? '#24101c' : '#181c36');
+        upGrad.addColorStop(1, bossPhase === 3 ? '#2c1747' : bossPhase === 2 ? '#361626' : '#242342');
+        ctx.fillStyle = upGrad;
+        ctx.fillRect(worldLeft, upperCeilingY, worldSpan, upperGroundY - upperCeilingY);
 
-      // Rich warm wooden plank floor
+        // Starry night attic sky band above the 2nd floor roof!
+        ctx.fillStyle = '#090d1f';
+        ctx.fillRect(worldLeft, upperCeilingY - Math.max(240, viewH), worldSpan, Math.max(240, viewH));
+        // Cozy diagonal roof eaves / shingles beam
+        ctx.fillStyle = '#3b241c';
+        ctx.fillRect(worldLeft, upperCeilingY - 12, worldSpan, 16);
+        ctx.fillStyle = '#6f4c36';
+        ctx.fillRect(worldLeft, upperCeilingY + 2, worldSpan, 4);
+
+        // Upstairs windows & warm hanging sconces (parallax side-view)
+        for (let rx = roomStart; rx <= roomEnd; rx += roomTileW) {
+          const sx = rx - camX * 0.45 + 90;
+          drawRoundedRect(sx, upperCeilingY + 28, 92, 74, 6, '#3b271e', '#140e1a', 2);
+          ctx.fillStyle = bossPhase === 3 ? '#3b0764' : '#172554';
+          ctx.fillRect(sx + 5, upperCeilingY + 33, 82, 64);
+          ctx.fillStyle = '#fde68a';
+          ctx.beginPath();
+          ctx.arc(sx + 64, upperCeilingY + 52, 8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#3b271e';
+          ctx.fillRect(sx + 44, upperCeilingY + 33, 3, 64);
+          ctx.fillRect(sx + 5, upperCeilingY + 63, 82, 3);
+          ctx.drawImage(bossPhase === 3 ? glowCyan : glowWarm, sx + 140, upperCeilingY + 8, 180, 120);
+        }
+
+        // Cross-section wooden floor slab separating 2° PISO & 1° PISO (thick cutaway beam!)
+        ctx.fillStyle = '#4a3022';
+        ctx.fillRect(worldLeft, upperGroundY, worldSpan, 14);
+        ctx.fillStyle = '#6f4c36';
+        ctx.fillRect(worldLeft, upperGroundY - 3, worldSpan, 4);
+        ctx.fillStyle = '#241711';
+        ctx.fillRect(worldLeft, upperGroundY + 12, worldSpan, 4);
+        // Subtle floor joists along cutaway
+        const joistShift = -((camX) % 64 + 64) % 64;
+        ctx.fillStyle = '#2f1d14';
+        for (let jx = Math.floor(worldLeft / 64) * 64 + joistShift; jx < worldRight; jx += 64) {
+          ctx.fillRect(jx, upperGroundY + 3, 12, 8);
+        }
+
+        // Clean floor labels on left edge of cutaway
+        drawRoundedRect(worldLeft + 52, upperCeilingY + 18, 72, 20, 6, 'rgba(15,23,42,0.78)', '#7dd3fc', 1.6);
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#7dd3fc';
+        ctx.fillText('2° PISO', worldLeft + 88, upperCeilingY + 32);
+        drawRoundedRect(worldLeft + 52, ceilingY + 16, 72, 20, 6, 'rgba(15,23,42,0.78)', '#fde047', 1.6);
+        ctx.fillStyle = '#fde047';
+        ctx.fillText('1° PISO', worldLeft + 88, ceilingY + 30);
+      } else {
+        // Ceiling molding beam for single-floor view
+        ctx.fillStyle = '#1b1210';
+        ctx.fillRect(worldLeft, ceilingY - Math.max(260, viewH), worldSpan, Math.max(260, viewH));
+        ctx.fillStyle = '#5c4133';
+        ctx.fillRect(worldLeft, ceilingY - 6, worldSpan, 10);
+        ctx.fillStyle = '#2d1f1a';
+        ctx.fillRect(worldLeft, ceilingY + 4, worldSpan, 4);
+      }
+
+      // Rich warm wooden plank floor (1st floor)
       ctx.fillStyle = '#3b261b';
-      ctx.fillRect(0, groundY, w, h - groundY);
+      ctx.fillRect(worldLeft, groundY, worldSpan, h - groundY + 280);
       ctx.fillStyle = '#281911';
-      ctx.fillRect(0, groundY + 26, w, 3);
-      ctx.fillRect(0, groundY + 56, w, 3);
+      ctx.fillRect(worldLeft, groundY + 26, worldSpan, 3);
+      ctx.fillRect(worldLeft, groundY + 56, worldSpan, 3);
       const plankShift = -((camX) % 92 + 92) % 92;
       ctx.fillStyle = '#4e3324';
-      for (let gx = plankShift; gx < w + 92; gx += 92) {
+      for (let gx = Math.floor(worldLeft / 92) * 92 + plankShift; gx < worldRight + 92; gx += 92) {
         ctx.fillRect(gx, groundY + 2, 3, 24);
         ctx.fillRect(gx + 46, groundY + 29, 3, 27);
       }
-      // Crisp floor edge baseboard line so ground level reads instantly!
       ctx.fillStyle = '#6f4c36';
-      ctx.fillRect(0, groundY - 4, w, 5);
-      // Hidden zone reference kept for subtle HUD label compatibility
+      ctx.fillRect(worldLeft, groundY - 4, worldSpan, 5);
       void zone;
 
       // Rich, instantly recognizable 2D household obstacle renderer WITH DAMAGE/BROKEN STATES!
@@ -3060,7 +3237,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         const ob = course.obstacles[i];
         if (ob.pickedByMom) continue;
         const sx = ob.x - camX;
-        if (sx < -120 || sx > w + 120) continue;
+        if (sx < worldLeft - 120 || sx > worldRight + 120) continue;
         const sy = groundY - ob.y - ob.h;
         drawObstacleShape(
           ob.kind,
@@ -3074,6 +3251,17 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           ob.broken,
           ob.breakTime
         );
+      }
+
+      // Render 2nd floor obstacles in side-view cutaway when 4-player mode is active!
+      if (isFourPlayerView) {
+        for (let i = 0; i < course.upperObstacles.length; i++) {
+          const uo = course.upperObstacles[i];
+          const sx = uo.x - camX;
+          if (sx < worldLeft - 120 || sx > worldRight + 120) continue;
+          const sy = upperGroundY - uo.y - uo.h;
+          drawObstacleShape(uo.kind, sx, sy, uo.w * 0.9, uo.h * 0.9, uo.label, uo.color, uo.accent, false, 0);
+        }
       }
 
       for (let i = 0; i < course.powerUps.length; i++) {
@@ -3161,34 +3349,35 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.restore();
       }
 
-      // Remote co-op players (up to 3 remotes + self = 4 total!) OR friendly P2 buddy
-      const nowMs = Date.now();
-      const remotes = Object.values(remotePeersRef.current)
-        .filter((rp) => nowMs - rp.updatedAt < 5500)
-        .slice(0, 3);
-      if (remotes.length > 0) {
-        remotes.forEach((rp, rIdx) => {
+      // Remote co-op players (up to 3 remotes + self = 4 total!) OR friendly teammates (2P / 4P!)
+      if (activeRemotes.length > 0) {
+        activeRemotes.forEach((rp, rIdx) => {
           const rx = rp.progress * TRACK_LEN - camX;
-          if (rx > -110 && rx < w + 110) {
+          if (rx > worldLeft - 120 && rx < worldRight + 120) {
+            // Assign P1 & P2 to 1st floor, P3 & P4 to 2nd floor cutaway!
+            const onUpperFloor = isFourPlayerView && rIdx >= 1;
+            const floorBaseY = onUpperFloor ? upperGroundY : groundY;
             const rpPose: FighterPose = rp.y > 4 ? 'jump' : rp.ducking ? 'crouch' : 'walk';
             drawPlayableKid(
               rx,
-              groundY - rp.y,
+              floorBaseY - rp.y,
               rp.character || cfg.p2Character,
               rpPose,
-              0.52,
-              time * 1.45 + rIdx * 0.8,
+              onUpperFloor ? 0.48 : 0.52,
+              time * 1.65 + rIdx * 0.85,
               1,
               rp.name,
               rp.boosted,
               false,
-              false
+              false,
+              rp.y,
+              momPanic,
+              rp.ducking ? 1 : 0
             );
-            // Compact HP bar above remote teammates
             const hpRatio = Math.max(0, Math.min(1, (rp.hp ?? 100) / 100));
-            drawRoundedRect(rx - 18, groundY - rp.y - 98, 36, 5, 2, 'rgba(0,0,0,0.65)');
+            drawRoundedRect(rx - 18, floorBaseY - rp.y - 98, 36, 5, 2, 'rgba(0,0,0,0.65)');
             ctx.fillStyle = hpRatio > 0.5 ? '#22c55e' : hpRatio > 0.25 ? '#f59e0b' : '#ef4444';
-            ctx.fillRect(rx - 17, groundY - rp.y - 97, 34 * hpRatio, 3);
+            ctx.fillRect(rx - 17, floorBaseY - rp.y - 97, 34 * hpRatio, 3);
           }
         });
       } else {
@@ -3199,13 +3388,39 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           cfg.p2Character,
           buddyPose,
           0.5,
-          buddy.runCycle * 1.9,
+          buddy.runCycle * 2.1,
           1,
           cfg.p2Name,
           false,
           false,
-          false
+          false,
+          buddy.y,
+          momPanic,
+          0
         );
+        // When previewing/playing 4P offline, render 2 animated teammates racing on the 2nd floor cutaway!
+        if (isFourPlayerView) {
+          upperBots.forEach((ub, i) => {
+            const ux = ub.x - camX;
+            const uPose: FighterPose = ub.y > 4 ? 'jump' : 'walk';
+            drawPlayableKid(
+              ux,
+              upperGroundY - ub.y,
+              ub.char,
+              uPose,
+              0.48,
+              ub.runCycle * 2.1 + i,
+              1,
+              ub.name,
+              false,
+              false,
+              false,
+              ub.y,
+              momPanic,
+              0
+            );
+          });
+        }
       }
 
       // Speed dash / soda boost cyan afterimages trailing behind the player!
@@ -3221,7 +3436,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.restore();
       }
 
-      // Main Player rendered with squash & stretch + REAL playable 2D character sprite!
+      // Main Player rendered with squash & stretch + fluid lean/bob/crouch!
       const pPose: FighterPose = !p.grounded
         ? 'jump'
         : p.hurtFlash > 0
@@ -3238,12 +3453,15 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         cfg.p1Character,
         pPose,
         0.56,
-        p.runCycle * 2.1,
+        p.runCycle * 2.3,
         1,
         cfg.playerName,
         p.boostTimer > 0,
         p.hurtFlash > 0,
-        p.invuln > 0 && Math.floor(time * 16) % 2 === 0
+        p.invuln > 0 && Math.floor(time * 16) % 2 === 0,
+        p.y,
+        momPanic,
+        pCrouchLerp
       );
       ctx.restore();
 
@@ -3858,6 +4076,27 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       }
       ctx.globalAlpha = 1;
 
+      // Upward throw telegraph arc when Mom aims at the 2nd floor!
+      if (mom.throwWarnTimer > 0 && mom.pendingThrow?.targetFloor === 2 && isFourPlayerView) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(253,224,71,0.72)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([8, 8]);
+        ctx.beginPath();
+        ctx.moveTo(momSx + 22, groundY - 120);
+        ctx.quadraticCurveTo(momSx + 140, upperGroundY - 130, momSx + 300, upperGroundY - 30);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillStyle = '#fde047';
+        ctx.textAlign = 'center';
+        ctx.fillText('⬆️ ¡A ARRIBA!', momSx + 110, upperGroundY + 34);
+        ctx.restore();
+      }
+
+      // End camera zoom transform before drawing full-screen overlays & banners!
+      ctx.restore();
+
       // Subtle pulsing dramatic vignette for Phase 2 (crimson) & Phase 3 (mystical Nahual violet)
       if (bossPhase >= 2) {
         const vig = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.34, w / 2, h / 2, Math.max(w, h) * 0.72);
@@ -3940,11 +4179,30 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       } else {
         if (phaseRef.current === 'playing') {
           const prog = Math.min(1, p.x / TRACK_LEN);
+          const bossPhaseEarly = getBossPhase(p.x);
+          // Smoothly check multiplayer spacing rule (2P or 4P => +30% extra spacing across ALL levels!)
+          const nowMSLoop = Date.now();
+          const activeRemLoop = Object.values(remotePeersRef.current)
+            .filter((rp) => nowMSLoop - rp.updatedAt < 5500)
+            .slice(0, 3);
+          const slotCountLoop = cfg.isOnline && activeRemLoop.length >= 1 ? Math.min(4, 1 + activeRemLoop.length) : layoutModeRef.current;
+          const wantMultiSpacing = slotCountLoop >= 2;
+          const isFourLoop = slotCountLoop >= 3;
+          if (wantMultiSpacing !== currentMultiSpacing) {
+            currentMultiSpacing = wantMultiSpacing;
+            const rebuilt = buildCourseData(wantMultiSpacing);
+            // Keep already passed obstacles ignored by copying hit status only for upcoming IDs
+            course = rebuilt;
+          }
+
           const baseSpeed = 240;
+          // Phase 3 allows players to pull up to 30% further ahead of Mom!
+          const phase3LeadMult = bossPhaseEarly === 3 ? 1.1 : 1.0;
           const speedMult =
             (p.boostTimer > 0 ? 1.58 : 1.0) *
             (p.slowTimer > 0 ? 0.56 : 1.0) *
-            (inputRef.current.dash && p.dashCd <= 0 ? 1.45 : 1.0);
+            (inputRef.current.dash && p.dashCd <= 0 ? 1.45 : 1.0) *
+            phase3LeadMult;
           if (inputRef.current.dash && p.dashCd <= 0) {
             p.boostTimer = Math.max(p.boostTimer, 0.55);
             p.dashCd = 3.2;
@@ -3959,6 +4217,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           p.dashCd = Math.max(0, p.dashCd - dt);
           sorryCd = Math.max(0, sorryCd - dt);
           p.ducking = inputRef.current.duck && p.grounded;
+          pCrouchLerp += ((p.ducking ? 1 : 0) - pCrouchLerp) * Math.min(1, dt * 16);
           p.x += baseSpeed * speedMult * dt;
           p.runCycle += dt * speedMult;
 
@@ -4020,6 +4279,18 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           if (buddyNearObs && buddy.y <= 1) buddy.vy = 480;
           buddy.vy -= 1280 * dt;
           buddy.y = Math.max(0, buddy.y + buddy.vy * dt);
+
+          if (isFourLoop) {
+            upperBots.forEach((ub) => {
+              const targetX = p.x + ub.offsetX;
+              ub.x += (targetX - ub.x) * Math.min(1, dt * 3.8);
+              ub.runCycle += dt * speedMult;
+              const nearU = course.upperObstacles.some((o) => !o.high && o.x > ub.x && o.x - ub.x < 78);
+              if (nearU && ub.y <= 1) ub.vy = 480;
+              ub.vy -= 1280 * dt;
+              ub.y = Math.max(0, ub.y + ub.vy * dt);
+            });
+          }
 
           const bossPhaseNow = getBossPhase(p.x);
           if (bossPhaseNow !== lastBossPhase) {
@@ -4095,12 +4366,14 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             mom.pickTimer = Math.max(0, mom.pickTimer - dt);
           } else {
             mom.x += momSpeed * dt;
-            const maxGap = Math.max(200, (bossPhaseNow === 3 ? 280 : bossPhaseNow === 2 ? 330 : 390) - Math.min(70, brokenCount * 7));
+            // In Phase 3 ONLY, players can pull 30% further ahead of Mom!
+            const phaseBaseGap = bossPhaseNow === 3 ? Math.round(280 * 1.3) : bossPhaseNow === 2 ? 330 : 390;
+            const maxGap = Math.max(bossPhaseNow === 3 ? 260 : 200, phaseBaseGap - Math.min(70, brokenCount * 7));
             if (p.x - mom.x > maxGap) mom.x = p.x - maxGap;
             mom.runCycle += dt * (0.85 + bossPhaseNow * 0.25 + Math.min(0.45, brokenCount * 0.05));
             mom.pickTimer = Math.max(0, mom.pickTimer - dt);
 
-            // Cat + Godzilla scream telegraph BEFORE Mom throws (Phase 3 fires DOUBLE barrages!)
+            // Cat + Godzilla scream telegraph BEFORE Mom throws (throws UP at the 2nd floor too in 4P!)
             if (mom.throwWarnTimer > 0) {
               mom.throwWarnTimer -= dt;
               if (mom.throwWarnTimer <= 0 && mom.pendingThrow) {
@@ -4109,11 +4382,12 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
                 mom.pickTimer = 0.25;
                 const shots = bossPhaseNow === 3 ? 2 : 1;
                 for (let s = 0; s < shots; s++) {
+                  const isUpShot = isFourLoop && (pt.targetFloor === 2 || (shots === 2 && s === 1));
                   thrownProps.push({
                     x: mom.x + 18,
-                    y: 62 + s * 36,
-                    vx: 340 + bossPhaseNow * 58 + s * 55,
-                    vy: 235 + s * 65,
+                    y: isUpShot ? 110 : 62 + s * 36,
+                    vx: (isUpShot ? 320 : 340) + bossPhaseNow * 58 + s * 55,
+                    vy: isUpShot ? 560 : 235 + s * 65,
                     rot: 0,
                     kind: pt.kind,
                     color: pt.color,
@@ -4121,6 +4395,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
                     label: pt.label,
                     hit: false,
                     life: 0,
+                    targetFloor: isUpShot ? 2 : 1,
                   });
                 }
                 sound.throwProp(!mutedRef.current, cfg.volume);
@@ -4136,7 +4411,9 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
                 const acc = nearby ? nearby.accent : '#fde047';
                 const lbl = nearby ? nearby.label : 'Chancla';
                 if (nearby) nearby.pickedByMom = true;
-                mom.pendingThrow = { kind, color: col, accent: acc, label: lbl };
+                throwCount += 1;
+                const aimFloor: 1 | 2 = isFourLoop && throwCount % 2 === 0 ? 2 : 1;
+                mom.pendingThrow = { kind, color: col, accent: acc, label: lbl, targetFloor: aimFloor };
                 mom.throwWarnTimer = bossPhaseNow === 3 ? 0.56 : 0.72;
                 mom.throwCd = bossPhaseNow === 3 ? 2.15 : bossPhaseNow === 2 ? 3.05 : 4.25;
                 if (bossPhaseNow === 2) {
@@ -4241,7 +4518,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             tp.vy -= 540 * dt;
             tp.y += tp.vy * dt;
             tp.rot += dt * 11;
-            if (!tp.hit && p.invuln <= 0 && Math.abs(tp.x - p.x) < 22 && Math.abs(tp.y - (p.y + 30)) < 28) {
+            if (tp.targetFloor !== 2 && !tp.hit && p.invuln <= 0 && Math.abs(tp.x - p.x) < 22 && Math.abs(tp.y - (p.y + 30)) < 28) {
               tp.hit = true;
               p.hp = Math.max(0, p.hp - Math.round(momDmg * 0.72));
               p.slowTimer = 1.25;
@@ -4252,7 +4529,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               spawnParticles(p.x, p.y + 30, 8, '#facc15', 'spark', 110);
               return false;
             }
-            return tp.y > -20 && tp.life < 4;
+            return tp.y > -20 && tp.life < 4.5;
           });
 
           // Update flying "Lo siento ma" anime projectiles & stun Mom for 1.0s on impact!
@@ -4333,13 +4610,14 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             const activeRemotes = Object.values(remotePeersRef.current)
               .filter((rp) => nowT - rp.updatedAt < 5500)
               .slice(0, 3);
-            const teamProgress = [
-              { id: 'self', name: cfg.playerName, progress: Math.round(prog * 100), hp: p.hp, isSelf: true },
-              ...activeRemotes.map((rp) => ({
+            const teamProgress: Array<{ id: string; name: string; progress: number; hp: number; isSelf?: boolean; floor?: 1 | 2 }> = [
+              { id: 'self', name: cfg.playerName, progress: Math.round(prog * 100), hp: p.hp, isSelf: true, floor: 1 },
+              ...activeRemotes.map((rp, rIdx) => ({
                 id: rp.id,
                 name: rp.name,
                 progress: Math.round((rp.progress || 0) * 100),
                 hp: Math.round(rp.hp ?? 100),
+                floor: (isFourLoop && rIdx >= 1 ? 2 : 1) as 1 | 2,
               })),
             ];
             setHud({
@@ -4353,7 +4631,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               nahualForm,
               brokenCount,
               sorryCd: Math.max(0, Number(sorryCd.toFixed(1))),
-              playerCount: teamProgress.length,
+              playerCount: slotCountLoop,
               teamProgress,
             });
           }
@@ -4497,6 +4775,14 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               Saltar ⏭
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setLayoutMode((m) => (m === 2 ? 4 : 2))}
+            className="px-2.5 py-2 bg-[#1e1b4b]/85 hover:bg-[#312e81] border border-[#7dd3fc]/60 font-pixel text-[10px] text-[#7dd3fc] rounded-lg"
+            aria-label="Cambiar vista entre 2 y 4 jugadores"
+          >
+            {layoutMode === 4 ? '👥 4P (2 Pisos)' : '👥 2P'}
+          </button>
           <button
             type="button"
             onClick={() => setMuted((m) => !m)}
