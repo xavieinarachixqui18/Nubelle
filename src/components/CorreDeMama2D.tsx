@@ -55,7 +55,6 @@ interface ZoneDef {
 
 const PHASE_LEN = 7000;
 const TRACK_LEN = PHASE_LEN * 3; // 3x longer for 3 full epic phases!
-const MOM_PHOTO_URL = '/assets/aistudio/IMG-20261108-WA0017_922bec71.jpg';
 
 const ZONES: ZoneDef[] = [
   {
@@ -602,14 +601,6 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       tw: i * 0.9,
     }));
 
-    // Preload real attached photo for Phase 2 giant furious face!
-    const momPhotoImg = new Image();
-    let momPhotoLoaded = false;
-    momPhotoImg.onload = () => {
-      momPhotoLoaded = true;
-    };
-    momPhotoImg.src = MOM_PHOTO_URL;
-
     let course = buildCourseData();
     let introTimer = 0;
     let endingTimer = 0;
@@ -1082,16 +1073,38 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
 
       // Almond eyes + distinctive WINGED BLACK EYELINER!
       if (angryAmount > 0.45) {
-        // Intense furious eyes glowing slightly
-        ctx.fillStyle = '#fff9db';
+        // Swollen, bulging furious eyes with branching red veins & winged liner
+        ctx.fillStyle = 'rgba(220,38,38,0.28)';
         ctx.beginPath();
-        ctx.ellipse(-8, -90, 4.4, 3.3, 0, 0, Math.PI * 2);
-        ctx.ellipse(9, -90, 4.4, 3.3, 0, 0, Math.PI * 2);
+        ctx.ellipse(-8, -90, 5.8, 4.8, 0, 0, Math.PI * 2);
+        ctx.ellipse(9, -90, 5.8, 4.8, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#1b110f';
+        ctx.fillStyle = '#fff5f2';
+        ctx.strokeStyle = '#3b1515';
+        ctx.lineWidth = 0.9;
         ctx.beginPath();
-        ctx.arc(-7, -90, 2.3, 0, Math.PI * 2);
-        ctx.arc(10, -90, 2.3, 0, Math.PI * 2);
+        ctx.ellipse(-8, -90, 4.9, 4.0, 0, 0, Math.PI * 2);
+        ctx.ellipse(9, -90, 4.9, 4.0, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Tiny red veins
+        ctx.strokeStyle = 'rgba(210,30,45,0.85)';
+        ctx.lineWidth = 0.7;
+        [-8, 9].forEach((ex) => {
+          ctx.beginPath();
+          ctx.moveTo(ex - 4.3, -90.6);
+          ctx.lineTo(ex - 2.0, -90.0);
+          ctx.moveTo(ex + 4.3, -89.4);
+          ctx.lineTo(ex + 2.0, -90.0);
+          ctx.moveTo(ex, -93.6);
+          ctx.lineTo(ex + 0.4, -91.8);
+          ctx.stroke();
+        });
+        ctx.fillStyle = '#1b110f';
+        const jx = Math.sin(time * 42) * 0.45;
+        ctx.beginPath();
+        ctx.arc(-7.4 + jx, -90, 1.9, 0, Math.PI * 2);
+        ctx.arc(9.4 + jx, -90, 1.9, 0, Math.PI * 2);
         ctx.fill();
       } else {
         // Warm dark almond eyes with signature winged liner
@@ -1173,11 +1186,44 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       ctx.arc(-2.6, -69.6, 0.75, 0, Math.PI * 2);
       ctx.fill();
 
-      // Full dusty-rose / mauve-nude lips (signature look!) OR shouting mouth when furious
+      // Full dusty-rose / mauve-nude lips (signature look!) OR shouting mouth framed by her OWN lips!
       if (angryAmount > 0.45) {
-        drawRoundedRect(-6.5, -77.5, 14, 8.5, 3.5, '#7f1d1d', '#3b0a0a', 1.5);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(-4.5, -76.5, 10, 2.5);
+        // Open mouth interior
+        ctx.fillStyle = '#4c0d14';
+        ctx.beginPath();
+        ctx.ellipse(0.4, -73.4, 6.6, 5.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Curved teeth
+        ctx.fillStyle = '#fff8ee';
+        ctx.fillRect(-4.6, -77.2, 10, 2.2);
+        ctx.fillRect(-4.0, -70.6, 8.8, 1.8);
+        // Tongue
+        ctx.fillStyle = '#dc5a6b';
+        ctx.beginPath();
+        ctx.ellipse(0.4, -71.5, 4.2, 2.0, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Upper full dusty-mauve lip (cupid's bow)
+        ctx.fillStyle = '#c27b73';
+        ctx.strokeStyle = '#733d38';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(-7.2, -74.0);
+        ctx.quadraticCurveTo(-3.2, -79.4, 0.4, -78.1);
+        ctx.quadraticCurveTo(4.0, -79.4, 8.0, -74.0);
+        ctx.quadraticCurveTo(3.2, -76.6, 0.4, -76.2);
+        ctx.quadraticCurveTo(-2.6, -76.6, -7.2, -74.0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Lower full dusty-mauve lip
+        ctx.fillStyle = '#b46b64';
+        ctx.beginPath();
+        ctx.moveTo(-7.0, -73.6);
+        ctx.quadraticCurveTo(0.4, -68.4, 7.8, -73.6);
+        ctx.quadraticCurveTo(0.4, -65.2, -7.0, -73.6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
       } else {
         // Upper lip Cupid's bow
         ctx.fillStyle = '#bc7b71';
@@ -1230,6 +1276,619 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       ctx.restore();
 
       ctx.restore();
+      ctx.restore();
+    };
+
+    // High-detail cohesive 2D illustrated giant head for Phase 2!
+    // Keeps every recognizable feature & exact color palette from the user's reference:
+    // warm olive-tan skin, long center-parted espresso-black hair, black glasses with crimson inner rim & silver bars,
+    // beauty marks, winged black eyeliner, and full dusty-mauve lips — seamlessly animated in 2D!
+    // When screaming ("INARAAAAA!!"), her eyes swell & bulge forward past the glasses filled with red veins,
+    // and her OWN full mauve lips stretch wide open revealing teeth, tongue, throat, and deep facial creases.
+    const drawGiantMomFace2D = (
+      cxHead: number,
+      cyHead: number,
+      rx: number,
+      ry: number,
+      screamAmt: number, // 0 = seething glare, 1 = FULL UNHINGED ROAR!
+      time: number
+    ) => {
+      const s = Math.max(0, Math.min(1, screamAmt));
+      const jitX = Math.sin(time * 58) * (1.5 + s * 4.2);
+      const jitY = Math.cos(time * 51) * (1.0 + s * 3.0);
+
+      ctx.save();
+      ctx.translate(cxHead + jitX * 0.45, cyHead + jitY * 0.45);
+      const scaleX = rx / 76;
+      const scaleY = ry / 92;
+      ctx.scale(scaleX, scaleY);
+
+      // Exact natural skin & hair palette with dynamic rage flush
+      const skinR = Math.round(218 + 20 * s);
+      const skinG = Math.round(169 - 38 * s);
+      const skinB = Math.round(128 - 34 * s);
+      const skinBase = `rgb(${skinR},${skinG},${skinB})`;
+      const skinDeep = `rgb(${Math.max(0, skinR - 36)},${Math.max(0, skinG - 34)},${Math.max(0, skinB - 30)})`;
+      const skinLight = `rgb(${Math.min(255, skinR + 24)},${Math.min(255, skinG + 20)},${Math.min(255, skinB + 16)})`;
+      const hairDark = '#180f0d';
+      const hairMid = '#2b1c18';
+      const hairHighlight = '#4d352d';
+
+      // --- 1. Electrified long straight dark espresso hair bursting behind head ---
+      ctx.fillStyle = hairDark;
+      ctx.strokeStyle = '#090505';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      const spikes = 18;
+      for (let i = 0; i <= spikes; i++) {
+        const ang = -Math.PI * 1.15 + (i / spikes) * Math.PI * 1.3;
+        const flare = i % 2 === 0 ? 114 + s * 22 : 84 + s * 8;
+        const wave = Math.sin(time * 26 + i * 1.7) * (3 + s * 5);
+        const px = Math.cos(ang) * (flare * 0.92 + wave);
+        const py = Math.sin(ang) * (flare * 1.02) - 4;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.bezierCurveTo(96, 26, 98, 72, 82, 108);
+      ctx.quadraticCurveTo(56, 92, 42, 76);
+      ctx.lineTo(-42, 76);
+      ctx.quadraticCurveTo(-56, 92, -84, 106);
+      ctx.bezierCurveTo(-102, 72, -100, 26, -84, -44);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Long hair side gloss streaks
+      ctx.strokeStyle = hairHighlight;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-72, -22);
+      ctx.quadraticCurveTo(-84, 30, -76, 82);
+      ctx.moveTo(72, -22);
+      ctx.quadraticCurveTo(84, 30, 76, 82);
+      ctx.stroke();
+
+      // Electric yellow fury arcs crackling in hair during roar
+      if (s > 0.25) {
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 2.6;
+        [-64, -22, 24, 62].forEach((ax, i) => {
+          const j = Math.sin(time * 34 + i * 2.1) * 7;
+          ctx.beginPath();
+          ctx.moveTo(ax, -74);
+          ctx.lineTo(ax - 7 + j * 0.4, -96 + j);
+          ctx.lineTo(ax + 6, -106 - j * 0.3);
+          ctx.stroke();
+        });
+      }
+
+      // --- 2. Neck & collar hint ---
+      ctx.fillStyle = skinDeep;
+      ctx.fillRect(-26, 68, 52, 34);
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.beginPath();
+      ctx.ellipse(0, 78, 30, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // --- 3. Head shape (soft oval-heart tapering to her softly rounded chin) ---
+      ctx.fillStyle = skinBase;
+      ctx.strokeStyle = '#3c2119';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-68, -24);
+      ctx.bezierCurveTo(-72, -78, -36, -96, 0, -96);
+      ctx.bezierCurveTo(38, -96, 72, -78, 68, -24);
+      ctx.bezierCurveTo(68, 22, 52, 62, 24, 80);
+      ctx.quadraticCurveTo(0, 95, -24, 80);
+      ctx.bezierCurveTo(-52, 62, -68, 22, -68, -24);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle 2D cel-shaded depth inside face clip
+      ctx.save();
+      ctx.clip();
+      const faceGrad = ctx.createRadialGradient(-10, -26, 10, 0, 0, 106);
+      faceGrad.addColorStop(0, skinLight);
+      faceGrad.addColorStop(0.58, 'rgba(0,0,0,0)');
+      faceGrad.addColorStop(1, skinDeep);
+      ctx.globalAlpha = 0.52;
+      ctx.fillStyle = faceGrad;
+      ctx.fillRect(-85, -105, 170, 210);
+      ctx.globalAlpha = 1;
+
+      // Intense furious blush on cheeks & temples
+      ctx.fillStyle = `rgba(220,42,48,${0.18 + s * 0.34})`;
+      ctx.beginPath();
+      ctx.ellipse(-38, 12, 24, 15, -0.1, 0, Math.PI * 2);
+      ctx.ellipse(40, 12, 24, 15, 0.1, 0, Math.PI * 2);
+      ctx.ellipse(0, -64, 48, 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Deep angry forehead / brow crease shadows & cheek scream folds
+      ctx.strokeStyle = `rgba(92,32,26,${0.45 + s * 0.4})`;
+      ctx.lineWidth = 2.4;
+      // Forehead tension waves
+      ctx.beginPath();
+      ctx.moveTo(-26, -56);
+      ctx.quadraticCurveTo(0, -50 - s * 4, 26, -56);
+      ctx.moveTo(-18, -46);
+      ctx.quadraticCurveTo(0, -41 - s * 3, 18, -46);
+      // Glabella frown lines between brows
+      ctx.moveTo(-6, -38);
+      ctx.lineTo(-3, -24);
+      ctx.moveTo(6, -38);
+      ctx.lineTo(3, -24);
+      ctx.stroke();
+
+      // Deep nasolabial folds flanking nose & stretching down past mouth when roaring!
+      if (s > 0.1) {
+        ctx.strokeStyle = `rgba(92,34,28,${0.32 + s * 0.45})`;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(-18, 8);
+        ctx.quadraticCurveTo(-36 - s * 6, 26, -34 - s * 6, 54 + s * 8);
+        ctx.moveTo(19, 8);
+        ctx.quadraticCurveTo(37 + s * 6, 26, 35 + s * 6, 54 + s * 8);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Re-stroke clean outer face outline
+      ctx.strokeStyle = '#3c2119';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-68, -24);
+      ctx.bezierCurveTo(-72, -78, -36, -96, 0, -96);
+      ctx.bezierCurveTo(38, -96, 72, -78, 68, -24);
+      ctx.bezierCurveTo(68, 22, 52, 62, 24, 80);
+      ctx.quadraticCurveTo(0, 95, -24, 80);
+      ctx.bezierCurveTo(-52, 62, -68, 22, -68, -24);
+      ctx.closePath();
+      ctx.stroke();
+
+      // --- 4. Signature Center-Parted Dark Espresso Hair Framing Forehead & Temples ---
+      ctx.fillStyle = hairMid;
+      ctx.strokeStyle = '#0f0807';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-70, -14);
+      ctx.bezierCurveTo(-78, -66, -42, -104, 0, -102);
+      ctx.bezierCurveTo(44, -104, 78, -66, 70, -14);
+      ctx.quadraticCurveTo(58, -56, 2, -82);
+      ctx.quadraticCurveTo(-56, -56, -70, -14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Crisp center part line & glossy hair sheen arcs (exact likeness!)
+      ctx.strokeStyle = '#0b0605';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(0, -101);
+      ctx.lineTo(1, -80);
+      ctx.stroke();
+      ctx.strokeStyle = hairHighlight;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-14, -92);
+      ctx.quadraticCurveTo(-36, -80, -52, -52);
+      ctx.moveTo(14, -92);
+      ctx.quadraticCurveTo(38, -80, 52, -52);
+      ctx.stroke();
+
+      // Flowing side hair strands beside cheeks
+      ctx.fillStyle = hairDark;
+      ctx.beginPath();
+      ctx.moveTo(-69, -18);
+      ctx.quadraticCurveTo(-82, 28, -70, 80);
+      ctx.lineTo(-56, 74);
+      ctx.quadraticCurveTo(-66, 28, -59, -16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(69, -18);
+      ctx.quadraticCurveTo(82, 28, 70, 80);
+      ctx.lineTo(56, 74);
+      ctx.quadraticCurveTo(66, 28, 59, -16);
+      ctx.closePath();
+      ctx.fill();
+
+      // --- 5. Signature beauty marks / freckles (from photo!) ---
+      ctx.fillStyle = 'rgba(66,36,24,0.68)';
+      [
+        { x: -12, y: -70, r: 1.8 }, // forehead left-center
+        { x: -1, y: -74, r: 1.2 },  // subtle forehead dot
+        { x: 42, y: -6, r: 1.6 },   // near outer corner of her left eye
+        { x: 11, y: 27, r: 1.3 },   // near upper lip
+        { x: -24, y: 20, r: 1.1 },  // subtle cheek freckle
+      ].forEach((m) => {
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // --- 6. Natural softly arched dark-brown eyebrows (slanted intensely with rage!) ---
+      ctx.strokeStyle = '#241714';
+      ctx.lineWidth = 4.6;
+      ctx.lineCap = 'round';
+      const browDip = 6 + s * 10;
+      ctx.beginPath();
+      ctx.moveTo(-54, -36 - s * 5);
+      ctx.quadraticCurveTo(-30, -45 - s * 4, -10, -34 + browDip);
+      ctx.moveTo(10, -34 + browDip);
+      ctx.quadraticCurveTo(30, -45 - s * 4, 54, -36 - s * 5);
+      ctx.stroke();
+
+      // --- 7. Iconic Glasses Frame BACK LAYER (lens glass sits behind bulging eyes!) ---
+      const glassTilt = Math.sin(time * 28) * 0.04 * s;
+      const glassLift = -s * 8;
+      ctx.save();
+      ctx.translate(0, glassLift);
+      ctx.rotate(glassTilt);
+      const drawLensGlass = (lx: number, ly: number, lw: number, lh: number) => {
+        ctx.fillStyle = 'rgba(230,245,255,0.22)';
+        drawRoundedRect(lx, ly, lw, lh, 12, 'rgba(230,245,255,0.18)');
+        // Red/burgundy inner rim accent (distinctive photo detail!)
+        drawRoundedRect(lx + 2.5, ly + 2.5, lw - 5, lh - 5, 10, 'rgba(0,0,0,0)', '#c2414f', 3.4);
+        // Thick glossy black rounded-rectangular frame
+        drawRoundedRect(lx, ly, lw, lh, 12, 'rgba(0,0,0,0)', '#141418', 6.5);
+        // Diagonal lens shine
+        ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(lx + 8, ly + lh - 9);
+        ctx.lineTo(lx + 18, ly + 8);
+        ctx.stroke();
+      };
+      drawLensGlass(-60, -30, 54, 40);
+      drawLensGlass(6, -30, 54, 40);
+      // Curved nose bridge
+      ctx.strokeStyle = '#141418';
+      ctx.lineWidth = 6.5;
+      ctx.beginPath();
+      ctx.moveTo(-6, -15);
+      ctx.quadraticCurveTo(0, -21, 6, -15);
+      ctx.stroke();
+      // Signature vertical silver metal hinge bars on outer corners!
+      ctx.fillStyle = '#d1d5db';
+      ctx.fillRect(-66, -21, 4.5, 12);
+      ctx.fillRect(61.5, -21, 4.5, 12);
+      ctx.restore();
+
+      // --- 8. BULGING, SWOLLEN, BLOODSHOT EYES (Pop straight OUT past the glasses when screaming!) ---
+      const eyeConfigs = [
+        { ex: -32, side: -1 },
+        { ex: 32, side: 1 },
+      ];
+      eyeConfigs.forEach(({ ex, side }) => {
+        const ey = -11 - s * 2;
+        const bulgeW = 19 + s * 10;
+        const bulgeH = 13 + s * 12;
+
+        // Swollen puffy inflamed eyelids surrounding the popped-out eyeball!
+        const puffGrad = ctx.createRadialGradient(ex, ey, bulgeW * 0.55, ex, ey, bulgeW + 10);
+        puffGrad.addColorStop(0, `rgba(210,55,62,${0.48 + s * 0.36})`);
+        puffGrad.addColorStop(0.65, `rgba(180,68,68,${0.25 + s * 0.25})`);
+        puffGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = puffGrad;
+        ctx.beginPath();
+        ctx.ellipse(ex, ey, bulgeW + 10, bulgeH + 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Swollen eye bag crease underneath
+        ctx.strokeStyle = `rgba(110,42,40,${0.45 + s * 0.45})`;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(ex, ey + 5, bulgeW * 0.85, Math.PI * 0.16, Math.PI * 0.84);
+        ctx.stroke();
+
+        // Popping eyeball sphere (white tinted subtly pink-red at edges from extreme pressure!)
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(ex, ey, bulgeW, bulgeH, 0, 0, Math.PI * 2);
+        const sclGrad = ctx.createRadialGradient(ex, ey, bulgeW * 0.28, ex, ey, bulgeW);
+        sclGrad.addColorStop(0, '#fffdf9');
+        sclGrad.addColorStop(0.7, '#ffeae6');
+        sclGrad.addColorStop(1, '#f7baba');
+        ctx.fillStyle = sclGrad;
+        ctx.fill();
+        ctx.clip();
+
+        // Dense branching pulsing CRIMSON BLOODSHOT VEINS radiating from the rims!
+        const veinCount = 10;
+        const pulseV = 0.72 + Math.sin(time * 24 + side) * 0.22;
+        ctx.strokeStyle = `rgba(210,22,38,${Math.min(0.95, 0.42 + s * 0.52) * pulseV})`;
+        ctx.lineCap = 'round';
+        for (let v = 0; v < veinCount; v++) {
+          const ang = (v / veinCount) * Math.PI * 2 + side * 0.3;
+          const x0 = ex + Math.cos(ang) * (bulgeW + 2);
+          const y0 = ey + Math.sin(ang) * (bulgeH + 2);
+          const reach = 0.32 + (v % 3) * 0.14 + s * 0.14;
+          const xm = ex + Math.cos(ang + 0.14) * bulgeW * (1 - reach * 0.55);
+          const ym = ey + Math.sin(ang + 0.14) * bulgeH * (1 - reach * 0.55);
+          const x1 = ex + Math.cos(ang - 0.08) * bulgeW * (1 - reach);
+          const y1 = ey + Math.sin(ang - 0.08) * bulgeH * (1 - reach);
+          ctx.lineWidth = 1.6 + s * 0.9;
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.quadraticCurveTo(xm, ym, x1, y1);
+          ctx.stroke();
+          // Tiny forked branch vein
+          ctx.lineWidth = 0.9 + s * 0.5;
+          ctx.beginPath();
+          ctx.moveTo(xm, ym);
+          ctx.lineTo(
+            xm + Math.cos(ang + (v % 2 === 0 ? 0.8 : -0.8)) * (7 + s * 4),
+            ym + Math.sin(ang + (v % 2 === 0 ? 0.8 : -0.8)) * (5 + s * 3)
+          );
+          ctx.stroke();
+        }
+
+        // Shrinking trembling dark espresso iris & pinpoint pupil (unhinged rage!)
+        const pjx = Math.sin(time * 62 + side * 1.4) * (1.2 + s * 2.2);
+        const pjy = Math.cos(time * 54 + side) * (0.9 + s * 1.5);
+        const irisR = Math.max(4.5, 9.2 - s * 4.4);
+        ctx.fillStyle = '#2d1a14';
+        ctx.beginPath();
+        ctx.arc(ex + pjx + side * 1.2, ey + pjy, irisR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#090707';
+        ctx.beginPath();
+        ctx.arc(ex + pjx + side * 1.2, ey + pjy, Math.max(2.2, irisR * 0.5), 0, Math.PI * 2);
+        ctx.fill();
+        // Sharp white glossy specular highlights on bulging eyeball
+        ctx.fillStyle = 'rgba(255,255,255,0.9)';
+        ctx.beginPath();
+        ctx.ellipse(ex - bulgeW * 0.34, ey - bulgeH * 0.32, 4.5, 2.8, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(ex + pjx + side * 1.2 - 2, ey + pjy - 2, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Crisp dark outline of bulging eye + signature winged BLACK EYELINER flick!
+        ctx.strokeStyle = '#190d0c';
+        ctx.lineWidth = 2.6 + s * 0.8;
+        ctx.beginPath();
+        ctx.ellipse(ex, ey, bulgeW, bulgeH, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Signature winged eyeliner tail at outer corners
+        ctx.strokeStyle = '#09090b';
+        ctx.lineWidth = 3.6;
+        ctx.beginPath();
+        ctx.moveTo(ex + side * (bulgeW - 3), ey - 2);
+        ctx.quadraticCurveTo(ex + side * (bulgeW + 6), ey - 7, ex + side * (bulgeW + 10), ey - 10);
+        ctx.stroke();
+      });
+
+      // --- 9. Soft rounded nose (with flared nostrils during roar!) ---
+      ctx.fillStyle = skinDeep;
+      ctx.globalAlpha = 0.4;
+      ctx.beginPath();
+      ctx.moveTo(-6, -2);
+      ctx.quadraticCurveTo(-10, 14, -14, 18);
+      ctx.quadraticCurveTo(0, 24, 14, 18);
+      ctx.quadraticCurveTo(10, 14, 6, -2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      // Tip highlight
+      ctx.fillStyle = 'rgba(255,232,210,0.48)';
+      ctx.beginPath();
+      ctx.ellipse(0, 14, 5.5, 3.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Nostrils (flare wider with scream!)
+      ctx.fillStyle = '#4e251d';
+      ctx.beginPath();
+      ctx.ellipse(-6.5 - s * 2, 18, 2.8 + s * 1.4, 1.8 + s * 1.0, -0.25, 0, Math.PI * 2);
+      ctx.ellipse(6.5 + s * 2, 18, 2.8 + s * 1.4, 1.8 + s * 1.0, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+
+      // --- 10. HER OWN MOUTH & FULL DUSTY-MAUVE LIPS stretching dynamically into a visceral scream! ---
+      const mouthCenterY = 44 + s * 4;
+      const mouthHalfW = 22 + s * 17;
+      const mouthOpen = 6 + s * 28 + Math.sin(time * 34) * (3.5 * s);
+      const upperInnerY = mouthCenterY - mouthOpen * 0.48;
+      const lowerInnerY = mouthCenterY + mouthOpen * 0.62;
+
+      // Dark anatomical oral cavity + deep throat
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(-mouthHalfW, mouthCenterY);
+      ctx.bezierCurveTo(-mouthHalfW * 0.72, upperInnerY - 6, mouthHalfW * 0.72, upperInnerY - 6, mouthHalfW, mouthCenterY);
+      ctx.bezierCurveTo(mouthHalfW * 0.76, lowerInnerY + 8, -mouthHalfW * 0.76, lowerInnerY + 8, -mouthHalfW, mouthCenterY);
+      ctx.closePath();
+      const throatGrad = ctx.createRadialGradient(0, mouthCenterY, 2, 0, mouthCenterY, mouthHalfW);
+      throatGrad.addColorStop(0, '#220307');
+      throatGrad.addColorStop(0.68, '#580d16');
+      throatGrad.addColorStop(1, '#7c1a25');
+      ctx.fillStyle = throatGrad;
+      ctx.fill();
+      ctx.clip();
+
+      // Hanging uvula at back of throat when mouth opens wide
+      if (s > 0.35) {
+        ctx.fillStyle = '#c94558';
+        ctx.beginPath();
+        ctx.moveTo(-4, upperInnerY + 4);
+        ctx.quadraticCurveTo(0, upperInnerY + 18 + Math.sin(time * 40) * 2, 4, upperInnerY + 4);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Shaded pulsing pink tongue sitting along lower jaw
+      ctx.fillStyle = '#d95367';
+      ctx.strokeStyle = '#8b2434';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(0, lowerInnerY - 3, mouthHalfW * 0.68, 9 + s * 6, 0, Math.PI, 0, false);
+      ctx.quadraticCurveTo(0, lowerInnerY + 10, -mouthHalfW * 0.68, lowerInnerY - 3);
+      ctx.fill();
+      ctx.stroke();
+      // Center tongue groove line
+      ctx.strokeStyle = 'rgba(130,30,46,0.55)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, lowerInnerY - 10 - s * 4);
+      ctx.lineTo(0, lowerInnerY + 2);
+      ctx.stroke();
+
+      // Curved row of upper gums & individual natural teeth
+      ctx.fillStyle = '#d96c79';
+      ctx.fillRect(-mouthHalfW, upperInnerY - 6, mouthHalfW * 2, 8);
+      const tCount = 8;
+      const tW = (mouthHalfW * 1.66) / tCount;
+      ctx.fillStyle = '#fff9f2';
+      ctx.strokeStyle = '#d6c3b6';
+      ctx.lineWidth = 1;
+      for (let t = 0; t < tCount; t++) {
+        const tx = -mouthHalfW * 0.83 + t * tW;
+        const arch = Math.pow((t - (tCount - 1) / 2) / 4, 2) * 3.5;
+        ctx.beginPath();
+        ctx.roundRect(tx + 0.5, upperInnerY - 2 + arch, tW - 1, 7.5 + s * 1.5, 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Curved row of lower teeth
+      for (let t = 0; t < tCount - 1; t++) {
+        const tx = -mouthHalfW * 0.72 + t * tW;
+        const arch = Math.pow((t - (tCount - 2) / 2) / 3.5, 2) * 3.0;
+        ctx.beginPath();
+        ctx.roundRect(tx + 0.5, lowerInnerY - 5 - arch, tW - 1, 6.2 + s * 1.2, 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Full DUSTY-MAUVE / MATTE NUDE-ROSE UPPER LIP (with her distinctive cupid's bow!)
+      ctx.fillStyle = '#c88078';
+      ctx.strokeStyle = '#753f39';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(-mouthHalfW - 3, mouthCenterY);
+      ctx.bezierCurveTo(
+        -mouthHalfW * 0.6,
+        upperInnerY - 12,
+        -9,
+        upperInnerY - 17,
+        0,
+        upperInnerY - 12
+      );
+      ctx.bezierCurveTo(
+        9,
+        upperInnerY - 17,
+        mouthHalfW * 0.6,
+        upperInnerY - 12,
+        mouthHalfW + 3,
+        mouthCenterY
+      );
+      ctx.bezierCurveTo(
+        mouthHalfW * 0.72,
+        upperInnerY - 3,
+        -mouthHalfW * 0.72,
+        upperInnerY - 3,
+        -mouthHalfW - 3,
+        mouthCenterY
+      );
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Soft matte cupid's bow highlight
+      ctx.strokeStyle = 'rgba(245,205,198,0.52)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-10, upperInnerY - 12);
+      ctx.quadraticCurveTo(0, upperInnerY - 9, 10, upperInnerY - 12);
+      ctx.stroke();
+
+      // Full DUSTY-MAUVE / MATTE NUDE-ROSE LOWER LIP (stretched full & plump!)
+      ctx.fillStyle = '#b96f67';
+      ctx.strokeStyle = '#753f39';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(-mouthHalfW - 2, mouthCenterY);
+      ctx.bezierCurveTo(
+        -mouthHalfW * 0.7,
+        lowerInnerY + 4,
+        mouthHalfW * 0.7,
+        lowerInnerY + 4,
+        mouthHalfW + 2,
+        mouthCenterY
+      );
+      ctx.bezierCurveTo(
+        mouthHalfW * 0.58,
+        lowerInnerY + 18,
+        -mouthHalfW * 0.58,
+        lowerInnerY + 18,
+        -mouthHalfW - 2,
+        mouthCenterY
+      );
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Subtle lower lip sheen & vertical texture creases
+      ctx.fillStyle = 'rgba(244,204,196,0.34)';
+      ctx.beginPath();
+      ctx.ellipse(0, lowerInnerY + 9, mouthHalfW * 0.42, 3.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle chin dimple strain under lower lip during roar
+      if (s > 0.2) {
+        ctx.strokeStyle = `rgba(98,38,32,${0.3 + s * 0.35})`;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(-12, lowerInnerY + 21);
+        ctx.quadraticCurveTo(0, lowerInnerY + 24, 12, lowerInnerY + 21);
+        ctx.stroke();
+      }
+
+      // --- 11. Anime anger vein on forehead + steam + flying saliva spray when roaring! ---
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      const vx = 42;
+      const vy = -60;
+      ctx.beginPath();
+      ctx.moveTo(vx - 10, vy - 5);
+      ctx.lineTo(vx - 2.5, vy);
+      ctx.lineTo(vx - 10, vy + 5);
+      ctx.moveTo(vx + 10, vy - 5);
+      ctx.lineTo(vx + 2.5, vy);
+      ctx.lineTo(vx + 10, vy + 5);
+      ctx.stroke();
+
+      // Steam puffing out of BOTH ears/temples!
+      [-1, 1].forEach((side) => {
+        const poff = (time * 52) % 36;
+        ctx.fillStyle = `rgba(255,255,255,${Math.max(0.1, 0.9 - poff / 38)})`;
+        ctx.beginPath();
+        ctx.arc(side * (78 + poff * 1.1), -8 - poff * 0.45, 9 + poff * 0.34, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Flying scream shockwave arcs & saliva droplets shooting toward "INARAAAAA!!"
+      if (s > 0.35) {
+        ctx.strokeStyle = `rgba(254,240,138,${0.48 * s})`;
+        ctx.lineWidth = 3;
+        for (let r = 0; r < 3; r++) {
+          const rad = 42 + ((time * 180 + r * 36) % 90);
+          ctx.beginPath();
+          ctx.arc(mouthHalfW - 6, mouthCenterY, rad, -0.45, 0.42);
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        for (let d = 0; d < 5; d++) {
+          const prog = (time * 3.4 + d * 0.21) % 1;
+          const dx = mouthHalfW + 8 + prog * 72;
+          const dy = mouthCenterY + Math.sin(d * 2.3) * 18 - (d % 2 === 0 ? prog * 10 : -prog * 14);
+          ctx.beginPath();
+          ctx.arc(dx, dy, 2.2 + (1 - prog) * 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
       ctx.restore();
     };
 
@@ -2114,15 +2773,19 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       if (bossPhase === 1) {
         drawMom(momSx, groundY - mom.y, 1.15, 1.0, mom.runCycle, mom.pickTimer > 0 || mom.throwWarnTimer > 0, 1, time);
       } else if (bossPhase === 2) {
-        // PHASE 2: GIANT FURIOUS FACE using the actual attached photo closely cropped inside an angry comic frame!
-        const pulse = 1 + Math.sin(time * 18) * 0.05 + (inaraTextTimer > 0 ? 0.1 : 0);
-        const cxHead = momSx + 12;
-        const cyHead = groundY - 128;
-        const rx = 74 * pulse;
-        const ry = 88 * pulse;
+        // PHASE 2: GIANT INTEGRATED 2D ILLUSTRATED FACE (faithful features & colors, bulging bloodshot eyes, real mauve-lip scream!)
+        const roarBoost = inaraTextTimer > 0 ? Math.min(1, inaraTextTimer * 1.45) : 0;
+        const warnBoost = mom.throwWarnTimer > 0 ? 0.92 : 0;
+        const screamAmt = Math.min(1, Math.max(0.24 + Math.sin(time * 9) * 0.12, roarBoost, warnBoost));
+        const pulse = 1 + Math.sin(time * 18) * 0.045 + screamAmt * 0.095;
+        const cxHead = momSx + 14;
+        const cyHead = groundY - 134;
+        const rx = 76 * pulse;
+        const ry = 92 * pulse;
+
         ctx.save();
         // Fiery pulsing aura behind giant head
-        ctx.drawImage(glowRed, cxHead - 160, cyHead - 160, 320, 320);
+        ctx.drawImage(glowRed, cxHead - 170, cyHead - 170, 340, 340);
 
         // Running black-shirt body underneath giant head
         const swing = Math.sin(mom.runCycle * 13) * 18;
@@ -2136,80 +2799,18 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.lineTo(momSx + 8 - swing, groundY - 4);
         ctx.stroke();
         drawRoundedRect(momSx - 26, groundY - 72, 52, 42, 10, '#16161c', '#09090b', 2.4);
-
-        // Electrified dark hair flare behind giant face
-        ctx.fillStyle = '#140c0a';
+        // Distressed white/gray print hint on black t-shirt
+        ctx.strokeStyle = 'rgba(203,213,225,0.62)';
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        for (let i = 0; i < 16; i++) {
-          const ang = (i / 16) * Math.PI * 2;
-          const rOut = i % 2 === 0 ? 116 * pulse : 84 * pulse;
-          const px = cxHead + Math.cos(ang) * rOut * 0.88 + Math.sin(time * 30 + i) * 4;
-          const py = cyHead + Math.sin(ang) * rOut * 0.96;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.fill();
-
-        // Clip giant head oval & render the ACTUAL attached photo!
-        ctx.save();
-        ctx.beginPath();
-        ctx.ellipse(cxHead, cyHead, rx, ry, 0, 0, Math.PI * 2);
-        ctx.clip();
-        if (momPhotoLoaded) {
-          const iw = momPhotoImg.naturalWidth || 1;
-          const ih = momPhotoImg.naturalHeight || 1;
-          // Crop tightly around her face & glasses so it fills the giant head cleanly!
-          const sxC = iw * 0.14;
-          const syC = ih * 0.12;
-          const swC = iw * 0.72;
-          const shC = ih * 0.62;
-          ctx.drawImage(momPhotoImg, sxC, syC, swC, shC, cxHead - rx, cyHead - ry, rx * 2, ry * 2);
-          // Intense furious crimson blush overlay (keeps photo crystal clear!)
-          ctx.fillStyle = `rgba(220,24,38,${0.18 + Math.sin(time * 16) * 0.06})`;
-          ctx.fillRect(cxHead - rx, cyHead - ry, rx * 2, ry * 2);
-        } else {
-          ctx.fillStyle = '#d8a982';
-          ctx.fillRect(cxHead - rx, cyHead - ry, rx * 2, ry * 2);
-        }
-        // Roaring open comic mouth overlay when shouting INARAAAAA!
-        if (inaraTextTimer > 0 || mom.throwWarnTimer > 0) {
-          const mOpen = 14 + Math.sin(time * 32) * 5;
-          drawRoundedRect(cxHead - 18, cyHead + 22, 40, mOpen + 12, 10, '#6b0f1a', '#1c0507', 2.6);
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(cxHead - 12, cyHead + 24, 28, 5);
-        }
-        ctx.restore();
-
-        // Bold glowing rage frame around giant face
-        ctx.strokeStyle = '#fde047';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.ellipse(cxHead, cyHead, rx, ry, 0, 0, Math.PI * 2);
+        ctx.moveTo(momSx - 14, groundY - 48);
+        ctx.lineTo(momSx + 10, groundY - 48);
+        ctx.moveTo(momSx - 12, groundY - 42);
+        ctx.lineTo(momSx + 14, groundY - 42);
         ctx.stroke();
 
-        // Anime anger vein mark on forehead
-        ctx.strokeStyle = '#ef4444';
-        ctx.lineWidth = 4;
-        const vx = cxHead + 34;
-        const vy = cyHead - 44;
-        ctx.beginPath();
-        ctx.moveTo(vx - 8, vy - 4);
-        ctx.lineTo(vx - 2, vy);
-        ctx.lineTo(vx - 8, vy + 4);
-        ctx.moveTo(vx + 8, vy - 4);
-        ctx.lineTo(vx + 2, vy);
-        ctx.lineTo(vx + 8, vy + 4);
-        ctx.stroke();
-
-        // Steam puffing out of BOTH sides of her giant head!
-        [-1, 1].forEach((side) => {
-          const poff = (time * 48) % 34;
-          ctx.fillStyle = `rgba(255,255,255,${Math.max(0.1, 0.9 - poff / 36)})`;
-          ctx.beginPath();
-          ctx.arc(cxHead + side * (rx + 12 + poff), cyHead - poff * 0.4, 8 + poff * 0.35, 0, Math.PI * 2);
-          ctx.fill();
-        });
+        // Draw fully integrated 2D portrait with bulging bloodshot eyes & stretched mauve-lip mouth!
+        drawGiantMomFace2D(cxHead, cyHead, rx, ry, screamAmt, time);
         ctx.restore();
       } else {
         // PHASE 3: TERRIFYING MEXICAN NAHUAL BEAST (still wearing her iconic red-trimmed glasses!)
@@ -2369,7 +2970,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         const shakeX = Math.sin(time * 65) * 6;
         const shakeY = Math.cos(time * 58) * 5;
         ctx.save();
-        ctx.translate(momSx + 180 + shakeX, groundY - 148 + shakeY);
+        ctx.translate(momSx + 194 + shakeX, groundY - 102 + shakeY);
         ctx.rotate(-0.14);
         ctx.scale(0.8 + pop * 0.35, 0.8 + pop * 0.35);
         // Anime jagged speed burst lines behind text
