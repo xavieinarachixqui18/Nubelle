@@ -53,7 +53,9 @@ interface ZoneDef {
   signFg: string;
 }
 
-const TRACK_LEN = 7000;
+const PHASE_LEN = 7000;
+const TRACK_LEN = PHASE_LEN * 3; // 3x longer for 3 full epic phases!
+const MOM_PHOTO_URL = '/assets/aistudio/IMG-20261108-WA0017_922bec71.jpg';
 
 const ZONES: ZoneDef[] = [
   {
@@ -214,10 +216,17 @@ interface Particle {
 }
 
 function getZoneAt(worldX: number): ZoneDef {
+  const localX = ((worldX % PHASE_LEN) + PHASE_LEN) % PHASE_LEN;
   for (let i = 0; i < ZONES.length; i++) {
-    if (worldX < ZONES[i].end) return ZONES[i];
+    if (localX < ZONES[i].end) return ZONES[i];
   }
   return ZONES[ZONES.length - 1];
+}
+
+function getBossPhase(worldX: number): 1 | 2 | 3 {
+  if (worldX >= PHASE_LEN * 2) return 3;
+  if (worldX >= PHASE_LEN) return 2;
+  return 1;
 }
 
 function makeSoundPlayer() {
@@ -338,6 +347,60 @@ function makeSoundPlayer() {
       catOsc.stop(now + 0.72);
       catVib.stop(now + 0.72);
     },
+    // Phase 2 constant "INARAAAAA" roar: aggressive Dog bark/growl + wild Cat screech!
+    catDogInaraRoar: (en: boolean, v: number) => {
+      if (!en || v <= 0.01) return;
+      const ac = ensure();
+      if (!ac) return;
+      const now = ac.currentTime;
+
+      // Aggressive Dog bark punch -> deep snarling growl
+      const dogOsc = ac.createOscillator();
+      const dogGain = ac.createGain();
+      const dogFilter = ac.createBiquadFilter();
+      dogOsc.type = 'sawtooth';
+      dogOsc.frequency.setValueAtTime(220, now);
+      dogOsc.frequency.exponentialRampToValueAtTime(92, now + 0.14);
+      dogOsc.frequency.linearRampToValueAtTime(128, now + 0.34);
+      dogOsc.frequency.exponentialRampToValueAtTime(64, now + 0.88);
+      dogFilter.type = 'lowpass';
+      dogFilter.frequency.setValueAtTime(1250, now);
+      dogFilter.frequency.exponentialRampToValueAtTime(340, now + 0.88);
+      dogGain.gain.setValueAtTime(0.001, now);
+      dogGain.gain.linearRampToValueAtTime(0.24 * v, now + 0.03);
+      dogGain.gain.setValueAtTime(0.18 * v, now + 0.42);
+      dogGain.gain.exponentialRampToValueAtTime(0.001, now + 0.90);
+      dogOsc.connect(dogFilter);
+      dogFilter.connect(dogGain);
+      dogGain.connect(ac.destination);
+      dogOsc.start(now);
+      dogOsc.stop(now + 0.92);
+
+      // Fierce Cat hiss/yowl slicing right on top!
+      const catOsc = ac.createOscillator();
+      const catVib = ac.createOscillator();
+      const catVibG = ac.createGain();
+      const catGain = ac.createGain();
+      catOsc.type = 'triangle';
+      catOsc.frequency.setValueAtTime(560, now + 0.05);
+      catOsc.frequency.exponentialRampToValueAtTime(1480, now + 0.24);
+      catOsc.frequency.linearRampToValueAtTime(1180, now + 0.56);
+      catOsc.frequency.exponentialRampToValueAtTime(420, now + 0.88);
+      catVib.frequency.setValueAtTime(34, now);
+      catVibG.gain.setValueAtTime(55, now);
+      catVib.connect(catVibG);
+      catVibG.connect(catOsc.frequency);
+      catGain.gain.setValueAtTime(0.001, now + 0.05);
+      catGain.gain.linearRampToValueAtTime(0.16 * v, now + 0.14);
+      catGain.gain.setValueAtTime(0.14 * v, now + 0.54);
+      catGain.gain.exponentialRampToValueAtTime(0.001, now + 0.90);
+      catOsc.connect(catGain);
+      catGain.connect(ac.destination);
+      catOsc.start(now + 0.05);
+      catVib.start(now + 0.05);
+      catOsc.stop(now + 0.92);
+      catVib.stop(now + 0.92);
+    },
     endingSweet: (en: boolean, v: number) => {
       const notes = [523.25, 659.25, 783.99, 1046.5];
       notes.forEach((n, idx) => {
@@ -395,35 +458,40 @@ function buildCourseData(): { obstacles: ObstacleItem[]; powerUps: PowerUpItem[]
     ],
   };
 
-  for (let zi = 0; zi < ZONES.length; zi++) {
-    const z = ZONES[zi];
-    const items = zoneCatalog[z.id];
-    const startOffset = zi === 0 ? 360 : 120;
-    for (let x = z.start + startOffset; x < z.end - 130; x += 225) {
-      const pick = items[(oid * 7 + zi * 3) % items.length];
-      obstacles.push({
-        id: oid++,
-        x: x + ((oid * 37) % 45),
-        y: pick.high ? 62 : 0,
-        w: pick.w,
-        h: pick.h,
-        kind: pick.kind,
-        zoneId: z.id,
-        high: pick.high,
-        hit: false,
-        pickedByMom: false,
-        label: pick.label,
-        color: pick.color,
-        accent: pick.accent,
-      });
-      if (oid % 3 === 0) {
-        powerUps.push({
-          id: pid++,
-          x: x + 112,
-          y: pid % 2 === 0 ? 82 : 28,
-          kind: pid % 2 === 0 ? 'soda' : 'pizza',
-          collected: false,
+  // Populate all 3 phases (0 -> 21000), ramping obstacle pacing & keeping generous Pizza/Soda spawns!
+  for (let ph = 0; ph < 3; ph++) {
+    const baseOff = ph * PHASE_LEN;
+    const step = ph === 0 ? 240 : ph === 1 ? 225 : 205;
+    for (let zi = 0; zi < ZONES.length; zi++) {
+      const z = ZONES[zi];
+      const items = zoneCatalog[z.id];
+      const startOffset = ph === 0 && zi === 0 ? 360 : 120;
+      for (let x = z.start + startOffset; x < z.end - 130; x += step) {
+        const pick = items[(oid * 7 + zi * 3 + ph) % items.length];
+        obstacles.push({
+          id: oid++,
+          x: baseOff + x + ((oid * 37) % 45),
+          y: pick.high ? 62 : 0,
+          w: pick.w,
+          h: pick.h,
+          kind: pick.kind,
+          zoneId: z.id,
+          high: pick.high,
+          hit: false,
+          pickedByMom: false,
+          label: pick.label,
+          color: pick.color,
+          accent: pick.accent,
         });
+        if (oid % (ph === 2 ? 2 : 3) === 0) {
+          powerUps.push({
+            id: pid++,
+            x: baseOff + x + Math.round(step * 0.5),
+            y: pid % 2 === 0 ? 82 : 28,
+            kind: pid % 2 === 0 ? 'soda' : 'pizza',
+            collected: false,
+          });
+        }
       }
     }
   }
@@ -454,6 +522,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
     boosted: false,
     slowed: false,
     momDist: 160,
+    bossPhase: 1 as 1 | 2 | 3,
   });
 
   // Store ALL changing props & callbacks in refs so the game loop NEVER resets on parent re-render!
@@ -533,6 +602,14 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       tw: i * 0.9,
     }));
 
+    // Preload real attached photo for Phase 2 giant furious face!
+    const momPhotoImg = new Image();
+    let momPhotoLoaded = false;
+    momPhotoImg.onload = () => {
+      momPhotoLoaded = true;
+    };
+    momPhotoImg.src = MOM_PHOTO_URL;
+
     let course = buildCourseData();
     let introTimer = 0;
     let endingTimer = 0;
@@ -540,6 +617,12 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
     let endSoundPlayed = false;
     let winSent = false;
     let rewardGiven = false;
+    let lastBossPhase: 1 | 2 | 3 = 1;
+    let phaseBannerTimer = 0;
+    let phaseBannerText = '';
+    let inaraRoarCd = 2.0;
+    let inaraTextTimer = 0;
+    let phaseFlash = 0;
 
     const p = {
       x: 180,
@@ -584,6 +667,12 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       endSoundPlayed = false;
       winSent = false;
       rewardGiven = false;
+      lastBossPhase = 1;
+      phaseBannerTimer = 0;
+      phaseBannerText = '';
+      inaraRoarCd = 2.0;
+      inaraTextTimer = 0;
+      phaseFlash = 0;
       Object.assign(p, {
         x: 180,
         y: 0,
@@ -1335,10 +1424,19 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       const groundY = h * 0.77;
       const camX = p.x - w * 0.36;
       const zone = getZoneAt(p.x);
+      const bossPhase = getBossPhase(p.x);
 
       const sky = ctx.createLinearGradient(0, 0, 0, groundY);
-      sky.addColorStop(0, zone.skyTop);
-      sky.addColorStop(1, zone.skyBottom);
+      if (bossPhase === 3) {
+        sky.addColorStop(0, '#130624');
+        sky.addColorStop(1, '#360c2e');
+      } else if (bossPhase === 2) {
+        sky.addColorStop(0, '#1d0a1c');
+        sky.addColorStop(1, '#3f1122');
+      } else {
+        sky.addColorStop(0, zone.skyTop);
+        sky.addColorStop(1, zone.skyBottom);
+      }
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, h);
 
@@ -1352,10 +1450,16 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
 
       const moonX = w * 0.78;
       const moonY = h * 0.16;
-      ctx.drawImage(glowMoon, moonX - 90, moonY - 90, 180, 180);
-      ctx.fillStyle = '#f1f5f9';
+      ctx.drawImage(
+        bossPhase === 3 ? glowRed : bossPhase === 2 ? glowGold : glowMoon,
+        moonX - 102,
+        moonY - 102,
+        204,
+        204
+      );
+      ctx.fillStyle = bossPhase === 3 ? '#ff8a8a' : bossPhase === 2 ? '#ffe5b4' : '#f1f5f9';
       ctx.beginPath();
-      ctx.arc(moonX, moonY, 26, 0, Math.PI * 2);
+      ctx.arc(moonX, moonY, bossPhase === 3 ? 34 : 26, 0, Math.PI * 2);
       ctx.fill();
 
       const visStart = Math.floor((camX - 240) / 260) * 260;
@@ -2005,26 +2109,289 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         p.invuln > 0 && Math.floor(time * 16) % 2 === 0
       );
 
-      // Detailed chasing 2D Mom matching photo + scream warning rings before throw!
+      // Render Mom based on current Boss Phase (1: classic 2D Mom | 2: GIANT photo face roaring INARAAAAA | 3: NAHUAL!)
       const momSx = mom.x - camX;
-      drawMom(momSx, groundY - mom.y, 1.15, 1.0, mom.runCycle, mom.pickTimer > 0 || mom.throwWarnTimer > 0, 1, time);
-      if (mom.throwWarnTimer > 0) {
-        const wave = ((0.7 - mom.throwWarnTimer) * 4) % 1;
+      if (bossPhase === 1) {
+        drawMom(momSx, groundY - mom.y, 1.15, 1.0, mom.runCycle, mom.pickTimer > 0 || mom.throwWarnTimer > 0, 1, time);
+      } else if (bossPhase === 2) {
+        // PHASE 2: GIANT FURIOUS FACE using the actual attached photo closely cropped inside an angry comic frame!
+        const pulse = 1 + Math.sin(time * 18) * 0.05 + (inaraTextTimer > 0 ? 0.1 : 0);
+        const cxHead = momSx + 12;
+        const cyHead = groundY - 128;
+        const rx = 74 * pulse;
+        const ry = 88 * pulse;
         ctx.save();
-        ctx.strokeStyle = `rgba(253,224,71,${1 - wave * 0.7})`;
+        // Fiery pulsing aura behind giant head
+        ctx.drawImage(glowRed, cxHead - 160, cyHead - 160, 320, 320);
+
+        // Running black-shirt body underneath giant head
+        const swing = Math.sin(mom.runCycle * 13) * 18;
+        ctx.strokeStyle = '#1f2937';
+        ctx.lineWidth = 12;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(momSx - 8, groundY - 34);
+        ctx.lineTo(momSx - 8 + swing, groundY - 4);
+        ctx.moveTo(momSx + 8, groundY - 34);
+        ctx.lineTo(momSx + 8 - swing, groundY - 4);
+        ctx.stroke();
+        drawRoundedRect(momSx - 26, groundY - 72, 52, 42, 10, '#16161c', '#09090b', 2.4);
+
+        // Electrified dark hair flare behind giant face
+        ctx.fillStyle = '#140c0a';
+        ctx.beginPath();
+        for (let i = 0; i < 16; i++) {
+          const ang = (i / 16) * Math.PI * 2;
+          const rOut = i % 2 === 0 ? 116 * pulse : 84 * pulse;
+          const px = cxHead + Math.cos(ang) * rOut * 0.88 + Math.sin(time * 30 + i) * 4;
+          const py = cyHead + Math.sin(ang) * rOut * 0.96;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // Clip giant head oval & render the ACTUAL attached photo!
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(cxHead, cyHead, rx, ry, 0, 0, Math.PI * 2);
+        ctx.clip();
+        if (momPhotoLoaded) {
+          const iw = momPhotoImg.naturalWidth || 1;
+          const ih = momPhotoImg.naturalHeight || 1;
+          // Crop tightly around her face & glasses so it fills the giant head cleanly!
+          const sxC = iw * 0.14;
+          const syC = ih * 0.12;
+          const swC = iw * 0.72;
+          const shC = ih * 0.62;
+          ctx.drawImage(momPhotoImg, sxC, syC, swC, shC, cxHead - rx, cyHead - ry, rx * 2, ry * 2);
+          // Intense furious crimson blush overlay (keeps photo crystal clear!)
+          ctx.fillStyle = `rgba(220,24,38,${0.18 + Math.sin(time * 16) * 0.06})`;
+          ctx.fillRect(cxHead - rx, cyHead - ry, rx * 2, ry * 2);
+        } else {
+          ctx.fillStyle = '#d8a982';
+          ctx.fillRect(cxHead - rx, cyHead - ry, rx * 2, ry * 2);
+        }
+        // Roaring open comic mouth overlay when shouting INARAAAAA!
+        if (inaraTextTimer > 0 || mom.throwWarnTimer > 0) {
+          const mOpen = 14 + Math.sin(time * 32) * 5;
+          drawRoundedRect(cxHead - 18, cyHead + 22, 40, mOpen + 12, 10, '#6b0f1a', '#1c0507', 2.6);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(cxHead - 12, cyHead + 24, 28, 5);
+        }
+        ctx.restore();
+
+        // Bold glowing rage frame around giant face
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(cxHead, cyHead, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Anime anger vein mark on forehead
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 4;
+        const vx = cxHead + 34;
+        const vy = cyHead - 44;
+        ctx.beginPath();
+        ctx.moveTo(vx - 8, vy - 4);
+        ctx.lineTo(vx - 2, vy);
+        ctx.lineTo(vx - 8, vy + 4);
+        ctx.moveTo(vx + 8, vy - 4);
+        ctx.lineTo(vx + 2, vy);
+        ctx.lineTo(vx + 8, vy + 4);
+        ctx.stroke();
+
+        // Steam puffing out of BOTH sides of her giant head!
+        [-1, 1].forEach((side) => {
+          const poff = (time * 48) % 34;
+          ctx.fillStyle = `rgba(255,255,255,${Math.max(0.1, 0.9 - poff / 36)})`;
+          ctx.beginPath();
+          ctx.arc(cxHead + side * (rx + 12 + poff), cyHead - poff * 0.4, 8 + poff * 0.35, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+      } else {
+        // PHASE 3: TERRIFYING MEXICAN NAHUAL BEAST (still wearing her iconic red-trimmed glasses!)
+        ctx.save();
+        ctx.translate(momSx + 12, groundY - mom.y);
+        const bobN = Math.abs(Math.cos(mom.runCycle * 15)) * -8;
+        const swingN = Math.sin(mom.runCycle * 15) * 26;
+        ctx.drawImage(glowRed, -130, -210, 260, 260);
+        ctx.drawImage(glowCyan, -100, -195, 200, 200);
+        ctx.translate(0, bobN);
+
+        // Spectral flaming tail
+        ctx.fillStyle = '#1e1033';
+        ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(momSx + 18, groundY - 98, 16 + wave * 34, -0.9, 0.9);
+        ctx.moveTo(-26, -68);
+        ctx.quadraticCurveTo(-84, -108 + Math.sin(time * 12) * 14, -108, -64 + Math.cos(time * 10) * 12);
+        ctx.quadraticCurveTo(-72, -36, -24, -50);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
-        ctx.strokeStyle = `rgba(239,68,68,${1 - wave * 0.7})`;
+
+        // Powerful digitigrade beast legs with glowing claws
+        ctx.strokeStyle = '#0d0718';
+        ctx.lineWidth = 17;
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(momSx + 18, groundY - 98, 28 + wave * 42, -0.8, 0.8);
+        ctx.moveTo(-14, -56);
+        ctx.lineTo(-14 + swingN, -8);
+        ctx.moveTo(14, -56);
+        ctx.lineTo(14 - swingN, -8);
         ctx.stroke();
-        drawRoundedRect(momSx - 48, groundY - 178, 96, 22, 6, '#dc2626', '#fde047', 2);
+
+        // Hulking dark spirit wolf/jaguar torso with mystical cyan runes
+        ctx.fillStyle = '#140c24';
+        ctx.strokeStyle = '#a855f7';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(-40, -124);
+        ctx.lineTo(36, -132);
+        ctx.lineTo(44, -56);
+        ctx.lineTo(-34, -50);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Glowing mystical chest rune
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(8, -110);
+        ctx.lineTo(18, -88);
+        ctx.lineTo(2, -74);
+        ctx.stroke();
+
+        // Jagged spiky mane
+        ctx.fillStyle = '#0a0514';
+        ctx.beginPath();
+        ctx.moveTo(-42, -120);
+        for (let i = 0; i < 6; i++) {
+          ctx.lineTo(-56 + i * 16, -162 - (i % 2) * 20 + Math.sin(time * 24 + i) * 5);
+          ctx.lineTo(-42 + i * 16, -136);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // Giant Nahual beast head with pointed wolf ears + glowing snout
+        ctx.fillStyle = '#190f2e';
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 2.4;
+        // Ears
+        ctx.beginPath();
+        ctx.moveTo(-24, -148);
+        ctx.lineTo(-34, -198);
+        ctx.lineTo(-6, -158);
+        ctx.moveTo(10, -154);
+        ctx.lineTo(18, -202);
+        ctx.lineTo(34, -150);
+        ctx.fill();
+        ctx.stroke();
+        // Head & snarling jaw
+        drawRoundedRect(-28, -164, 72, 48, 16, '#1b1130', '#a855f7', 2.4);
+        // Fangs!
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(14, -128);
+        ctx.lineTo(20, -114);
+        ctx.lineTo(26, -128);
+        ctx.moveTo(28, -128);
+        ctx.lineTo(34, -112);
+        ctx.lineTo(40, -128);
+        ctx.fill();
+        // Glowing golden-amber beast eyes
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.ellipse(-2, -144, 7, 5, -0.2, 0, Math.PI * 2);
+        ctx.ellipse(24, -144, 7, 5, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Still wearing her iconic BLACK/RED-TRIMMED GLASSES on the Nahual!
+        drawRoundedRect(-12, -154, 21, 16, 4, 'rgba(255,255,255,0.1)', '#c24952', 2);
+        drawRoundedRect(-12, -154, 21, 16, 4, 'rgba(0,0,0,0)', '#09090b', 3);
+        drawRoundedRect(14, -154, 21, 16, 4, 'rgba(255,255,255,0.1)', '#c24952', 2);
+        drawRoundedRect(14, -154, 21, 16, 4, 'rgba(0,0,0,0)', '#09090b', 3);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(-15, -148, 3, 5);
+        ctx.fillRect(35, -148, 3, 5);
+
+        // Huge slashing clawed arm swinging forward!
+        ctx.save();
+        ctx.translate(32, -104);
+        ctx.rotate(-0.4 + Math.sin(time * 16) * 0.45);
+        ctx.strokeStyle = '#140c24';
+        ctx.lineWidth = 14;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(46, -10);
+        ctx.stroke();
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 3.2;
+        [-18, -10, -2].forEach((cy) => {
+          ctx.beginPath();
+          ctx.moveTo(44, cy);
+          ctx.lineTo(64, cy - 6);
+          ctx.stroke();
+        });
+        ctx.restore();
+
+        // Floating label badge
+        drawRoundedRect(-44, -224, 96, 20, 6, '#581c87', '#22d3ee', 2);
         ctx.font = 'bold 10px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#fde047';
-        ctx.fillText('¡ROAAAR! ¡CUIDADO!', momSx, groundY - 163);
+        ctx.fillText('🐺 NAHUAL', 4, -210);
+        ctx.restore();
+      }
+
+      // Throw warning rings before throw
+      if (mom.throwWarnTimer > 0) {
+        const wave = ((0.72 - mom.throwWarnTimer) * 4) % 1;
+        ctx.save();
+        ctx.strokeStyle = `rgba(253,224,71,${1 - wave * 0.7})`;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(momSx + 26, groundY - 118, 22 + wave * 42, -0.9, 0.9);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(239,68,68,${1 - wave * 0.7})`;
+        ctx.beginPath();
+        ctx.arc(momSx + 26, groundY - 118, 36 + wave * 52, -0.8, 0.8);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // PHASE 2 ANIME ROAR TEXT: "INARAAAAA!!" bursting from her giant mouth!
+      if (bossPhase === 2 && inaraTextTimer > 0) {
+        const pop = Math.min(1, (1.15 - inaraTextTimer) * 7);
+        const shakeX = Math.sin(time * 65) * 6;
+        const shakeY = Math.cos(time * 58) * 5;
+        ctx.save();
+        ctx.translate(momSx + 180 + shakeX, groundY - 148 + shakeY);
+        ctx.rotate(-0.14);
+        ctx.scale(0.8 + pop * 0.35, 0.8 + pop * 0.35);
+        // Anime jagged speed burst lines behind text
+        ctx.strokeStyle = 'rgba(254,240,138,0.6)';
+        ctx.lineWidth = 3;
+        for (let i = -3; i <= 3; i++) {
+          ctx.beginPath();
+          ctx.moveTo(-110, i * 10);
+          ctx.lineTo(130, i * 18);
+          ctx.stroke();
+        }
+        ctx.font = 'italic 900 44px Impact, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 10;
+        ctx.strokeStyle = '#09090b';
+        ctx.strokeText('INARAAAAA!!', 0, 12);
+        const grad = ctx.createLinearGradient(0, -24, 0, 16);
+        grad.addColorStop(0, '#fef08a');
+        grad.addColorStop(0.5, '#f97316');
+        grad.addColorStop(1, '#dc2626');
+        ctx.fillStyle = grad;
+        ctx.fillText('INARAAAAA!!', 0, 12);
         ctx.restore();
       }
 
@@ -2037,6 +2404,29 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.fill();
       }
       ctx.globalAlpha = 1;
+
+      // Full-screen Phase Transition Flash & Banner
+      if (phaseFlash > 0) {
+        ctx.fillStyle = bossPhase === 3 ? `rgba(168,85,247,${phaseFlash * 0.48})` : `rgba(220,38,38,${phaseFlash * 0.42})`;
+        ctx.fillRect(0, 0, w, h);
+      }
+      if (phaseBannerTimer > 0) {
+        const bw = Math.min(w - 30, 440);
+        drawRoundedRect(
+          w / 2 - bw / 2,
+          h * 0.22,
+          bw,
+          56,
+          14,
+          bossPhase === 3 ? 'rgba(59,7,100,0.92)' : 'rgba(127,29,29,0.92)',
+          '#fde047',
+          3
+        );
+        ctx.font = 'bold 18px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fde047';
+        ctx.fillText(phaseBannerText, w / 2, h * 0.22 + 35);
+      }
     };
 
     let rafId = 0;
@@ -2132,35 +2522,74 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           buddy.vy -= 1280 * dt;
           buddy.y = Math.max(0, buddy.y + buddy.vy * dt);
 
-          // Gradual "de menos a más" Mom speed ramp! Starts gently slower & builds to thrilling climax
-          const momSpeed = 148 + Math.pow(prog, 1.35) * 124;
-          const momDmg = Math.round(9 + prog * 19);
+          const bossPhaseNow = getBossPhase(p.x);
+          if (bossPhaseNow !== lastBossPhase) {
+            lastBossPhase = bossPhaseNow;
+            phaseFlash = 1.0;
+            phaseBannerTimer = 2.8;
+            screenShake = 12;
+            if (bossPhaseNow === 2) {
+              phaseBannerText = '😡 FASE 2: ¡CARA GIGANTE "INARAAAAA"!';
+              inaraTextTimer = 1.25;
+              sound.catDogInaraRoar(!mutedRef.current, cfg.volume);
+            } else if (bossPhaseNow === 3) {
+              phaseBannerText = '🐺 FASE 3: ¡¡TRANSFORMACIÓN NAHUAL!!';
+              sound.catZillaScream(!mutedRef.current, cfg.volume);
+              sound.catDogInaraRoar(!mutedRef.current, cfg.volume);
+            }
+          }
+          phaseFlash = Math.max(0, phaseFlash - dt * 1.4);
+          phaseBannerTimer = Math.max(0, phaseBannerTimer - dt);
+          inaraTextTimer = Math.max(0, inaraTextTimer - dt);
+
+          // Phase 2 CONSTANT "INARAAAAA!!" Cat+Dog roar bursts!
+          if (bossPhaseNow === 2) {
+            inaraRoarCd -= dt;
+            if (inaraRoarCd <= 0) {
+              inaraRoarCd = 2.75;
+              inaraTextTimer = 1.15;
+              screenShake = 6;
+              sound.catDogInaraRoar(!mutedRef.current, cfg.volume);
+            }
+          }
+
+          // Gradual "de menos a más" Mom speed ramp escalating strongly across Phases 1 -> 2 -> 3!
+          const momSpeed =
+            bossPhaseNow === 1
+              ? 148 + (p.x / PHASE_LEN) * 68
+              : bossPhaseNow === 2
+                ? 212 + ((p.x - PHASE_LEN) / PHASE_LEN) * 42
+                : 244 + ((p.x - PHASE_LEN * 2) / PHASE_LEN) * 38;
+          const momDmg = bossPhaseNow === 1 ? 10 : bossPhaseNow === 2 ? 17 : 24;
           mom.x += momSpeed * dt;
-          const maxGap = 420 - prog * 110;
+          const maxGap = bossPhaseNow === 3 ? 280 : bossPhaseNow === 2 ? 330 : 410;
           if (p.x - mom.x > maxGap) mom.x = p.x - maxGap;
-          mom.runCycle += dt * (0.85 + prog * 0.65);
+          mom.runCycle += dt * (0.85 + bossPhaseNow * 0.25);
           mom.pickTimer = Math.max(0, mom.pickTimer - dt);
 
-          // Cat + Godzilla scream telegraph BEFORE Mom throws so players can clearly dodge!
+          // Cat + Godzilla scream telegraph BEFORE Mom throws (Phase 3 fires DOUBLE barrages!)
           if (mom.throwWarnTimer > 0) {
             mom.throwWarnTimer -= dt;
             if (mom.throwWarnTimer <= 0 && mom.pendingThrow) {
               const pt = mom.pendingThrow;
               mom.pendingThrow = null;
               mom.pickTimer = 0.25;
-              thrownProps.push({
-                x: mom.x + 18,
-                y: 62,
-                vx: 340 + prog * 155,
-                vy: 245,
-                rot: 0,
-                kind: pt.kind,
-                color: pt.color,
-                accent: pt.accent,
-                label: pt.label,
-                hit: false,
-                life: 0,
-              });
+              const shots = bossPhaseNow === 3 ? 2 : 1;
+              for (let s = 0; s < shots; s++) {
+                thrownProps.push({
+                  x: mom.x + 18,
+                  y: 62 + s * 36,
+                  vx: 340 + bossPhaseNow * 58 + s * 55,
+                  vy: 235 + s * 65,
+                  rot: 0,
+                  kind: pt.kind,
+                  color: pt.color,
+                  accent: pt.accent,
+                  label: pt.label,
+                  hit: false,
+                  life: 0,
+                });
+              }
               sound.throwProp(!mutedRef.current, cfg.volume);
             }
           } else {
@@ -2175,9 +2604,14 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               const lbl = nearby ? nearby.label : 'Chancla';
               if (nearby) nearby.pickedByMom = true;
               mom.pendingThrow = { kind, color: col, accent: acc, label: lbl };
-              mom.throwWarnTimer = 0.72;
-              mom.throwCd = Math.max(2.3, 4.9 - prog * 2.3);
-              sound.catZillaScream(!mutedRef.current, cfg.volume);
+              mom.throwWarnTimer = bossPhaseNow === 3 ? 0.56 : 0.72;
+              mom.throwCd = bossPhaseNow === 3 ? 2.15 : bossPhaseNow === 2 ? 3.05 : 4.25;
+              if (bossPhaseNow === 2) {
+                inaraTextTimer = 1.1;
+                sound.catDogInaraRoar(!mutedRef.current, cfg.volume);
+              } else {
+                sound.catZillaScream(!mutedRef.current, cfg.volume);
+              }
             }
           }
 
@@ -2290,6 +2724,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               boosted: p.boostTimer > 0,
               slowed: p.slowTimer > 0,
               momDist: Math.max(0, Math.round((p.x - mom.x) / 10)),
+              bossPhase: getBossPhase(p.x),
             });
           }
         }
@@ -2355,15 +2790,29 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
                 style={{ width: `${hud.hp}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-[9px] text-white/85 font-body">
+            <div className="flex items-center justify-between text-[9px] text-white/85 font-body gap-2">
               <span>🎨 Dibujo: {hud.progress}%</span>
+              <span
+                className={`font-pixel text-[8px] px-1.5 py-0.5 rounded ${
+                  hud.bossPhase === 3
+                    ? 'bg-[#581c87] text-[#fde047]'
+                    : hud.bossPhase === 2
+                      ? 'bg-[#991b1b] text-[#fde047]'
+                      : 'bg-white/15 text-white'
+                }`}
+              >
+                {hud.bossPhase === 3 ? '🐺 F3 NAHUAL' : hud.bossPhase === 2 ? '😡 F2 INARAAA' : 'F1/3'}
+              </span>
               <span className="text-[#fca5a5]">🩴 {hud.momDist}m</span>
             </div>
-            <div className="w-full h-1.5 bg-white/15 rounded overflow-hidden">
+            <div className="relative w-full h-2 bg-white/15 rounded overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-[#f472b6] via-[#facc15] to-[#34d399]"
+                className="h-full bg-gradient-to-r from-[#f472b6] via-[#facc15] to-[#a855f7]"
                 style={{ width: `${hud.progress}%` }}
               />
+              {/* Phase 2 & Phase 3 milestone dividers */}
+              <div className="absolute top-0 bottom-0 left-[33.3%] w-0.5 bg-white/70" />
+              <div className="absolute top-0 bottom-0 left-[66.6%] w-0.5 bg-white/70" />
             </div>
             {(hud.boosted || hud.slowed) && (
               <span
