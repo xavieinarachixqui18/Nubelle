@@ -6695,7 +6695,20 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             }
           },
           onCorreMamaState: (payload) => {
-            correMamaPeersRef.current[payload.fromId] = {
+            const peers = correMamaPeersRef.current;
+            const existingKeys = Object.keys(peers);
+            // Allow up to 3 remote peers + local player = 4 players escaping Mom together
+            if (!peers[payload.fromId] && existingKeys.length >= 3) {
+              const oldest = existingKeys.sort(
+                (a, b) => (peers[a]?.updatedAt || 0) - (peers[b]?.updatedAt || 0)
+              )[0];
+              if (oldest && Date.now() - (peers[oldest]?.updatedAt || 0) > 2500) {
+                delete peers[oldest];
+              } else {
+                return;
+              }
+            }
+            peers[payload.fromId] = {
               id: payload.fromId,
               name: payload.fromName,
               character: payload.character,
@@ -6711,7 +6724,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             showToast(`💕 ¡${payload.winnerName} llegó al dibujo y calmó a mamá!`);
           },
           onCorreMamaEnded: (payload) => {
-            delete correMamaPeersRef.current[payload.byName];
+            if (payload.byId && correMamaPeersRef.current[payload.byId]) {
+              delete correMamaPeersRef.current[payload.byId];
+            }
+            Object.keys(correMamaPeersRef.current).forEach((k) => {
+              if (correMamaPeersRef.current[k]?.name === payload.byName) {
+                delete correMamaPeersRef.current[k];
+              }
+            });
           },
           onEquilibrionStart: (payload) => {
             const selfId = onlineClient?.selfId || '';

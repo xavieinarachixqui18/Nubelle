@@ -281,7 +281,7 @@ export interface OnlineClientCallbacks {
     boosted: boolean;
   }) => void;
   onCorreMamaWin?: (payload: { winnerName: string }) => void;
-  onCorreMamaEnded?: (payload: { byName: string }) => void;
+  onCorreMamaEnded?: (payload: { byId: string; byName: string }) => void;
   onLavaInvite?: (payload: { fromId: string; fromName: string }) => void;
   onLavaStart?: (payload: {
     challengerId: string;
@@ -3801,6 +3801,7 @@ export class OnlineRoomClient {
       });
     } else if (kind === 'corre_mama:ended') {
       this.callbacks.onCorreMamaEnded?.({
+        byId: String(msg.byId || senderUid),
         byName: String(msg.byName || senderName),
       });
     } else if (kind === 'rabbit:invite' && fromOther) {
@@ -4709,6 +4710,7 @@ export class OnlineRoomClient {
 
   public sendCorreMamaStop() {
     this.emitEvent('corre_mama:ended', {
+      byId: this.selfId,
       byName: this.lastSelfState?.name || 'Jugador',
     });
   }
