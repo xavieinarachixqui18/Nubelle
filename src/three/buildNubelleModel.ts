@@ -13,7 +13,11 @@ export type NubelleAccessoryId =
   | 'antennaHeadband'
   | 'heartHeadband'
   | 'chapulinAntennas'
-  | 'chavoHat';
+  | 'chavoHat'
+  | 'santaHat'
+  | 'santaBeard'
+  | 'grinchSkin'
+  | 'rainbowHeadphones';
 
 export interface NubelleRig {
   root: THREE.Group;
@@ -439,12 +443,206 @@ export function buildThemedHeadAccessories(opts: {
   chavoHat.add(capDome, capButton, capVisor);
   headGroup.add(chavoHat);
 
+  // 6. Gorrito picudo rojo de Santa con pompón (santaHat)
+  const santaHat = new THREE.Group();
+  santaHat.position.set(0, headTopY - 0.04, 0);
+  santaHat.visible = false;
+  const santaRedMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xd91c2b,
+      emissive: 0x5c0610,
+      emissiveIntensity: 0.16,
+      roughness: 0.62,
+    })
+  );
+  const santaFurMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xfffaf5,
+      emissive: 0x2b2420,
+      emissiveIntensity: 0.06,
+      roughness: 0.88,
+    })
+  );
+  const santaBrim = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.56, 0.125, 12, 24)),
+    santaFurMat
+  );
+  santaBrim.rotation.x = Math.PI / 2;
+  santaBrim.scale.set(1.06, 0.96, 1.0);
+  outline(santaBrim, 1.05);
+  const santaConeBase = new THREE.Mesh(
+    trackGeo(new THREE.ConeGeometry(0.52, 0.86, 18)),
+    santaRedMat
+  );
+  santaConeBase.position.set(-0.04, 0.44, -0.05);
+  santaConeBase.rotation.set(-0.22, 0, -0.14);
+  santaConeBase.castShadow = true;
+  outline(santaConeBase, 1.06);
+  const santaConeTip = new THREE.Mesh(
+    trackGeo(new THREE.ConeGeometry(0.24, 0.56, 14)),
+    santaRedMat
+  );
+  santaConeTip.position.set(0.18, 0.72, -0.26);
+  santaConeTip.rotation.set(-0.92, 0, -0.78);
+  santaConeTip.castShadow = true;
+  outline(santaConeTip, 1.06);
+  const santaPom = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(0.19, 14, 12)),
+    santaFurMat
+  );
+  santaPom.position.set(0.39, 0.56, -0.44);
+  santaPom.castShadow = true;
+  outline(santaPom, 1.06);
+  santaHat.add(santaBrim, santaConeBase, santaConeTip, santaPom);
+  headGroup.add(santaHat);
+
+  // 7. Barba gigante de Santa (santaBeard)
+  const santaBeard = new THREE.Group();
+  santaBeard.position.set(0, headTopY - 0.88, 0.42);
+  santaBeard.visible = false;
+  const beardMain = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(0.52, 16, 12)),
+    santaFurMat
+  );
+  beardMain.scale.set(1.18, 1.08, 0.72);
+  beardMain.position.set(0, -0.14, 0.04);
+  outline(beardMain, 1.04);
+  santaBeard.add(beardMain);
+  const beardPuffs: Array<[number, number, number, number]> = [
+    [-0.36, -0.06, 0.08, 0.28],
+    [0.36, -0.06, 0.08, 0.28],
+    [-0.24, -0.42, 0.06, 0.30],
+    [0.24, -0.42, 0.06, 0.30],
+    [0, -0.66, 0.05, 0.34],
+    [0, -0.92, 0.02, 0.24],
+    // Giant handlebar mustache
+    [-0.22, 0.16, 0.26, 0.19],
+    [0.22, 0.16, 0.26, 0.19],
+  ];
+  beardPuffs.forEach(([px, py, pz, r]) => {
+    const puff = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(r, 12, 10)),
+      santaFurMat
+    );
+    puff.position.set(px, py, pz);
+    puff.castShadow = true;
+    santaBeard.add(puff);
+  });
+  headGroup.add(santaBeard);
+
+  // 8. Skin de El Grinch muy ajustada (head fur crest & mischievous brows; body tint handled by rig)
+  const grinchSkin = new THREE.Group();
+  grinchSkin.position.set(0, headTopY - 0.06, 0);
+  grinchSkin.visible = false;
+  const grinchFurMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x62b824,
+      emissive: 0x193805,
+      emissiveIntensity: 0.16,
+      roughness: 0.72,
+    })
+  );
+  const grinchBrowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x1d4d06,
+      roughness: 0.55,
+    })
+  );
+  [-0.14, 0, 0.14].forEach((tx, idx) => {
+    const tuft = new THREE.Mesh(
+      trackGeo(new THREE.ConeGeometry(0.11, idx === 1 ? 0.42 : 0.30, 8)),
+      grinchFurMat
+    );
+    tuft.position.set(tx, 0.14 + (idx === 1 ? 0.08 : 0), -0.02);
+    tuft.rotation.set(-0.2, 0, tx * 1.4);
+    outline(tuft, 1.07);
+    grinchSkin.add(tuft);
+  });
+  [-1, 1].forEach((side) => {
+    const cheekTuft = new THREE.Mesh(
+      trackGeo(new THREE.ConeGeometry(0.10, 0.28, 7)),
+      grinchFurMat
+    );
+    cheekTuft.position.set(side * 0.58, -0.58, 0.16);
+    cheekTuft.rotation.z = side * -1.18;
+    grinchSkin.add(cheekTuft);
+    const brow = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.28, 0.075, 0.08)),
+      grinchBrowMat
+    );
+    brow.position.set(side * 0.21, -0.34, 0.54);
+    brow.rotation.z = side * 0.34;
+    grinchSkin.add(brow);
+  });
+  headGroup.add(grinchSkin);
+
+  // 9. Audífonos con orejeras grandes de arcoíris (rainbowHeadphones)
+  const rainbowHeadphones = new THREE.Group();
+  rainbowHeadphones.position.set(0, headTopY - 0.54, 0);
+  rainbowHeadphones.visible = false;
+  const hpBandMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x1e2230,
+      metalness: 0.45,
+      roughness: 0.28,
+    })
+  );
+  const hpArch = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.66, 0.075, 10, 26, Math.PI)),
+    hpBandMat
+  );
+  hpArch.position.y = 0.06;
+  hpArch.castShadow = true;
+  outline(hpArch, 1.06);
+  rainbowHeadphones.add(hpArch);
+  const rbColors = [0xff2e55, 0xff8c1a, 0xffe600, 0x26d958, 0x1f9bff, 0xa83dff];
+  const rbMats = rbColors.map((hex) =>
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        color: hex,
+        emissive: hex,
+        emissiveIntensity: 0.24,
+        roughness: 0.28,
+        metalness: 0.15,
+      })
+    )
+  );
+  [-1, 1].forEach((side) => {
+    const cupGroup = new THREE.Group();
+    cupGroup.position.set(side * 0.67, 0.02, 0.02);
+    cupGroup.rotation.y = side * (Math.PI / 2);
+    const cushion = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.16, 20)),
+      hpBandMat
+    );
+    cushion.rotation.x = Math.PI / 2;
+    cushion.castShadow = true;
+    outline(cushion, 1.06);
+    cupGroup.add(cushion);
+    rbMats.forEach((rm, ri) => {
+      const rOuter = 0.30 - ri * 0.042;
+      const ring = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(rOuter, rOuter, 0.06 + ri * 0.018, 20)),
+        rm
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.z = 0.08 + ri * 0.012;
+      cupGroup.add(ring);
+    });
+    rainbowHeadphones.add(cupGroup);
+  });
+  headGroup.add(rainbowHeadphones);
+
   return {
     starHeadband,
     antennaHeadband,
     heartHeadband,
     chapulinAntennas,
     chavoHat,
+    santaHat,
+    santaBeard,
+    grinchSkin,
+    rainbowHeadphones,
   };
 }
 
@@ -1401,10 +1599,36 @@ export function buildNubelleModel(maxAnisotropy = 4): NubelleRig {
     ...themedHeadAccessories,
   };
 
+  const baseBodyScale = bodyGroup.scale.clone();
+  let grinchActive = false;
   const setAccessories = (equipped: Partial<Record<NubelleAccessoryId, boolean>>) => {
     (Object.keys(accessories) as NubelleAccessoryId[]).forEach((key) => {
       accessories[key].visible = Boolean(equipped[key]);
     });
+    const wantGrinch = Boolean(equipped.grinchSkin);
+    if (wantGrinch !== grinchActive) {
+      grinchActive = wantGrinch;
+      if (wantGrinch) {
+        bodyGroup.scale.set(
+          baseBodyScale.x * 0.84,
+          baseBodyScale.y * 1.03,
+          baseBodyScale.z * 0.78
+        );
+        skinMat.color.setHex(0x69c724);
+        faceMat.color.setHex(0x74d12c);
+        dressMat.color.setHex(0x3b8f12);
+        lavenderShortMat.color.setHex(0x2f750e);
+        sleevePinkMat.color.setHex(0x52ad1b);
+        wingBlueMat.color.setHex(0x4ea31d);
+      } else {
+        bodyGroup.scale.copy(baseBodyScale);
+        rainbowEntries.forEach((entry) => {
+          entry.mat.color.copy(entry.baseColor);
+          entry.mat.emissive.copy(entry.baseEmissive);
+          entry.mat.emissiveIntensity = entry.baseEmissiveIntensity;
+        });
+      }
+    }
   };
 
   const rainbowTargetMats: Array<THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial> = [

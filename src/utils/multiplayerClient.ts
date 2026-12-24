@@ -268,6 +268,19 @@ export interface OnlineClientCallbacks {
   onFightState?: (payload: { fromId: string; state: Record<string, unknown> }) => void;
   onFightAction?: (payload: { fromId: string; action: Record<string, unknown> }) => void;
   onFightEnded?: (payload: { byName: string }) => void;
+  onCorreMamaInvite?: (payload: { fromId: string; fromName: string }) => void;
+  onCorreMamaStart?: (payload: { hostId: string; hostName: string }) => void;
+  onCorreMamaState?: (payload: {
+    fromId: string;
+    fromName: string;
+    progress: number;
+    y: number;
+    hp: number;
+    ducking: boolean;
+    boosted: boolean;
+  }) => void;
+  onCorreMamaWin?: (payload: { winnerName: string }) => void;
+  onCorreMamaEnded?: (payload: { byName: string }) => void;
   onLavaInvite?: (payload: { fromId: string; fromName: string }) => void;
   onLavaStart?: (payload: {
     challengerId: string;
@@ -3760,6 +3773,34 @@ export class OnlineRoomClient {
       this.callbacks.onFightEnded?.({
         byName: String(msg.byName || senderName),
       });
+    } else if (kind === 'corre_mama:invite' && fromOther) {
+      this.callbacks.onCorreMamaInvite?.({
+        fromId: senderUid,
+        fromName: senderName,
+      });
+    } else if (kind === 'corre_mama:start') {
+      this.callbacks.onCorreMamaStart?.({
+        hostId: String(msg.hostId || senderUid),
+        hostName: String(msg.hostName || senderName),
+      });
+    } else if (kind === 'corre_mama:state' && fromOther) {
+      this.callbacks.onCorreMamaState?.({
+        fromId: senderUid,
+        fromName: senderName,
+        progress: Number(msg.progress) || 0,
+        y: Number(msg.y) || 0,
+        hp: Number(msg.hp) || 100,
+        ducking: Boolean(msg.ducking),
+        boosted: Boolean(msg.boosted),
+      });
+    } else if (kind === 'corre_mama:win') {
+      this.callbacks.onCorreMamaWin?.({
+        winnerName: String(msg.winnerName || senderName),
+      });
+    } else if (kind === 'corre_mama:ended') {
+      this.callbacks.onCorreMamaEnded?.({
+        byName: String(msg.byName || senderName),
+      });
     } else if (kind === 'rabbit:invite' && fromOther) {
       this.callbacks.onRabbitInvite?.({ fromId: senderUid, fromName: senderName });
     } else if (kind === 'rabbit:start') {
@@ -4634,6 +4675,39 @@ export class OnlineRoomClient {
 
   public sendFightStop() {
     this.emitEvent('fight:stop', {});
+  }
+
+  public sendCorreMamaInvite(targetId?: string) {
+    this.emitEvent('corre_mama:invite', {}, targetId);
+  }
+
+  public sendCorreMamaStart() {
+    this.emitEvent('corre_mama:start', {
+      hostId: this.selfId,
+      hostName: this.lastSelfState?.name || 'Jugador',
+    });
+  }
+
+  public sendCorreMamaState(state: {
+    progress: number;
+    y: number;
+    hp: number;
+    ducking: boolean;
+    boosted: boolean;
+  }) {
+    this.emitEvent('corre_mama:state', state);
+  }
+
+  public sendCorreMamaWin() {
+    this.emitEvent('corre_mama:win', {
+      winnerName: this.lastSelfState?.name || 'Equipo',
+    });
+  }
+
+  public sendCorreMamaStop() {
+    this.emitEvent('corre_mama:ended', {
+      byName: this.lastSelfState?.name || 'Jugador',
+    });
   }
 
   public sendRabbitInvite(targetId: string) {

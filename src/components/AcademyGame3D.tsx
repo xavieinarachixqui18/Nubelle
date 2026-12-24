@@ -124,6 +124,10 @@ import {
   type FightActionPayload,
   type FightSyncPayload,
 } from './StreetFighter2D';
+import {
+  CorreDeMama2D,
+  type CorreMamaRemotePeer,
+} from './CorreDeMama2D';
 
 type PowerUpId = 'highJump' | 'superSpeed' | 'tinyMode';
 type ShopItemId = NubelleAccessoryId | 'speedBoost' | PowerUpId;
@@ -277,6 +281,34 @@ const SHOP_CATALOG: ShopCatalogItem[] = [
     desc: '¡Super llamativa con arcoíris y tomates 3D! Guarda tu mascota y comida.',
     price: 150,
     emoji: '🎒',
+  },
+  {
+    id: 'santaHat',
+    name: 'Gorro de Santa Picudo',
+    desc: 'Navidad: gorrito rojo picudo con pompón blanco en la punta.',
+    price: 50,
+    emoji: '🎅',
+  },
+  {
+    id: 'santaBeard',
+    name: 'Barba Gigante de Santa',
+    desc: 'Navidad: enorme barba blanca esponjosa con bigote navideño.',
+    price: 50,
+    emoji: '🧔',
+  },
+  {
+    id: 'grinchSkin',
+    name: 'Skin de El Grinch',
+    desc: 'Navidad: traje verde peludo muy ajustado con cejas traviesas.',
+    price: 50,
+    emoji: '💚',
+  },
+  {
+    id: 'rainbowHeadphones',
+    name: 'Audífonos Arcoíris',
+    desc: 'Navidad: orejeras gigantes brillantes con anillos de arcoíris.',
+    price: 50,
+    emoji: '🎧',
   },
 ];
 
@@ -1986,6 +2018,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const fightRemoteStateRef = useRef<FightSyncPayload | null>(null);
   const fightRemoteActionQueueRef = useRef<FightActionPayload[]>([]);
   const fightAutoInvitedRef = useRef(false);
+  const [correMamaOpen, setCorreMamaOpen] = useState(false);
+  const correMamaPeersRef = useRef<Record<string, CorreMamaRemotePeer>>({});
   const [kartTrackBreakModal, setKartTrackBreakModal] = useState<{
     trackWinnerName: string;
     finishedTrack: KartTrackTheme;
@@ -3024,6 +3058,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         chapulinAntennas: Boolean(economy.equipped.chapulinAntennas),
         chavoHat: Boolean(economy.equipped.chavoHat),
         tomatoRainbowBackpack: Boolean(economy.equipped.tomatoRainbowBackpack),
+        santaHat: Boolean(economy.equipped.santaHat),
+        santaBeard: Boolean(economy.equipped.santaBeard),
+        grinchSkin: Boolean(economy.equipped.grinchSkin),
+        rainbowHeadphones: Boolean(economy.equipped.rainbowHeadphones),
       });
     }
   }, [economy]);
@@ -3681,6 +3719,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     scene.add(p4KartRig.root);
     const extraKartRigs = [p3KartRig, p4KartRig];
     const alfaRaceState = { t: 0.992, lanePhase: 0.7, speed: 24.5, wheelRot: 0 };
+    const turboRaceState = { t: 0.988, lanePhase: 2.1, speed: 22.8, wheelRot: 0 };
     const rottenHazards: Array<{
       id: string;
       ownerId: string;
@@ -4728,6 +4767,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       heartHeadband: Boolean(economyRef.current.equipped.heartHeadband),
       chapulinAntennas: Boolean(economyRef.current.equipped.chapulinAntennas),
       chavoHat: Boolean(economyRef.current.equipped.chavoHat),
+      tomatoRainbowBackpack: Boolean(economyRef.current.equipped.tomatoRainbowBackpack),
+      santaHat: Boolean(economyRef.current.equipped.santaHat),
+      santaBeard: Boolean(economyRef.current.equipped.santaBeard),
+      grinchSkin: Boolean(economyRef.current.equipped.grinchSkin),
+      rainbowHeadphones: Boolean(economyRef.current.equipped.rainbowHeadphones),
     });
 
     // Head-sized giant cartoon slap hand ("bofetada") mounted on P1's right arm
@@ -4928,6 +4972,15 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         tag: createNameTagSprite('🤖 Alfa-5 (Bot)', '#2a303a', '#cbd5e1'),
         spot: OXXO_PARK_BOT_SPOTS[1],
         phase: Math.PI * 0.8,
+      },
+      {
+        id: 'bot-turbo9',
+        name: 'Turbo-9',
+        character: 'robotina' as CharacterId,
+        rig: createCharacterRig('robotina', maxAniso, true),
+        tag: createNameTagSprite('🤖 Turbo-9 (Bot)', '#1d3a45', '#9eeaf9'),
+        spot: OXXO_PARK_BOT_SPOTS[2],
+        phase: Math.PI * 1.55,
       },
     ];
     parkBots.forEach((b) => {
@@ -6630,6 +6683,34 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           onFightEnded: (payload) => {
             setStreetFightSession(null);
             showToast(`🥊 ${payload.byName} salió de Lucha 32-Bit`);
+          },
+          onCorreMamaInvite: (payload) => {
+            setCorreMamaOpen(true);
+            showToast(`🩴 ¡${payload.fromName} te invitó a Corre de Mamá!`);
+          },
+          onCorreMamaStart: (payload) => {
+            if (payload.hostId !== onlineClient?.selfId) {
+              setCorreMamaOpen(true);
+              showToast(`🩴 ¡${payload.hostName} inició Corre de Mamá Coop!`);
+            }
+          },
+          onCorreMamaState: (payload) => {
+            correMamaPeersRef.current[payload.fromId] = {
+              id: payload.fromId,
+              name: payload.fromName,
+              progress: payload.progress,
+              y: payload.y,
+              hp: payload.hp,
+              ducking: payload.ducking,
+              boosted: payload.boosted,
+              updatedAt: Date.now(),
+            };
+          },
+          onCorreMamaWin: (payload) => {
+            showToast(`💕 ¡${payload.winnerName} llegó al dibujo y calmó a mamá!`);
+          },
+          onCorreMamaEnded: (payload) => {
+            delete correMamaPeersRef.current[payload.byName];
           },
           onEquilibrionStart: (payload) => {
             const selfId = onlineClient?.selfId || '';
@@ -11616,6 +11697,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         alfaRaceState.t = 0.992;
         alfaRaceState.lanePhase = 0.7;
         alfaRaceState.speed = 24.5;
+        turboRaceState.t = 0.988;
+        turboRaceState.lanePhase = 2.1;
+        turboRaceState.speed = 22.8;
         clearAllRottenHazards();
         raceShieldQueueRef.current = [];
         raceTurboQueueRef.current = [];
@@ -12146,23 +12230,23 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         world.equilibrion.setRetroMode(false);
         const eqBotCount = info.isLocal
           ? isLocalSplit
-            ? Math.min(2, parkBotCountRef.current)
+            ? Math.min(3, parkBotCountRef.current)
             : soloAiActiveRef.current
-              ? Math.min(2, Math.max(1, parkBotCountRef.current))
+              ? Math.min(3, Math.max(1, parkBotCountRef.current))
               : 0
-          : Math.min(2, parkBotCountRef.current);
+          : Math.min(3, parkBotCountRef.current);
         const initBots = parkBots.slice(0, eqBotCount).map((b, bi) => ({
           active: true,
           name: b.name,
-          x: startPos.x + (bi === 0 ? 1.6 : -1.6),
+          x: startPos.x + (bi === 0 ? 1.85 : bi === 1 ? -1.85 : 0),
           y: startPos.y,
-          z: startPos.z,
+          z: startPos.z - (bi === 2 ? 0.9 : 0),
           vy: 0,
           grounded: true,
           yaw: 0,
           falls: 0,
           progressPct: 0,
-          speedMult: bi === 0 ? 0.92 : 0.84,
+          speedMult: bi === 0 ? 0.92 : bi === 1 ? 0.85 : 0.79,
           waitTimer: 0,
         }));
         parkBots.forEach((b, bi) => {
@@ -15953,8 +16037,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           }
           const eqSurfNow = world.equilibrion.sampleSurfaceAt(player.x, player.z, 0.28);
           const rawHaz = world.equilibrion.checkHazardHit(player.x, player.y, player.z, 0.36);
-          const hotBurn = player.grounded && eqSurfNow.hit && eqSurfNow.isHot ? 'burn' : null;
-          const haz = rawHaz || hotBurn;
+          const hotPlatformBurn = player.grounded && eqSurfNow.hit && eqSurfNow.isHot;
+          const haz = hotPlatformBurn ? 'platformBurn' : rawHaz;
           if (player.y <= 0.9) {
             // Direct fall into lava lake -> instant death animation + lava scream
             eq.deathTimer = 1.15;
@@ -15965,8 +16049,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             spawnShards(player.x, Math.max(0.5, player.y), player.z, 'appleRed', 12);
             showToast('🔥💀 ¡Caíste en la lava!');
           } else if (haz && eq.invulnTimer <= 0) {
-            if (haz === 'burn') {
-              // Trap inside hidden under-platform cage for 5s, then climb back up via ladder!
+            if (haz === 'platformBurn') {
+              // ONLY hot red platforms trap the player in the hidden under-platform cage for 5s!
               eq.burnCageTimer = 5.0;
               eq.burnLadderTimer = 0;
               eq.burnCageSegIdx = eqSurfNow.segIdx ?? -1;
@@ -15989,7 +16073,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               retroAudio.playParkourFireBurn(settingsRef.current.sfxEnabled, settingsRef.current.volume);
               retroAudio.playPainScream(settingsRef.current.sfxEnabled, settingsRef.current.volume);
               triggerAndroidHaptic(settingsRef.current.hapticsEnabled, 42);
-              showToast('🔒🔥 ¡La plataforma te quemó! Encerrado en la jaula 5s');
+              showToast('🔒🔥 ¡La plataforma caliente te encerró en la jaula 5s!');
             } else if (eq.sizeTier === 'normal') {
               // Normal size survives the hit by shrinking to dwarf!
               eq.sizeTier = 'dwarf';
@@ -16319,6 +16403,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           kr.phase = 'countdown';
           kr.countdown = Math.max(3.1, nt.countdownSec || 4);
           alfaRaceState.t = world.kartTrack.isOpenTrack ? 0.005 : 0.992;
+          turboRaceState.t = world.kartTrack.isOpenTrack ? 0.003 : 0.988;
           setKartRaceHud((prev) => ({
             ...prev,
             phase: 'countdown',
@@ -17950,7 +18035,73 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           } else if (parkBots[1]) {
             parkBots[1].rig.root.visible = false;
           }
-          p4KartRig.root.visible = false;
+          // Optional 3rd Smart Bot (gray Turbo-9) for full 4-player races!
+          const showTurboKart = parkBotCountRef.current >= 3;
+          p4KartRig.root.visible = showTurboKart;
+          if (showTurboKart) {
+            if (kr.phase === 'racing') {
+              const trackLen = Math.max(120, world.kartTrack.curve.getLength());
+              turboRaceState.speed = (21.6 + Math.sin(t * 0.51 + 2.4) * 4.2) * (isInclinedTrack ? 1.3 : 1.0);
+              const nextTurboT = turboRaceState.t + (turboRaceState.speed * delta) / trackLen;
+              turboRaceState.t = world.kartTrack.isOpenTrack ? Math.min(0.992, nextTurboT) : nextTurboT % 1;
+            }
+            const tPt = world.kartTrack.curve.getPointAt(turboRaceState.t);
+            const tTan = world.kartTrack.curve.getTangentAt(turboRaceState.t).normalize();
+            const tLane = Math.cos(t * 0.42 + turboRaceState.lanePhase) * (world.kartTrack.trackWidth * 0.28);
+            const tx = tPt.x - tTan.z * tLane;
+            const tz = tPt.z + tTan.x * tLane;
+            const tYaw = Math.atan2(tTan.x, tTan.z);
+            const tProg = isInclinedTrack ? world.kartTrack.sampleProgressAt(tx, tz) : null;
+            const ty = tProg ? tProg.closestY + 0.06 + (1 - tProg.normalY) * 0.24 : tPt.y;
+            p4KartRig.setHeadlights(useKartLights);
+            p4KartRig.setFireTires(isLavaTrack, t);
+            p4KartRig.root.position.set(tx, ty, tz);
+            p4KartRig.root.rotation.set(0, tYaw, 0);
+            if (tProg) {
+              const tcy = Math.cos(tYaw);
+              const tsy = Math.sin(tYaw);
+              _kartNormVec
+                .set(
+                  tProg.normalX * tcy - tProg.normalZ * tsy,
+                  tProg.normalY,
+                  tProg.normalX * tsy + tProg.normalZ * tcy
+                )
+                .normalize();
+              _kartSlopeQuat.setFromUnitVectors(_kartUpVec, _kartNormVec);
+              p4KartRig.bodyGroup.quaternion.copy(_kartSlopeQuat);
+            } else {
+              p4KartRig.bodyGroup.rotation.set(0, 0, 0);
+            }
+            const tWheelStep = (kr.phase === 'racing' ? turboRaceState.speed : 0) * delta * 1.4;
+            for (let wi = 0; wi < p4KartRig.wheels.length; wi++) {
+              p4KartRig.wheels[wi].rotation.x += tWheelStep;
+            }
+            const turboBot = parkBots[2];
+            if (turboBot) {
+              turboBot.rig.root.visible = true;
+              turboBot.rig.root.scale.setScalar(0.56);
+              if (tProg) {
+                turboBot.rig.root.position.set(
+                  tx + tProg.normalX * 0.56,
+                  ty + tProg.normalY * 0.56,
+                  tz + tProg.normalZ * 0.56
+                );
+                _kartYawQuat.setFromAxisAngle(_kartUpVec, tYaw);
+                turboBot.rig.root.quaternion.copy(_kartYawQuat).multiply(_kartSlopeQuat);
+              } else {
+                turboBot.rig.root.position.set(tx, ty + 0.56, tz);
+                turboBot.rig.root.rotation.set(0, tYaw, 0);
+              }
+              animateCharacterRig(
+                turboBot.rig,
+                { isMoving: false, isSitting: true, isSliding: false, punchTimer: 0 },
+                t,
+                delta
+              );
+            }
+          } else if (parkBots[2]) {
+            parkBots[2].rig.root.visible = false;
+          }
         } else {
           const oppEntry = remotePlayers.get(kr.opponentId);
           syncKartVisual(p2KartRig, kr.p2, oppEntry ? oppEntry.rig : null, null);
@@ -18832,13 +18983,49 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const show = parkBotCountRef.current > idx;
           b.rig.root.visible = show;
           if (!show) return;
-          const bx = SOCCER_FIELD.cx + (idx === 0 ? -5.5 : 5.5);
-          const bz = SOCCER_FIELD.cz + (idx === 0 ? 4.5 : -4.5);
+          const bx = SOCCER_FIELD.cx + (idx === 0 ? -5.5 : idx === 1 ? 5.5 : 0);
+          const bz = SOCCER_FIELD.cz + (idx === 0 ? 4.5 : idx === 1 ? -4.5 : 6.2);
           const hop = Math.abs(Math.sin(t * 3.4 + b.phase)) * 0.25;
           b.rig.root.scale.setScalar(0.84);
           b.rig.root.position.set(bx, hop, bz);
           b.rig.root.rotation.set(0, Math.atan2(player.x - bx, player.z - bz), 0);
           b.rig.headGroup.rotation.y = Math.sin(t * 2.2 + b.phase) * 0.35;
+        });
+      }
+      if (inScreamOnly) {
+        const msS = miniScreamRef.current;
+        parkBots.forEach((b, idx) => {
+          const show = parkBotCountRef.current > idx;
+          b.rig.root.visible = show;
+          if (!show) return;
+          const ang = t * (0.62 + idx * 0.14) + idx * 2.1;
+          const rad = 18 + (idx % 2) * 8 + Math.sin(t * 1.1 + idx) * 4.5;
+          const tx = THREE.MathUtils.clamp(
+            SCREAM_ARENA.cx + Math.cos(ang) * rad + (msS.giantX - SCREAM_ARENA.cx) * -0.25,
+            SCREAM_ARENA.cx - 34,
+            SCREAM_ARENA.cx + 34
+          );
+          const tz = THREE.MathUtils.clamp(
+            SCREAM_ARENA.cz + Math.sin(ang) * rad + (msS.giantZ - SCREAM_ARENA.cz) * -0.25,
+            SCREAM_ARENA.cz - 28,
+            SCREAM_ARENA.cz + 28
+          );
+          const dx = tx - b.rig.root.position.x;
+          const dz = tz - b.rig.root.position.z;
+          const speedMove = Math.min(1, delta * 3.2);
+          const nx = b.rig.root.position.x + dx * speedMove;
+          const nz = b.rig.root.position.z + dz * speedMove;
+          const nearGiant = Math.hypot(nx - msS.giantX, nz - msS.giantZ) < 6.0;
+          const hop = nearGiant ? Math.abs(Math.sin(t * 12 + idx)) * 0.55 : Math.abs(Math.sin(t * 8 + idx)) * 0.18;
+          b.rig.root.scale.setScalar(0.84);
+          b.rig.root.position.set(nx, hop, nz);
+          b.rig.root.rotation.set(0, Math.atan2(dx, dz), 0);
+          animateCharacterRig(
+            b.rig,
+            { isMoving: true, isSitting: false, isSliding: false, punchTimer: 0 },
+            t,
+            delta
+          );
         });
       }
       if (!inKartRace && !inParkourOnly && !inEquilibrionOnly && !inScreamOnly && !inLavaOnly && !inManzanotasOnly && !inWindowDuelOnly) {
@@ -21045,11 +21232,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     soloAiActiveRef.current = parkBotCountRef.current > 0;
     const oppName = isLocalSplit
       ? sessionConfig.p2Name
-      : parkBotCountRef.current >= 2
-        ? '🤖 Robotina y Alfa-5'
-        : parkBotCountRef.current === 1
-          ? '🤖 Robotina (Bot)'
-          : 'Solo';
+      : parkBotCountRef.current >= 3
+        ? '🤖 Robotina, Alfa-5 y Turbo-9'
+        : parkBotCountRef.current >= 2
+          ? '🤖 Robotina y Alfa-5'
+          : parkBotCountRef.current === 1
+            ? '🤖 Robotina (Bot)'
+            : 'Solo';
 
     if (id === 'street_fight') {
       const stageChoice: KartTrackTheme =
@@ -23793,6 +23982,24 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   <Hammer className="w-4 h-4" />
                   <span>Golpear</span>
                 </button>
+                )}
+
+                {equilibrionHud.active && (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      eqCarryToggleQueuedRef.current = true;
+                    }}
+                    className={`min-h-[60px] px-3.5 border-2 border-white shadow-[3px_3px_0_rgba(120,62,12,0.5)] font-pixel text-xs text-white flex items-center gap-1.5 active:scale-95 transition-transform ${
+                      equilibrionHud.carrying
+                        ? 'bg-[#e67e22]/90 hover:bg-[#d35400]'
+                        : 'bg-[#1e88e5]/90 hover:bg-[#1565c0]'
+                    }`}
+                    aria-label={equilibrionHud.carrying ? 'Soltar jugador' : 'Cargar jugador'}
+                  >
+                    <span>{equilibrionHud.carrying ? '📥 Soltar' : '🤝 Cargar'}</span>
+                  </button>
                 )}
 
                 <button
@@ -26643,12 +26850,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     {parkBotCount === 0
                       ? 'Sin bots (solo tú / jugadores reales)'
                       : parkBotCount === 1
-                        ? 'Robotina'
-                        : 'Robotina + Alfa-5'}
+                        ? 'Robotina (2J)'
+                        : parkBotCount === 2
+                          ? 'Robotina + Alfa-5 (3J)'
+                          : 'Robotina + Alfa-5 + Turbo-9 (4J)'}
                   </p>
                 </div>
                 <div className="flex gap-1 shrink-0">
-                  {[0, 1, 2].map((count) => (
+                  {[0, 1, 2, 3].map((count) => (
                     <button
                       key={count}
                       type="button"
@@ -26687,13 +26896,27 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     </button>
                   ))}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => launchSoloMinigame('kart_race')}
-                  className="w-full min-h-[42px] px-3 bg-[#ffe3e7] hover:bg-[#ffc9d1] border-2 border-[#c81f37] font-pixel text-xs text-[#8a1123]"
-                >
-                  🏆💖 Carrera Bocas (3 Pistas vs IA)
-                </button>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => launchSoloMinigame('kart_race')}
+                    className="flex-1 min-h-[42px] px-2.5 bg-[#ffe3e7] hover:bg-[#ffc9d1] border-2 border-[#c81f37] font-pixel text-[11px] text-[#8a1123]"
+                  >
+                    🏆 Carrera Bocas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setParkBotCount(3);
+                      parkBotCountRef.current = 3;
+                      parkLobbyStateRef.current.botCount = 3;
+                      launchSoloMinigame('kart_race');
+                    }}
+                    className="min-h-[42px] px-2.5 bg-[#c81f37] hover:bg-[#a6182c] border-2 border-[#780d1d] font-pixel text-[10px] text-white shrink-0"
+                  >
+                    🤖 4J Bots
+                  </button>
+                </div>
               </div>
               <button
                 type="button"
@@ -26744,19 +26967,48 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               >
                 🌋 El Piso es Lava (vs IA)
               </button>
-              <button
-                type="button"
-                onClick={() => launchSoloMinigame('equilibrion')}
-                className="w-full min-h-[42px] px-3 bg-[#3b150e] hover:bg-[#571f14] border-2 border-[#ff9a2e] font-pixel text-xs text-[#ffe4b5]"
-              >
-                🌋⛓️ Equilibrion · Volcán y Cadena (vs IA)
-              </button>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => launchSoloMinigame('equilibrion')}
+                  className="flex-1 min-h-[42px] px-2.5 bg-[#3b150e] hover:bg-[#571f14] border-2 border-[#ff9a2e] font-pixel text-[11px] text-[#ffe4b5]"
+                >
+                  🌋⛓️ Equilibrion · Volcán
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setParkBotCount(3);
+                    parkBotCountRef.current = 3;
+                    parkLobbyStateRef.current.botCount = 3;
+                    launchSoloMinigame('equilibrion');
+                  }}
+                  className="min-h-[42px] px-2.5 bg-[#ff9a2e] hover:bg-[#e6841c] border-2 border-[#7a3a06] font-pixel text-[10px] text-[#3b150e] shrink-0"
+                >
+                  🤖 4J Bots
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => launchSoloMinigame('street_fight')}
                 className="w-full min-h-[42px] px-3 bg-[#1e0d36] hover:bg-[#311659] border-2 border-[#ffe04d] font-pixel text-xs text-[#ffe66d]"
               >
                 🥊 Lucha 32-Bit (Street Fighter vs IA)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playStart(sfxEnabled, volume);
+                  setMinigamesOpen(false);
+                  correMamaPeersRef.current = {};
+                  setCorreMamaOpen(true);
+                  if (sessionConfig.mode === 'online') {
+                    onlineClientRef.current?.sendCorreMamaStart();
+                  }
+                }}
+                className="w-full min-h-[42px] px-3 bg-[#24112e] hover:bg-[#3b1b4a] border-2 border-[#f472b6] font-pixel text-xs text-[#fde68a]"
+              >
+                🩴🌙 Corre de Mamá (2D Coop Nocturno)
               </button>
               <div className="p-2 bg-[#1c1324] border-2 border-[#e0243c] space-y-1.5">
                 <div className="grid grid-cols-3 gap-1">
@@ -26794,17 +27046,31 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     🎰 Ruleta
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => launchSoloMinigame('mini_scream', miniScreamRoleChoice)}
-                  className="w-full min-h-[42px] px-3 bg-[#40121a] hover:bg-[#5c1a25] border-2 border-[#ff6b81] font-pixel text-xs text-[#ffe5e9]"
-                >
-                  {miniScreamRoleChoice === 'roulette'
-                    ? '🎰👻 El Scream (Cementerio 2x · Ruleta)'
-                    : miniScreamRoleChoice === 'scream'
-                      ? '👻 Ser El Scream (Cementerio 2x)'
-                      : '🏃👻 El Scream · Derrotarlo (vs IA)'}
-                </button>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => launchSoloMinigame('mini_scream', miniScreamRoleChoice)}
+                    className="flex-1 min-h-[42px] px-2.5 bg-[#40121a] hover:bg-[#5c1a25] border-2 border-[#ff6b81] font-pixel text-[11px] text-[#ffe5e9]"
+                  >
+                    {miniScreamRoleChoice === 'roulette'
+                      ? '🎰👻 El Scream (Ruleta)'
+                      : miniScreamRoleChoice === 'scream'
+                        ? '👻 Ser El Scream'
+                        : '🏃👻 El Scream · Huir'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setParkBotCount(3);
+                      parkBotCountRef.current = 3;
+                      parkLobbyStateRef.current.botCount = 3;
+                      launchSoloMinigame('mini_scream', miniScreamRoleChoice);
+                    }}
+                    className="min-h-[42px] px-2.5 bg-[#e0243c] hover:bg-[#b81b2f] border-2 border-white font-pixel text-[10px] text-white shrink-0"
+                  >
+                    🤖 4J Bots
+                  </button>
+                </div>
               </div>
               <button
                 type="button"
@@ -26913,7 +27179,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     🤖 Bots Inteligentes (grises):
                   </span>
                   <div className="flex gap-1">
-                    {[0, 1, 2].map((count) => (
+                    {[0, 1, 2, 3].map((count) => (
                       <button
                         key={count}
                         type="button"
@@ -26947,7 +27213,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     ? 'Sin bots (solo jugadores reales).'
                     : parkBotCount === 1
                       ? 'Se une Robotina (gris, hace ruiditos de robot).'
-                      : 'Se unen Robotina y Alfa-5 (grises, hacen ruiditos de robot).'}
+                      : parkBotCount === 2
+                        ? 'Se unen Robotina y Alfa-5 (grises, 3J total).'
+                        : 'Se unen Robotina, Alfa-5 y Turbo-9 (4J total).'}
                 </p>
               </div>
 
@@ -27206,6 +27474,34 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               onlineClientRef.current?.sendFightStop();
             }
             setStreetFightSession(null);
+          }}
+        />
+      )}
+
+      {/* Corre de Mamá 2D Night Co-op Minigame Overlay */}
+      {correMamaOpen && (
+        <CorreDeMama2D
+          playerName={sessionConfig.p1Name}
+          isOnline={sessionConfig.mode === 'online'}
+          sfxEnabled={sfxEnabled}
+          volume={volume}
+          remotePeersRef={correMamaPeersRef}
+          onSendState={(state) => onlineClientRef.current?.sendCorreMamaState(state)}
+          onSendWin={() => onlineClientRef.current?.sendCorreMamaWin()}
+          onWinReward={() => {
+            setEconomy((prev) => ({
+              ...prev,
+              coins: prev.coins + 120,
+              rewardCookies: (prev.rewardCookies || 0) + 1,
+            }));
+            retroAudio.playSuccess(sfxEnabled, volume);
+            showToast('💕 ¡Ganaste +120 monedas y 1 galleta en Corre de Mamá!');
+          }}
+          onClose={() => {
+            if (sessionConfig.mode === 'online') {
+              onlineClientRef.current?.sendCorreMamaStop();
+            }
+            setCorreMamaOpen(false);
           }}
         />
       )}

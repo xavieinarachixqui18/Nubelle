@@ -431,10 +431,33 @@ export function buildBlackDogModel(maxAnisotropy = 4): NubelleRig {
     ...themedHeadAccessories,
   };
 
+  const baseDogBodyScale = bodyGroup.scale.clone();
+  let dogGrinchActive = false;
   const setAccessories = (equipped: Partial<Record<NubelleAccessoryId, boolean>>) => {
     (Object.keys(accessories) as NubelleAccessoryId[]).forEach((key) => {
       accessories[key].visible = Boolean(equipped[key]);
     });
+    const wantGrinch = Boolean(equipped.grinchSkin);
+    if (wantGrinch !== dogGrinchActive) {
+      dogGrinchActive = wantGrinch;
+      if (wantGrinch) {
+        bodyGroup.scale.set(
+          baseDogBodyScale.x * 0.84,
+          baseDogBodyScale.y * 1.03,
+          baseDogBodyScale.z * 0.78
+        );
+        blackBodyMat.color.setHex(0x5ab81e);
+        darkSlateMat.color.setHex(0x3a8711);
+        faceMat.color.setHex(0x74d12c);
+      } else {
+        bodyGroup.scale.copy(baseDogBodyScale);
+        rainbowEntries.forEach((entry) => {
+          entry.mat.color.copy(entry.baseColor);
+          entry.mat.emissive.copy(entry.baseEmissive);
+          entry.mat.emissiveIntensity = entry.baseEmissiveIntensity;
+        });
+      }
+    }
   };
 
   const rainbowTargetMats = [blackBodyMat, darkSlateMat, faceMat];

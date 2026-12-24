@@ -22,6 +22,7 @@ export const OXXO_PARK_SEATS: ParkLobbySeat[] = [0, 1, 2, 3].map((i) => {
 export const OXXO_PARK_BOT_SPOTS = [
   { x: OXXO_PARK_CENTER.x - 3.65, z: OXXO_PARK_CENTER.z - 0.8, yaw: Math.PI / 2 },
   { x: OXXO_PARK_CENTER.x + 3.65, z: OXXO_PARK_CENTER.z - 0.8, yaw: -Math.PI / 2 },
+  { x: OXXO_PARK_CENTER.x, z: OXXO_PARK_CENTER.z - 3.7, yaw: 0 },
 ];
 
 function createParkSignTexture(maxAnisotropy: number): THREE.CanvasTexture {
