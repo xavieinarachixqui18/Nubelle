@@ -174,6 +174,8 @@ interface ObstacleItem {
   zoneId: string;
   high: boolean;
   hit: boolean;
+  broken: boolean;
+  breakTime: number;
   pickedByMom: boolean;
   label: string;
   color: string;
@@ -400,6 +402,60 @@ function makeSoundPlayer() {
       catOsc.stop(now + 0.92);
       catVib.stop(now + 0.92);
     },
+    lampExplode: (en: boolean, v: number) => {
+      const ac = ensure();
+      if (!en || !ac) return;
+      const now = ac.currentTime;
+      // Sharp electric pop + descending glass shatter burst!
+      tone(980, 95, 0.22, 'sawtooth', 0.22, en, v);
+      tone(2200, 520, 0.14, 'square', 0.12, en, v);
+      const len = Math.floor(ac.sampleRate * 0.34);
+      const buf = ac.createBuffer(1, len, ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.5);
+      }
+      const noise = ac.createBufferSource();
+      noise.buffer = buf;
+      const filt = ac.createBiquadFilter();
+      filt.type = 'highpass';
+      filt.frequency.setValueAtTime(1400, now);
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0.24 * v, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      noise.connect(filt);
+      filt.connect(g);
+      g.connect(ac.destination);
+      noise.start(now);
+      // Tiny twinkling glass shard chimes
+      [2600, 3100, 1950].forEach((f, idx) => {
+        setTimeout(() => tone(f, f * 0.72, 0.09, 'triangle', 0.08, en, v), 40 + idx * 45);
+      });
+    },
+    objectBreak: (en: boolean, v: number) => {
+      const ac = ensure();
+      if (!en || !ac) return;
+      const now = ac.currentTime;
+      tone(210, 68, 0.16, 'sawtooth', 0.16, en, v);
+      const len = Math.floor(ac.sampleRate * 0.2);
+      const buf = ac.createBuffer(1, len, ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.0);
+      }
+      const noise = ac.createBufferSource();
+      noise.buffer = buf;
+      const filt = ac.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(620, now);
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0.18 * v, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      noise.connect(filt);
+      filt.connect(g);
+      g.connect(ac.destination);
+      noise.start(now);
+    },
     endingSweet: (en: boolean, v: number) => {
       const notes = [523.25, 659.25, 783.99, 1046.5];
       notes.forEach((n, idx) => {
@@ -415,82 +471,57 @@ function buildCourseData(): { obstacles: ObstacleItem[]; powerUps: PowerUpItem[]
   let oid = 1;
   let pid = 1;
 
-  const zoneCatalog: Record<
-    string,
-    Array<{ kind: string; label: string; w: number; h: number; high: boolean; color: string; accent: string }>
-  > = {
-    habitacion: [
-      { kind: 'chair', label: 'Silla', w: 46, h: 56, high: false, color: '#9a5b2c', accent: '#d6a46f' },
-      { kind: 'toys', label: 'Juguetes', w: 50, h: 42, high: false, color: '#ec4899', accent: '#fde047' },
-      { kind: 'laundry', label: 'Ropa', w: 52, h: 46, high: false, color: '#8b5cf6', accent: '#e9d5ff' },
-      { kind: 'pillow', label: 'Almohada', w: 62, h: 32, high: true, color: '#f8fafc', accent: '#93c5fd' },
-    ],
-    calle: [
-      { kind: 'cone', label: 'Cono', w: 36, h: 48, high: false, color: '#f97316', accent: '#ffffff' },
-      { kind: 'trash', label: 'Bote', w: 46, h: 54, high: false, color: '#475569', accent: '#94a3b8' },
-      { kind: 'cable', label: 'Rama', w: 68, h: 28, high: true, color: '#334155', accent: '#22c55e' },
-    ],
-    escuela: [
-      { kind: 'desk', label: 'Pupitre', w: 58, h: 46, high: false, color: '#b45309', accent: '#d97706' },
-      { kind: 'backpack', label: 'Mochila', w: 42, h: 40, high: false, color: '#2563eb', accent: '#facc15' },
-      { kind: 'banner', label: 'Bandera', w: 66, h: 30, high: true, color: '#16a34a', accent: '#ffffff' },
-    ],
-    hospital: [
-      { kind: 'stretcher', label: 'Camilla', w: 72, h: 46, high: false, color: '#e2e8f0', accent: '#38bdf8' },
-      { kind: 'wetfloor', label: 'Piso mojado', w: 38, h: 44, high: false, color: '#facc15', accent: '#1e293b' },
-      { kind: 'lamp', label: 'Lámpara', w: 66, h: 28, high: true, color: '#bae6fd', accent: '#ef4444' },
-    ],
-    bomberos: [
-      { kind: 'hydrant', label: 'Hidrante', w: 36, h: 52, high: false, color: '#dc2626', accent: '#fde047' },
-      { kind: 'hose', label: 'Manguera', w: 58, h: 36, high: false, color: '#eab308', accent: '#7f1d1d' },
-      { kind: 'ladder', label: 'Escalera', w: 74, h: 28, high: true, color: '#cbd5e1', accent: '#ef4444' },
-    ],
-    tortilleria: [
-      { kind: 'sack', label: 'Maíz', w: 48, h: 46, high: false, color: '#d6b180', accent: '#92400e' },
-      { kind: 'crate', label: 'Huacal', w: 56, h: 42, high: false, color: '#a16207', accent: '#fef08a' },
-      { kind: 'tarp', label: 'Lona', w: 70, h: 28, high: true, color: '#f59e0b', accent: '#fef3c7' },
-    ],
-    oxxo: [
-      { kind: 'basket', label: 'Canasta', w: 46, h: 38, high: false, color: '#dc2626', accent: '#fde047' },
-      { kind: 'display', label: 'Refrescos', w: 52, h: 54, high: false, color: '#ef4444', accent: '#ffffff' },
-      { kind: 'sign', label: 'Oferta', w: 66, h: 30, high: true, color: '#facc15', accent: '#b91c1c' },
-    ],
-  };
+  // Unmistakable household obstacles:
+  // FLOOR (jump over): chairs, beds, plant pots, toys
+  const floorItems: Array<{ kind: string; label: string; w: number; h: number; color: string; accent: string }> = [
+    { kind: 'chair', label: 'Silla', w: 50, h: 60, color: '#9a5b2c', accent: '#ef4444' },
+    { kind: 'bed', label: 'Cama', w: 86, h: 48, color: '#3b82f6', accent: '#f8fafc' },
+    { kind: 'plant_pot', label: 'Maceta', w: 46, h: 56, color: '#ea580c', accent: '#22c55e' },
+    { kind: 'toy', label: 'Juguetes', w: 58, h: 44, color: '#facc15', accent: '#ec4899' },
+  ];
 
-  // Populate all 3 phases (0 -> 21000), ramping obstacle pacing & keeping generous Pizza/Soda spawns!
+  // OVERHEAD (duck under): lamps, hanging plant pots, Christmas ornaments
+  const highItems: Array<{ kind: string; label: string; w: number; h: number; color: string; accent: string }> = [
+    { kind: 'hanging_lamp', label: 'Lámpara', w: 58, h: 44, color: '#fde047', accent: '#f59e0b' },
+    { kind: 'hanging_pot', label: 'Maceta colgante', w: 52, h: 46, color: '#c2410c', accent: '#16a34a' },
+    { kind: 'christmas_ornament', label: 'Adorno navideño', w: 66, h: 44, color: '#dc2626', accent: '#fde047' },
+  ];
+
+  // Populate all 3 phases (0 -> 21000) alternating clearly between floor & overhead household items!
   for (let ph = 0; ph < 3; ph++) {
     const baseOff = ph * PHASE_LEN;
-    const step = ph === 0 ? 240 : ph === 1 ? 225 : 205;
-    for (let zi = 0; zi < ZONES.length; zi++) {
-      const z = ZONES[zi];
-      const items = zoneCatalog[z.id];
-      const startOffset = ph === 0 && zi === 0 ? 360 : 120;
-      for (let x = z.start + startOffset; x < z.end - 130; x += step) {
-        const pick = items[(oid * 7 + zi * 3 + ph) % items.length];
-        obstacles.push({
-          id: oid++,
-          x: baseOff + x + ((oid * 37) % 45),
-          y: pick.high ? 62 : 0,
-          w: pick.w,
-          h: pick.h,
-          kind: pick.kind,
-          zoneId: z.id,
-          high: pick.high,
-          hit: false,
-          pickedByMom: false,
-          label: pick.label,
-          color: pick.color,
-          accent: pick.accent,
+    const step = ph === 0 ? 270 : ph === 1 ? 245 : 225;
+    const startOffset = ph === 0 ? 390 : 140;
+    for (let x = startOffset; x < PHASE_LEN - 160; x += step) {
+      const isHigh = oid % 3 === 0 || (ph === 2 && oid % 5 === 2);
+      const pick = isHigh
+        ? highItems[(oid + ph) % highItems.length]
+        : floorItems[(oid * 3 + ph) % floorItems.length];
+      obstacles.push({
+        id: oid++,
+        x: baseOff + x + ((oid * 29) % 36),
+        y: isHigh ? 58 : 0,
+        w: pick.w,
+        h: pick.h,
+        kind: pick.kind,
+        zoneId: getZoneAt(baseOff + x).id,
+        high: isHigh,
+        hit: false,
+        broken: false,
+        breakTime: 0,
+        pickedByMom: false,
+        label: pick.label,
+        color: pick.color,
+        accent: pick.accent,
+      });
+      if (oid % (ph === 2 ? 2 : 3) === 0) {
+        powerUps.push({
+          id: pid++,
+          x: baseOff + x + Math.round(step * 0.5),
+          y: pid % 2 === 0 ? 84 : 28,
+          kind: pid % 2 === 0 ? 'soda' : 'pizza',
+          collected: false,
         });
-        if (oid % (ph === 2 ? 2 : 3) === 0) {
-          powerUps.push({
-            id: pid++,
-            x: baseOff + x + Math.round(step * 0.5),
-            y: pid % 2 === 0 ? 82 : 28,
-            kind: pid % 2 === 0 ? 'soda' : 'pizza',
-            collected: false,
-          });
-        }
       }
     }
   }
@@ -517,11 +548,12 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
   const [hud, setHud] = useState({
     hp: 100,
     progress: 0,
-    zoneName: 'Habitación',
+    zoneName: 'Casa',
     boosted: false,
     slowed: false,
     momDist: 160,
     bossPhase: 1 as 1 | 2 | 3,
+    brokenCount: 0,
   });
 
   // Store ALL changing props & callbacks in refs so the game loop NEVER resets on parent re-render!
@@ -614,6 +646,9 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
     let inaraRoarCd = 2.0;
     let inaraTextTimer = 0;
     let phaseFlash = 0;
+    let brokenCount = 0;
+    let rageShoutTimer = 0;
+    let rageShoutText = '';
 
     const p = {
       x: 180,
@@ -664,6 +699,9 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       inaraRoarCd = 2.0;
       inaraTextTimer = 0;
       phaseFlash = 0;
+      brokenCount = 0;
+      rageShoutTimer = 0;
+      rageShoutText = '';
       Object.assign(p, {
         x: 180,
         y: 0,
@@ -2084,92 +2122,156 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       const camX = p.x - w * 0.36;
       const zone = getZoneAt(p.x);
       const bossPhase = getBossPhase(p.x);
+      const ceilingY = Math.max(26, groundY - 252);
 
-      const sky = ctx.createLinearGradient(0, 0, 0, groundY);
+      // Lightweight, high-clarity REPEATING HOUSE ROOM interior background!
+      // Keeps warm subtle night colors so chairs, beds, pots, toys, lamps & ornaments POP immediately.
+      const wallGrad = ctx.createLinearGradient(0, 0, 0, groundY);
       if (bossPhase === 3) {
-        sky.addColorStop(0, '#130624');
-        sky.addColorStop(1, '#360c2e');
+        wallGrad.addColorStop(0, '#1e1033');
+        wallGrad.addColorStop(0.68, '#2d1640');
+        wallGrad.addColorStop(1, '#200f2e');
       } else if (bossPhase === 2) {
-        sky.addColorStop(0, '#1d0a1c');
-        sky.addColorStop(1, '#3f1122');
+        wallGrad.addColorStop(0, '#2a1220');
+        wallGrad.addColorStop(0.68, '#3b1929');
+        wallGrad.addColorStop(1, '#241019');
       } else {
-        sky.addColorStop(0, zone.skyTop);
-        sky.addColorStop(1, zone.skyBottom);
+        wallGrad.addColorStop(0, '#1b1d36');
+        wallGrad.addColorStop(0.68, '#282643');
+        wallGrad.addColorStop(1, '#1d1b30');
       }
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = wallGrad;
+      ctx.fillRect(0, 0, w, groundY);
 
-      for (let i = 0; i < stars.length; i++) {
-        const st = stars[i];
-        const sx = ((st.x - camX * 0.08) % w + w) % w;
-        const alpha = 0.45 + 0.5 * Math.sin(time * 2.2 + st.tw);
-        ctx.fillStyle = `rgba(255,255,255,${alpha.toFixed(2)})`;
-        ctx.fillRect(sx, (st.y / 300) * groundY * 0.6, st.r, st.r);
+      // Soft vertical wallpaper stripes (fast repeating pattern)
+      const stripeShift = -((camX * 0.45) % 44 + 44) % 44;
+      ctx.fillStyle = 'rgba(255,244,225,0.035)';
+      for (let sx = stripeShift; sx < w; sx += 44) {
+        ctx.fillRect(sx, ceilingY, 18, groundY - ceilingY);
       }
 
-      const moonX = w * 0.78;
-      const moonY = h * 0.16;
-      ctx.drawImage(
-        bossPhase === 3 ? glowRed : bossPhase === 2 ? glowGold : glowMoon,
-        moonX - 102,
-        moonY - 102,
-        204,
-        204
-      );
-      ctx.fillStyle = bossPhase === 3 ? '#ff8a8a' : bossPhase === 2 ? '#ffe5b4' : '#f1f5f9';
-      ctx.beginPath();
-      ctx.arc(moonX, moonY, bossPhase === 3 ? 34 : 26, 0, Math.PI * 2);
-      ctx.fill();
+      // Cozy lower wainscoting wood paneling
+      const wainscotY = groundY - 78;
+      ctx.fillStyle = bossPhase === 3 ? '#1a0c26' : bossPhase === 2 ? '#29121a' : '#231c2e';
+      ctx.fillRect(0, wainscotY, w, 78);
+      ctx.fillStyle = '#5c4133';
+      ctx.fillRect(0, wainscotY - 3, w, 5);
 
-      const visStart = Math.floor((camX - 240) / 260) * 260;
-      const visEnd = camX + w + 260;
-      for (let bx = visStart; bx <= visEnd; bx += 260) {
-        const bz = getZoneAt(Math.max(0, bx));
-        const sx = bx - camX;
-        const bh = 135 + ((Math.abs(bx) * 13) % 75);
-        drawRoundedRect(sx, groundY - bh, 198, bh, 6, bz.buildingColor, '#0b1020');
-        ctx.fillStyle = bz.accentColor;
-        ctx.fillRect(sx, groundY - bh + 6, 198, 10);
-        for (let wy = groundY - bh + 28; wy < groundY - 34; wy += 36) {
-          for (let wx = sx + 22; wx < sx + 170; wx += 48) {
-            ctx.fillStyle = (bx + wx + wy) % 3 === 0 ? '#1e293b' : bz.lampColor;
-            ctx.fillRect(wx, wy, 26, 20);
-          }
-        }
-        if (Math.abs(bx % 1000) < 260) {
-          drawRoundedRect(sx + 20, groundY - bh - 26, 158, 24, 6, bz.signBg, '#ffffff');
-          ctx.font = 'bold 12px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillStyle = bz.signFg;
-          ctx.fillText(bz.signText, sx + 99, groundY - bh - 10);
-        }
-
-        const lampX = sx + 225;
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(lampX - 3, groundY - 148, 6, 148);
-        ctx.fillRect(lampX - 3, groundY - 148, 18, 5);
-        const lampSprite =
-          bz.id === 'hospital' ? glowCyan : bz.id === 'bomberos' ? glowRed : glowWarm;
-        ctx.drawImage(lampSprite, lampX - 66, groundY - 210, 144, 144);
-        ctx.fillStyle = 'rgba(255,244,195,0.09)';
+      // Repeating room modules (Window + Curtain | Framed Art | Cozy Bookshelf | Wall Clock)
+      const roomTileW = 480;
+      const roomStart = Math.floor((camX * 0.45 - roomTileW) / roomTileW) * roomTileW;
+      const roomEnd = camX * 0.45 + w + roomTileW;
+      for (let rx = roomStart; rx <= roomEnd; rx += roomTileW) {
+        const sx = rx - camX * 0.45;
+        // 1. Cozy bedroom window showing night sky & moon glow
+        const winX = sx + 48;
+        const winY = ceilingY + 32;
+        drawRoundedRect(winX - 5, winY - 5, 118, 96, 6, '#3f2e24', '#16111c', 2);
+        const wSky = ctx.createLinearGradient(winX, winY, winX, winY + 86);
+        wSky.addColorStop(0, bossPhase === 3 ? '#2c0b3a' : bossPhase === 2 ? '#3d0e22' : '#0f172a');
+        wSky.addColorStop(1, bossPhase === 3 ? '#581c57' : bossPhase === 2 ? '#7c2d12' : '#1e3a5f');
+        ctx.fillStyle = wSky;
+        ctx.fillRect(winX, winY, 108, 86);
+        // Tiny twinkling stars inside window
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        ctx.fillRect(winX + 18, winY + 14, 2, 2);
+        ctx.fillRect(winX + 82, winY + 22, 2.5, 2.5);
+        ctx.fillRect(winX + 46, winY + 30, 2, 2);
+        // Moon peeking through window
+        ctx.fillStyle = bossPhase === 3 ? '#fca5a5' : bossPhase === 2 ? '#fde68a' : '#f1f5f9';
         ctx.beginPath();
-        ctx.moveTo(lampX + 10, groundY - 142);
-        ctx.lineTo(lampX - 58, groundY);
-        ctx.lineTo(lampX + 78, groundY);
-        ctx.closePath();
+        ctx.arc(winX + 76, winY + 22, 11, 0, Math.PI * 2);
         ctx.fill();
+        // Window mullions
+        ctx.fillStyle = '#3f2e24';
+        ctx.fillRect(winX + 52, winY, 4, 86);
+        ctx.fillRect(winX, winY + 42, 108, 4);
+        // Soft drapes on sides
+        ctx.fillStyle = bossPhase === 3 ? '#4c1d4b' : bossPhase === 2 ? '#5f1d28' : '#3d335c';
+        ctx.fillRect(winX - 8, winY - 4, 18, 98);
+        ctx.fillRect(winX + 98, winY - 4, 18, 98);
+
+        // 2. Framed family/star picture on wall
+        const picX = sx + 220;
+        const picY = ceilingY + 46;
+        drawRoundedRect(picX, picY, 64, 52, 4, '#6b472b', '#1b120c', 2);
+        ctx.fillStyle = '#2d3748';
+        ctx.fillRect(picX + 6, picY + 6, 52, 40);
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(picX + 20, picY + 20, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#475569';
+        ctx.beginPath();
+        ctx.moveTo(picX + 6, picY + 46);
+        ctx.lineTo(picX + 28, picY + 24);
+        ctx.lineTo(picX + 46, picY + 46);
+        ctx.fill();
+
+        // 3. Wooden bookshelf (low-contrast background decor)
+        const shX = sx + 332;
+        const shY = groundY - 148;
+        drawRoundedRect(shX, shY, 84, 72, 4, '#3d281f', '#18100d', 2);
+        ctx.fillStyle = '#56392a';
+        ctx.fillRect(shX + 4, shY + 24, 76, 5);
+        ctx.fillRect(shX + 4, shY + 48, 76, 5);
+        const bookCols = ['#7f1d1d', '#1e3a8a', '#14532d', '#713f12', '#581c87'];
+        for (let b = 0; b < 5; b++) {
+          ctx.fillStyle = bookCols[b];
+          ctx.fillRect(shX + 10 + b * 12, shY + 8, 9, 16);
+          ctx.fillRect(shX + 12 + b * 12, shY + 32, 9, 16);
+        }
+
+        // 4. Soft wall clock above bookshelf
+        const clX = sx + 374;
+        const clY = ceilingY + 48;
+        ctx.fillStyle = '#e2e8f0';
+        ctx.strokeStyle = '#4a3122';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(clX, clY, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(clX, clY);
+        ctx.lineTo(clX + Math.sin(time * 0.8) * 9, clY - Math.cos(time * 0.8) * 9);
+        ctx.moveTo(clX, clY);
+        ctx.lineTo(clX + 7, clY + 2);
+        ctx.stroke();
+
+        // Subtle warm ceiling light pool
+        ctx.drawImage(bossPhase === 3 ? glowCyan : glowWarm, sx + 120, ceilingY - 20, 220, 140);
       }
 
-      ctx.fillStyle = zone.groundColor;
+      // Ceiling molding beam (overhead lamps, hanging pots & ornaments attach cleanly here!)
+      ctx.fillStyle = '#1b1210';
+      ctx.fillRect(0, 0, w, ceilingY);
+      ctx.fillStyle = '#5c4133';
+      ctx.fillRect(0, ceilingY - 6, w, 10);
+      ctx.fillStyle = '#2d1f1a';
+      ctx.fillRect(0, ceilingY + 4, w, 4);
+
+      // Rich warm wooden plank floor
+      ctx.fillStyle = '#3b261b';
       ctx.fillRect(0, groundY, w, h - groundY);
-      ctx.fillStyle = '#facc15';
-      for (let gx = Math.floor(camX / 72) * 72; gx < camX + w + 72; gx += 72) {
-        ctx.fillRect(gx - camX, groundY + 18, 36, 4);
+      ctx.fillStyle = '#281911';
+      ctx.fillRect(0, groundY + 26, w, 3);
+      ctx.fillRect(0, groundY + 56, w, 3);
+      const plankShift = -((camX) % 92 + 92) % 92;
+      ctx.fillStyle = '#4e3324';
+      for (let gx = plankShift; gx < w + 92; gx += 92) {
+        ctx.fillRect(gx, groundY + 2, 3, 24);
+        ctx.fillRect(gx + 46, groundY + 29, 3, 27);
       }
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(0, groundY - 4, w, 4);
+      // Crisp floor edge baseboard line so ground level reads instantly!
+      ctx.fillStyle = '#6f4c36';
+      ctx.fillRect(0, groundY - 4, w, 5);
+      // Hidden zone reference kept for subtle HUD label compatibility
+      void zone;
 
-      // Rich, instantly recognizable 2D cartoon obstacle renderer!
+      // Rich, instantly recognizable 2D household obstacle renderer WITH DAMAGE/BROKEN STATES!
       const drawObstacleShape = (
         kind: string,
         ox: number,
@@ -2178,461 +2280,398 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         oh: number,
         label: string,
         col: string,
-        acc: string
+        acc: string,
+        broken = false,
+        breakAge = 0
       ) => {
         ctx.save();
         ctx.translate(ox, oy);
         ctx.lineJoin = 'round';
         ctx.lineCap = 'round';
 
+        const isHanging =
+          kind === 'hanging_lamp' || kind === 'hanging_pot' || kind === 'christmas_ornament';
+        // Connect overhead obstacles cleanly up to the ceiling beam!
+        if (isHanging && oy > ceilingY - 2) {
+          const cordTop = ceilingY - oy;
+          const sway = broken ? Math.sin(time * 9 + ox * 0.1) * Math.max(2, 16 - breakAge * 6) : 0;
+          ctx.strokeStyle = kind === 'christmas_ornament' ? '#fde047' : '#cbd5e1';
+          ctx.lineWidth = kind === 'hanging_pot' ? 2.6 : 2.2;
+          ctx.beginPath();
+          ctx.moveTo(ow / 2, cordTop);
+          ctx.lineTo(ow / 2 + sway, 4);
+          ctx.stroke();
+          if (broken) ctx.translate(sway, 0);
+        }
+
         switch (kind) {
           case 'chair': {
-            // Wooden chair with slatted backrest, seat cushion, and 4 legs
-            ctx.fillStyle = '#5c3317';
-            ctx.strokeStyle = '#1e120a';
-            ctx.lineWidth = 2;
-            // Backrest legs & top bar
-            ctx.fillRect(4, 0, 7, oh);
-            ctx.strokeRect(4, 0, 7, oh);
-            ctx.fillRect(ow - 12, oh * 0.52, 7, oh * 0.48);
-            ctx.strokeRect(ow - 12, oh * 0.52, 7, oh * 0.48);
-            // Backrest slats
-            ctx.fillStyle = '#a0602e';
-            ctx.fillRect(3, 2, 16, 10);
-            ctx.strokeRect(3, 2, 16, 10);
-            ctx.fillRect(4, 15, 13, 8);
-            ctx.strokeRect(4, 15, 13, 8);
-            // Seat
-            drawRoundedRect(2, oh * 0.48, ow - 4, 10, 3, '#c68346', '#1e120a', 2);
-            // Seat cushion
-            drawRoundedRect(5, oh * 0.42, ow - 10, 7, 3, '#ef4444', '#7f1d1d', 1.4);
-            // Brace bar
-            ctx.fillStyle = '#73411e';
-            ctx.fillRect(8, oh * 0.78, ow - 18, 5);
-            break;
-          }
-          case 'toys': {
-            // Colorful toy blocks stacked + toy wagon wheels
-            drawRoundedRect(4, oh * 0.42, ow * 0.48, oh * 0.46, 4, '#ef4444', '#0f172a', 2);
-            drawRoundedRect(ow * 0.46, oh * 0.36, ow * 0.48, oh * 0.52, 4, '#3b82f6', '#0f172a', 2);
-            drawRoundedRect(ow * 0.24, oh * 0.04, ow * 0.46, oh * 0.42, 4, '#facc15', '#0f172a', 2);
-            // Letters on blocks
-            ctx.fillStyle = '#ffffff';
-            ctx.font = 'bold 11px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText('A', ow * 0.28, oh * 0.74);
-            ctx.fillText('B', ow * 0.70, oh * 0.70);
-            ctx.fillStyle = '#7c2d12';
-            ctx.fillText('C', ow * 0.47, oh * 0.32);
-            // Little ball
-            ctx.fillStyle = '#22c55e';
-            ctx.beginPath();
-            ctx.arc(ow - 8, oh - 9, 8, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = '#0f172a';
-            ctx.lineWidth = 1.6;
-            ctx.stroke();
-            break;
-          }
-          case 'laundry': {
-            // Woven purple laundry basket overflowing with shirts & socks
-            ctx.fillStyle = '#f43f5e';
-            ctx.beginPath();
-            ctx.arc(ow * 0.32, oh * 0.22, 12, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#38bdf8';
-            ctx.beginPath();
-            ctx.arc(ow * 0.64, oh * 0.2, 13, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#fef08a';
-            ctx.beginPath();
-            ctx.arc(ow * 0.5, oh * 0.14, 10, 0, Math.PI * 2);
-            ctx.fill();
-            // Trapezoid woven basket
-            ctx.fillStyle = '#7c3aed';
-            ctx.strokeStyle = '#0f172a';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(2, oh * 0.28);
-            ctx.lineTo(ow - 2, oh * 0.28);
-            ctx.lineTo(ow - 9, oh);
-            ctx.lineTo(9, oh);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-            // Holes lattice
-            ctx.fillStyle = '#ddd6fe';
-            for (let rx = 10; rx < ow - 12; rx += 10) {
-              ctx.fillRect(rx, oh * 0.44, 5, 8);
-              ctx.fillRect(rx + 2, oh * 0.68, 5, 8);
+            if (broken) {
+              // Toppled cracked wooden chair with cushion popped loose!
+              ctx.save();
+              ctx.translate(ow / 2, oh - 6);
+              ctx.rotate(-1.22);
+              ctx.fillStyle = '#73411e';
+              ctx.strokeStyle = '#1e120a';
+              ctx.lineWidth = 2;
+              ctx.fillRect(-16, -26, 7, 36);
+              ctx.strokeRect(-16, -26, 7, 36);
+              ctx.fillStyle = '#a0602e';
+              ctx.fillRect(-18, -26, 20, 9);
+              ctx.strokeRect(-18, -26, 20, 9);
+              drawRoundedRect(-18, -6, 38, 9, 3, '#c68346', '#1e120a', 2);
+              ctx.fillStyle = '#d6a46f';
+              ctx.fillRect(10, -20, 12, 4);
+              ctx.restore();
+              drawRoundedRect(ow - 22, oh - 10, 26, 8, 3, '#dc2626', '#7f1d1d', 1.4);
+            } else {
+              // Clear classic wooden chair with red seat cushion
+              ctx.fillStyle = '#5c3317';
+              ctx.strokeStyle = '#1e120a';
+              ctx.lineWidth = 2;
+              ctx.fillRect(4, 0, 8, oh);
+              ctx.strokeRect(4, 0, 8, oh);
+              ctx.fillRect(ow - 12, oh * 0.5, 8, oh * 0.5);
+              ctx.strokeRect(ow - 12, oh * 0.5, 8, oh * 0.5);
+              ctx.fillStyle = '#b4692f';
+              ctx.fillRect(3, 2, 18, 11);
+              ctx.strokeRect(3, 2, 18, 11);
+              ctx.fillRect(4, 16, 15, 9);
+              ctx.strokeRect(4, 16, 15, 9);
+              drawRoundedRect(2, oh * 0.46, ow - 4, 10, 3, '#d48d4e', '#1e120a', 2);
+              drawRoundedRect(5, oh * 0.39, ow - 10, 8, 3, '#ef4444', '#7f1d1d', 1.6);
+              ctx.fillStyle = '#73411e';
+              ctx.fillRect(8, oh * 0.78, ow - 18, 5);
             }
             break;
           }
-          case 'pillow': {
-            // Fluffy stitched hanging pillow
-            drawRoundedRect(2, 4, ow - 4, oh - 8, 12, '#f8fafc', '#1e293b', 2);
-            drawRoundedRect(10, 7, ow - 20, oh - 14, 8, '#bfdbfe', '#60a5fa', 1.4);
-            // Stitched tuft buttons
-            ctx.fillStyle = '#3b82f6';
-            ctx.beginPath();
-            ctx.arc(ow * 0.34, oh * 0.5, 2.5, 0, Math.PI * 2);
-            ctx.arc(ow * 0.66, oh * 0.5, 2.5, 0, Math.PI * 2);
-            ctx.fill();
-            break;
-          }
-          case 'cone': {
-            // Classic orange traffic cone with reflective white stripes & black base
-            ctx.fillStyle = '#1e293b';
-            drawRoundedRect(0, oh - 8, ow, 8, 3, '#1e293b', '#0f172a', 1.6);
-            ctx.fillStyle = '#f97316';
-            ctx.strokeStyle = '#0f172a';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(ow * 0.36, 2);
-            ctx.lineTo(ow * 0.64, 2);
-            ctx.lineTo(ow - 4, oh - 8);
-            ctx.lineTo(4, oh - 8);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-            // White reflective stripes
-            ctx.fillStyle = '#ffffff';
-            ctx.beginPath();
-            ctx.moveTo(ow * 0.28, oh * 0.34);
-            ctx.lineTo(ow * 0.72, oh * 0.34);
-            ctx.lineTo(ow * 0.78, oh * 0.48);
-            ctx.lineTo(ow * 0.22, oh * 0.48);
-            ctx.closePath();
-            ctx.fill();
-            ctx.beginPath();
-            ctx.moveTo(ow * 0.19, oh * 0.64);
-            ctx.lineTo(ow * 0.81, oh * 0.64);
-            ctx.lineTo(ow * 0.86, oh * 0.76);
-            ctx.lineTo(ow * 0.14, oh * 0.76);
-            ctx.closePath();
-            ctx.fill();
-            break;
-          }
-          case 'trash': {
-            // Ribbed metallic trash can with tilted lid
-            ctx.fillStyle = '#64748b';
-            ctx.strokeStyle = '#0f172a';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(6, 12);
-            ctx.lineTo(ow - 6, 12);
-            ctx.lineTo(ow - 10, oh);
-            ctx.lineTo(10, oh);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-            // Vertical ribs
-            ctx.strokeStyle = '#334155';
-            ctx.lineWidth = 2;
-            for (let rx = 14; rx < ow - 12; rx += 8) {
-              ctx.beginPath();
-              ctx.moveTo(rx, 16);
-              ctx.lineTo(rx, oh - 4);
-              ctx.stroke();
+          case 'bed': {
+            if (broken) {
+              // Collapsed bed frame with popped springs & slanted pillow!
+              drawRoundedRect(2, oh - 14, ow - 4, 12, 3, '#5c3317', '#1e120a', 2);
+              ctx.save();
+              ctx.translate(8, oh - 12);
+              ctx.rotate(-0.45);
+              drawRoundedRect(-5, -26, 10, 28, 3, '#7c4520', '#1e120a', 2);
+              ctx.restore();
+              ctx.strokeStyle = '#cbd5e1';
+              ctx.lineWidth = 2.4;
+              [26, 42, 58].forEach((sx) => {
+                ctx.beginPath();
+                ctx.moveTo(sx, oh - 14);
+                ctx.lineTo(sx - 5, oh - 22);
+                ctx.lineTo(sx + 5, oh - 28);
+                ctx.lineTo(sx, oh - 34);
+                ctx.stroke();
+              });
+              drawRoundedRect(22, oh - 18, ow - 30, 12, 4, '#2563eb', '#1e3a8a', 1.6);
+              ctx.save();
+              ctx.translate(ow - 14, oh - 22);
+              ctx.rotate(0.5);
+              drawRoundedRect(-12, -6, 22, 11, 5, '#f8fafc', '#94a3b8', 1.6);
+              ctx.restore();
+            } else {
+              // Cozy unmistakable wooden bed with headboard, fluffy pillow & blue blanket!
+              ctx.fillStyle = '#5c3317';
+              ctx.strokeStyle = '#1e120a';
+              ctx.lineWidth = 2;
+              drawRoundedRect(0, 0, 12, oh, 4, '#7c4520', '#1e120a', 2);
+              drawRoundedRect(ow - 10, oh * 0.42, 10, oh * 0.58, 3, '#7c4520', '#1e120a', 2);
+              drawRoundedRect(8, oh * 0.68, ow - 14, 10, 2, '#9a5b2c', '#1e120a', 1.8);
+              drawRoundedRect(10, oh * 0.42, ow - 18, 16, 4, '#f8fafc', '#475569', 1.8);
+              drawRoundedRect(11, oh * 0.25, 22, 12, 6, '#e0f2fe', '#38bdf8', 1.6);
+              drawRoundedRect(30, oh * 0.38, ow - 38, 22, 5, '#2563eb', '#1e3a8a', 2);
+              ctx.fillStyle = '#93c5fd';
+              ctx.fillRect(32, oh * 0.42, 8, 18);
             }
-            // Tilted lid
-            ctx.save();
-            ctx.translate(ow / 2, 10);
-            ctx.rotate(-0.18);
-            drawRoundedRect(-ow / 2 + 2, -6, ow - 4, 8, 3, '#94a3b8', '#0f172a', 2);
-            ctx.fillStyle = '#475569';
-            ctx.fillRect(-5, -11, 10, 5);
-            ctx.restore();
             break;
           }
-          case 'cable': {
-            // Hanging tree branch with bright leaf clusters
-            ctx.strokeStyle = '#451a03';
-            ctx.lineWidth = 7;
-            ctx.beginPath();
-            ctx.moveTo(0, oh * 0.45);
-            ctx.quadraticCurveTo(ow * 0.5, oh * 0.25, ow, oh * 0.52);
-            ctx.stroke();
-            ctx.fillStyle = '#16a34a';
-            ctx.strokeStyle = '#052e16';
-            ctx.lineWidth = 1.6;
-            [0.2, 0.42, 0.64, 0.84].forEach((fx, idx) => {
+          case 'plant_pot': {
+            if (broken) {
+              // Shattered terracotta pot shards, spilled soil mound & wilted snapped stems!
+              ctx.fillStyle = '#3f2718';
               ctx.beginPath();
-              ctx.ellipse(ow * fx, oh * (idx % 2 === 0 ? 0.34 : 0.62), 11, 7, idx % 2 === 0 ? -0.3 : 0.35, 0, Math.PI * 2);
+              ctx.ellipse(ow / 2, oh - 4, ow * 0.52, 8, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#ea580c';
+              ctx.strokeStyle = '#431407';
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.moveTo(4, oh - 4);
+              ctx.lineTo(14, oh - 16);
+              ctx.lineTo(24, oh - 4);
+              ctx.closePath();
               ctx.fill();
               ctx.stroke();
-            });
-            break;
-          }
-          case 'desk': {
-            // School desk: angled wood tabletop, chair seat, metal legs, notebook
-            ctx.strokeStyle = '#334155';
-            ctx.lineWidth = 4;
-            ctx.beginPath();
-            ctx.moveTo(8, oh * 0.38);
-            ctx.lineTo(6, oh);
-            ctx.moveTo(ow - 10, oh * 0.34);
-            ctx.lineTo(ow - 8, oh);
-            ctx.stroke();
-            // Chair seat attached on left
-            drawRoundedRect(2, oh * 0.52, 22, 8, 3, '#ca8a04', '#0f172a', 1.8);
-            // Slanted desk top on right
-            drawRoundedRect(20, oh * 0.18, ow - 22, 12, 3, '#b45309', '#0f172a', 2);
-            // Open notebook resting on desk
-            ctx.fillStyle = '#f8fafc';
-            ctx.fillRect(28, oh * 0.08, 18, 7);
-            break;
-          }
-          case 'backpack': {
-            // Rounded blue school backpack with front pocket & yellow zipper
-            drawRoundedRect(4, 6, ow - 8, oh - 6, 12, '#2563eb', '#0f172a', 2);
-            drawRoundedRect(9, oh * 0.46, ow - 18, oh * 0.42, 7, '#1d4ed8', '#0f172a', 1.6);
-            // Top loop
-            ctx.strokeStyle = '#facc15';
-            ctx.lineWidth = 3;
-            ctx.beginPath();
-            ctx.arc(ow / 2, 7, 6, Math.PI, Math.PI * 2);
-            ctx.stroke();
-            // Zipper stripe
-            ctx.fillStyle = '#facc15';
-            ctx.fillRect(11, oh * 0.54, ow - 22, 4);
-            break;
-          }
-          case 'banner': {
-            // Colorful hanging school pennant flags (papel picado!)
-            ctx.strokeStyle = '#e2e8f0';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(0, 6);
-            ctx.quadraticCurveTo(ow / 2, 16, ow, 6);
-            ctx.stroke();
-            const cols = ['#ef4444', '#facc15', '#22c55e', '#38bdf8', '#ec4899'];
-            const n = 5;
-            for (let k = 0; k < n; k++) {
-              const bx = (k / n) * ow + 2;
-              const bw = ow / n - 4;
-              ctx.fillStyle = cols[k];
-              ctx.strokeStyle = '#0f172a';
-              ctx.lineWidth = 1.2;
               ctx.beginPath();
-              ctx.moveTo(bx, 10);
-              ctx.lineTo(bx + bw, 10);
-              ctx.lineTo(bx + bw / 2, oh - 2);
+              ctx.moveTo(ow - 22, oh - 3);
+              ctx.lineTo(ow - 10, oh - 18);
+              ctx.lineTo(ow - 2, oh - 4);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle = '#15803d';
+              ctx.beginPath();
+              ctx.ellipse(ow * 0.42, oh - 10, 9, 4, -0.3, 0, Math.PI * 2);
+              ctx.ellipse(ow * 0.65, oh - 8, 8, 3.5, 0.4, 0, Math.PI * 2);
+              ctx.fill();
+            } else {
+              // Classic bright terracotta flower pot with lush green leaves & flower!
+              ctx.fillStyle = '#16a34a';
+              ctx.strokeStyle = '#052e16';
+              ctx.lineWidth = 1.8;
+              ctx.beginPath();
+              ctx.ellipse(ow / 2 - 10, 14, 11, 6, -0.5, 0, Math.PI * 2);
+              ctx.ellipse(ow / 2 + 10, 14, 11, 6, 0.5, 0, Math.PI * 2);
+              ctx.ellipse(ow / 2, 10, 8, 12, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle = '#fde047';
+              ctx.beginPath();
+              ctx.arc(ow / 2, 9, 5, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#ea580c';
+              ctx.strokeStyle = '#431407';
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(8, 25);
+              ctx.lineTo(ow - 8, 25);
+              ctx.lineTo(ow - 12, oh);
+              ctx.lineTo(12, oh);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              drawRoundedRect(4, 21, ow - 8, 9, 3, '#f97316', '#431407', 2);
+            }
+            break;
+          }
+          case 'toy': {
+            if (broken) {
+              // Scattered broken toy truck & spilled ABC blocks!
+              ctx.save();
+              ctx.translate(18, oh - 10);
+              ctx.rotate(-0.42);
+              drawRoundedRect(-14, -10, 26, 12, 3, '#eab308', '#713f12', 1.6);
+              ctx.restore();
+              drawRoundedRect(ow - 22, oh - 15, 16, 15, 2, '#ec4899', '#831843', 1.5);
+              drawRoundedRect(ow - 38, oh - 12, 14, 12, 2, '#3b82f6', '#1e3a8a', 1.5);
+              ctx.fillStyle = '#1e293b';
+              ctx.beginPath();
+              ctx.arc(8, oh - 4, 5, 0, Math.PI * 2);
+              ctx.arc(ow - 4, oh - 4, 5, 0, Math.PI * 2);
+              ctx.fill();
+            } else {
+              // Colorful toy truck + stacked ABC blocks!
+              drawRoundedRect(4, oh - 22, ow - 14, 16, 4, '#facc15', '#713f12', 2);
+              drawRoundedRect(ow - 22, oh - 30, 18, 16, 4, '#ef4444', '#7f1d1d', 2);
+              drawRoundedRect(ow - 18, oh - 26, 10, 7, 2, '#bae6fd', '#0284c7', 1);
+              drawRoundedRect(8, oh - 36, 15, 15, 3, '#ec4899', '#831843', 1.8);
+              drawRoundedRect(23, oh - 34, 14, 14, 3, '#3b82f6', '#1e3a8a', 1.8);
+              ctx.fillStyle = '#ffffff';
+              ctx.font = 'bold 9px sans-serif';
+              ctx.textAlign = 'center';
+              ctx.fillText('A', 15.5, oh - 25);
+              ctx.fillText('B', 30, oh - 24);
+              [14, ow - 16].forEach((wx) => {
+                ctx.fillStyle = '#0f172a';
+                ctx.beginPath();
+                ctx.arc(wx, oh - 6, 7, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#e2e8f0';
+                ctx.beginPath();
+                ctx.arc(wx, oh - 6, 2.5, 0, Math.PI * 2);
+                ctx.fill();
+              });
+            }
+            break;
+          }
+          case 'hanging_lamp': {
+            if (broken) {
+              // TURNED OFF & EXPLODED LAMP: blackened scorched shade, shattered bulb, electric sparks & flash!
+              if (breakAge < 0.35) {
+                ctx.drawImage(glowGold, ow / 2 - 64, oh / 2 - 54, 128, 128);
+              }
+              ctx.save();
+              ctx.translate(ow / 2, 10);
+              ctx.rotate(0.42);
+              ctx.fillStyle = '#1f2937';
+              ctx.strokeStyle = '#09090b';
+              ctx.lineWidth = 2.2;
+              ctx.beginPath();
+              ctx.moveTo(-10, 0);
+              ctx.lineTo(10, 0);
+              ctx.lineTo(24, 20);
+              ctx.lineTo(-22, 16);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              ctx.strokeStyle = '#94a3b8';
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.moveTo(-4, 18);
+              ctx.lineTo(-2, 24);
+              ctx.lineTo(2, 19);
+              ctx.lineTo(5, 25);
+              ctx.stroke();
+              ctx.restore();
+              if (Math.sin(time * 28 + ox) > 0.65) {
+                ctx.strokeStyle = '#38bdf8';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(ow / 2, 22);
+                ctx.lineTo(ow / 2 - 8, 30);
+                ctx.lineTo(ow / 2 + 5, 36);
+                ctx.stroke();
+              }
+            } else {
+              // BRIGHT LIT HANGING LAMP casting warm golden cone below!
+              ctx.drawImage(glowGold, ow / 2 - 58, -14, 116, 116);
+              ctx.fillStyle = 'rgba(254,240,138,0.16)';
+              ctx.beginPath();
+              ctx.moveTo(8, 28);
+              ctx.lineTo(ow - 8, 28);
+              ctx.lineTo(ow + 26, oh + 66);
+              ctx.lineTo(-26, oh + 66);
+              ctx.closePath();
+              ctx.fill();
+              ctx.fillStyle = '#f59e0b';
+              ctx.strokeStyle = '#451a03';
+              ctx.lineWidth = 2.2;
+              ctx.beginPath();
+              ctx.moveTo(ow / 2 - 10, 4);
+              ctx.lineTo(ow / 2 + 10, 4);
+              ctx.lineTo(ow - 2, 28);
+              ctx.lineTo(2, 28);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle = '#fffbeb';
+              ctx.strokeStyle = '#fde047';
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.arc(ow / 2, 31, 9, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
+            break;
+          }
+          case 'hanging_pot': {
+            if (broken) {
+              // Broken hanging pot: dangling frayed macrame ropes & snapped vine!
+              ctx.strokeStyle = '#d6b180';
+              ctx.lineWidth = 2.2;
+              ctx.beginPath();
+              ctx.moveTo(ow / 2, 4);
+              ctx.lineTo(ow / 2 - 14, 24);
+              ctx.moveTo(ow / 2, 4);
+              ctx.lineTo(ow / 2 + 12, 28);
+              ctx.stroke();
+              ctx.fillStyle = '#c2410c';
+              ctx.strokeStyle = '#431407';
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.moveTo(10, 22);
+              ctx.lineTo(26, 20);
+              ctx.lineTo(18, 32);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              ctx.strokeStyle = '#15803d';
+              ctx.lineWidth = 2.5;
+              ctx.beginPath();
+              ctx.moveTo(ow / 2, 16);
+              ctx.quadraticCurveTo(ow / 2 + 6, 30, ow / 2 - 2, 42);
+              ctx.stroke();
+            } else {
+              // Macrame hanging cords holding a lush terracotta hanging planter!
+              ctx.strokeStyle = '#fef3c7';
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(ow / 2, 2);
+              ctx.lineTo(8, 22);
+              ctx.moveTo(ow / 2, 2);
+              ctx.lineTo(ow - 8, 22);
+              ctx.stroke();
+              ctx.fillStyle = '#16a34a';
+              ctx.strokeStyle = '#052e16';
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.ellipse(10, 28, 7, 13, 0.25, 0, Math.PI * 2);
+              ctx.ellipse(ow - 10, 28, 7, 13, -0.25, 0, Math.PI * 2);
+              ctx.ellipse(ow / 2, 18, 15, 9, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle = '#c2410c';
+              ctx.strokeStyle = '#431407';
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(6, 21);
+              ctx.lineTo(ow - 6, 21);
+              ctx.quadraticCurveTo(ow / 2, oh + 2, 6, 21);
               ctx.closePath();
               ctx.fill();
               ctx.stroke();
             }
             break;
           }
-          case 'stretcher': {
-            // Hospital stretcher with caster wheels, white sheet, pillow & red cross!
-            ctx.fillStyle = '#64748b';
-            ctx.fillRect(6, oh * 0.55, ow - 12, 6);
-            ctx.fillRect(12, oh * 0.55, 5, oh * 0.34);
-            ctx.fillRect(ow - 17, oh * 0.55, 5, oh * 0.34);
-            // Wheels
-            ctx.fillStyle = '#0f172a';
-            ctx.beginPath();
-            ctx.arc(15, oh - 5, 5.5, 0, Math.PI * 2);
-            ctx.arc(ow - 15, oh - 5, 5.5, 0, Math.PI * 2);
-            ctx.fill();
-            // Mattress & blue blanket
-            drawRoundedRect(2, oh * 0.3, ow - 4, 15, 5, '#f8fafc', '#0f172a', 2);
-            drawRoundedRect(22, oh * 0.28, ow - 26, 15, 4, '#38bdf8', '#0369a1', 1.4);
-            // Pillow
-            drawRoundedRect(4, oh * 0.2, 16, 10, 4, '#ffffff', '#94a3b8', 1.4);
-            // Red cross badge
-            ctx.fillStyle = '#dc2626';
-            ctx.fillRect(ow * 0.62, oh * 0.33, 12, 4);
-            ctx.fillRect(ow * 0.62 + 4, oh * 0.29, 4, 12);
-            break;
-          }
-          case 'wetfloor': {
-            // Classic yellow A-frame Wet Floor sign with triangle & icon
-            ctx.fillStyle = '#facc15';
-            ctx.strokeStyle = '#1e293b';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(ow * 0.42, 2);
-            ctx.lineTo(ow * 0.58, 2);
-            ctx.lineTo(ow - 2, oh);
-            ctx.lineTo(2, oh);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-            ctx.fillStyle = '#1e293b';
-            ctx.font = 'bold 16px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText('!', ow / 2, oh * 0.66);
-            break;
-          }
-          case 'lamp': {
-            // Hanging surgical hospital lamp dome
-            ctx.strokeStyle = '#94a3b8';
-            ctx.lineWidth = 4;
-            ctx.beginPath();
-            ctx.moveTo(ow / 2, -16);
-            ctx.lineTo(ow / 2, 6);
-            ctx.stroke();
-            ctx.fillStyle = '#bae6fd';
-            ctx.strokeStyle = '#0f172a';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.arc(ow / 2, oh * 0.65, ow * 0.36, Math.PI, Math.PI * 2);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(ow * 0.28, oh * 0.65, ow * 0.44, 4);
-            break;
-          }
-          case 'hydrant': {
-            // Iconic red fire hydrant with brass caps & dome
-            drawRoundedRect(2, oh - 9, ow - 4, 9, 2, '#991b1b', '#0f172a', 1.6);
-            drawRoundedRect(7, 14, ow - 14, oh - 22, 4, '#dc2626', '#0f172a', 2);
-            ctx.fillStyle = '#dc2626';
-            ctx.beginPath();
-            ctx.arc(ow / 2, 15, ow * 0.31, Math.PI, Math.PI * 2);
-            ctx.fill();
-            ctx.stroke();
-            // Side brass caps & top nut
-            ctx.fillStyle = '#facc15';
-            ctx.fillRect(1, 20, 7, 10);
-            ctx.fillRect(ow - 8, 20, 7, 10);
-            ctx.fillRect(ow / 2 - 4, 0, 8, 6);
-            break;
-          }
-          case 'hose': {
-            // Coiled yellow fire hose with brass nozzle
-            ctx.fillStyle = '#eab308';
-            ctx.strokeStyle = '#0f172a';
-            ctx.lineWidth = 2;
-            for (let k = 0; k < 3; k++) {
-              drawRoundedRect(4 + k * 2, oh - 12 - k * 10, ow - 8 - k * 4, 11, 5, k % 2 === 0 ? '#facc15' : '#ca8a04', '#0f172a', 1.6);
-            }
-            ctx.fillStyle = '#f59e0b';
-            ctx.fillRect(ow - 12, 4, 12, 7);
-            break;
-          }
-          case 'ladder': {
-            // Horizontal hanging metal fire ladder with rungs
-            ctx.fillStyle = '#cbd5e1';
-            ctx.strokeStyle = '#0f172a';
-            ctx.lineWidth = 1.8;
-            ctx.fillRect(0, 4, ow, 5);
-            ctx.strokeRect(0, 4, ow, 5);
-            ctx.fillRect(0, oh - 9, ow, 5);
-            ctx.strokeRect(0, oh - 9, ow, 5);
-            for (let rx = 8; rx < ow - 4; rx += 14) {
-              ctx.fillRect(rx, 8, 4, oh - 16);
-            }
-            break;
-          }
-          case 'sack': {
-            // Bulging tied burlap corn sack
-            ctx.fillStyle = '#d6b180';
-            ctx.strokeStyle = '#451a03';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(ow * 0.3, 10);
-            ctx.quadraticCurveTo(0, oh * 0.45, 6, oh - 2);
-            ctx.lineTo(ow - 6, oh - 2);
-            ctx.quadraticCurveTo(ow, oh * 0.45, ow * 0.7, 10);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-            // Tied rope collar
-            ctx.fillStyle = '#92400e';
-            ctx.fillRect(ow * 0.28, 7, ow * 0.44, 6);
-            // Golden corn emblem
-            ctx.fillStyle = '#facc15';
-            ctx.beginPath();
-            ctx.ellipse(ow / 2, oh * 0.62, 6, 10, 0.25, 0, Math.PI * 2);
-            ctx.fill();
-            break;
-          }
-          case 'crate': {
-            // Wooden market crate filled with warm golden tortillas!
-            ctx.fillStyle = '#fef08a';
-            ctx.beginPath();
-            ctx.arc(ow * 0.32, 10, 10, Math.PI, Math.PI * 2);
-            ctx.arc(ow * 0.62, 9, 11, Math.PI, Math.PI * 2);
-            ctx.fill();
-            drawRoundedRect(2, 10, ow - 4, oh - 10, 3, '#b45309', '#451a03', 2);
-            ctx.fillStyle = '#78350f';
-            ctx.fillRect(4, 21, ow - 8, 4);
-            ctx.fillRect(4, 32, ow - 8, 4);
-            break;
-          }
-          case 'tarp': {
-            // Striped warm orange & cream market awning
-            const sw = ow / 5;
-            for (let k = 0; k < 5; k++) {
-              ctx.fillStyle = k % 2 === 0 ? '#f59e0b' : '#fef3c7';
-              ctx.fillRect(k * sw, 2, sw, oh - 6);
+          case 'christmas_ornament': {
+            if (broken) {
+              // Shattered Christmas bauble & dead unlit garland!
+              ctx.strokeStyle = '#14532d';
+              ctx.lineWidth = 4;
               ctx.beginPath();
-              ctx.arc(k * sw + sw / 2, oh - 4, sw / 2, 0, Math.PI);
+              ctx.moveTo(2, 10);
+              ctx.quadraticCurveTo(ow / 2, 22, ow - 2, 10);
+              ctx.stroke();
+              ctx.fillStyle = '#9ca3af';
+              ctx.fillRect(ow / 2 - 5, 14, 10, 6);
+              ctx.strokeStyle = '#7f1d1d';
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(ow / 2 - 12, 24);
+              ctx.lineTo(ow / 2 - 6, 30);
+              ctx.lineTo(ow / 2, 22);
+              ctx.lineTo(ow / 2 + 8, 32);
+              ctx.stroke();
+            } else {
+              // Festive green garland with glowing string lights + big red & gold Christmas baubles!
+              ctx.strokeStyle = '#15803d';
+              ctx.lineWidth = 7;
+              ctx.beginPath();
+              ctx.moveTo(0, 10);
+              ctx.quadraticCurveTo(ow / 2, 18, ow, 10);
+              ctx.stroke();
+              ['#fde047', '#ef4444', '#38bdf8', '#fde047'].forEach((lc, li) => {
+                ctx.fillStyle = lc;
+                ctx.beginPath();
+                ctx.arc(10 + li * 16, 12 + (li === 1 || li === 2 ? 3 : 0), 3.4, 0, Math.PI * 2);
+                ctx.fill();
+              });
+              ctx.fillStyle = '#eab308';
+              ctx.fillRect(ow / 2 - 5, 13, 10, 6);
+              ctx.fillStyle = '#dc2626';
+              ctx.strokeStyle = '#450a0a';
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.arc(ow / 2, 30, 13, 0, Math.PI * 2);
               ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle = 'rgba(255,255,255,0.68)';
+              ctx.beginPath();
+              ctx.arc(ow / 2 - 4, 25, 3.6, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#facc15';
+              ctx.strokeStyle = '#713f12';
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.arc(12, 26, 7.5, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+              ctx.beginPath();
+              ctx.arc(ow - 12, 26, 7.5, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
             }
-            ctx.strokeStyle = '#78350f';
-            ctx.lineWidth = 1.6;
-            ctx.strokeRect(0, 2, ow, oh - 6);
-            break;
-          }
-          case 'basket': {
-            // Red OXXO shopping basket with raised handle!
-            ctx.strokeStyle = '#1e293b';
-            ctx.lineWidth = 3.5;
-            ctx.beginPath();
-            ctx.arc(ow / 2, 13, ow * 0.36, Math.PI, Math.PI * 2);
-            ctx.stroke();
-            ctx.fillStyle = '#dc2626';
-            ctx.strokeStyle = '#0f172a';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(2, 12);
-            ctx.lineTo(ow - 2, 12);
-            ctx.lineTo(ow - 8, oh);
-            ctx.lineTo(8, oh);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-            ctx.fillStyle = '#fde047';
-            ctx.fillRect(10, 19, ow - 20, 6);
-            break;
-          }
-          case 'display': {
-            // OXXO red soda cooler / display rack with colorful cans!
-            drawRoundedRect(2, 2, ow - 4, oh - 2, 6, '#dc2626', '#0f172a', 2);
-            drawRoundedRect(6, 12, ow - 12, oh - 18, 4, '#e0f2fe', '#0284c7', 1.4);
-            const cans = ['#ef4444', '#22c55e', '#f97316', '#3b82f6'];
-            for (let row = 0; row < 2; row++) {
-              for (let c = 0; c < 4; c++) {
-                ctx.fillStyle = cans[(c + row) % cans.length];
-                ctx.fillRect(9 + c * 8.5, 16 + row * 17, 6.5, 11);
-              }
-            }
-            ctx.fillStyle = '#fde047';
-            ctx.font = 'bold 7px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText('FRÍO', ow / 2, 10);
-            break;
-          }
-          case 'sign': {
-            // Hanging OXXO 2x1 promo sign
-            ctx.strokeStyle = '#cbd5e1';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(10, -14);
-            ctx.lineTo(10, 4);
-            ctx.moveTo(ow - 10, -14);
-            ctx.lineTo(ow - 10, 4);
-            ctx.stroke();
-            drawRoundedRect(2, 2, ow - 4, oh - 4, 6, '#facc15', '#b91c1c', 2.4);
-            ctx.fillStyle = '#b91c1c';
-            ctx.font = 'bold 12px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText('2x1!', ow / 2, oh / 2 + 4);
             break;
           }
           default: {
@@ -2654,7 +2693,18 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         const sx = ob.x - camX;
         if (sx < -120 || sx > w + 120) continue;
         const sy = groundY - ob.y - ob.h;
-        drawObstacleShape(ob.kind, sx, sy, ob.w, ob.h, ob.label, ob.color, ob.accent);
+        drawObstacleShape(
+          ob.kind,
+          sx,
+          sy,
+          ob.w,
+          ob.h,
+          ob.label,
+          ob.color,
+          ob.accent,
+          ob.broken,
+          ob.breakTime
+        );
       }
 
       for (let i = 0; i < course.powerUps.length; i++) {
@@ -2964,6 +3014,20 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.restore();
       }
 
+      // Mom's furious comic bubble reacting every time you break her house stuff!
+      if (rageShoutTimer > 0 && rageShoutText) {
+        const popS = Math.min(1, rageShoutTimer * 4);
+        ctx.save();
+        ctx.translate(momSx + 26, groundY - (bossPhase === 2 ? 236 : 168));
+        ctx.globalAlpha = popS;
+        drawRoundedRect(-76, -24, 152, 28, 10, '#fef08a', '#dc2626', 2.8);
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#7f1d1d';
+        ctx.fillText(rageShoutText, 0, -5);
+        ctx.restore();
+      }
+
       // PHASE 2 ANIME ROAR TEXT: "INARAAAAA!!" bursting from her giant mouth!
       if (bossPhase === 2 && inaraTextTimer > 0) {
         const pop = Math.min(1, (1.15 - inaraTextTimer) * 7);
@@ -3154,18 +3218,27 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             }
           }
 
-          // Gradual "de menos a más" Mom speed ramp escalating strongly across Phases 1 -> 2 -> 3!
+          rageShoutTimer = Math.max(0, rageShoutTimer - dt);
+          for (let i = 0; i < course.obstacles.length; i++) {
+            if (course.obstacles[i].broken) {
+              course.obstacles[i].breakTime += dt;
+            }
+          }
+
+          // Gradual "de menos a más" Mom speed ramp!
+          // Phase 1 increased by +15% as requested, plus extra fury speed every time you break something!
+          const rageBonusSpd = Math.min(54, brokenCount * 6);
           const momSpeed =
-            bossPhaseNow === 1
-              ? 148 + (p.x / PHASE_LEN) * 68
+            (bossPhaseNow === 1
+              ? (148 + (p.x / PHASE_LEN) * 68) * 1.15
               : bossPhaseNow === 2
                 ? 212 + ((p.x - PHASE_LEN) / PHASE_LEN) * 42
-                : 244 + ((p.x - PHASE_LEN * 2) / PHASE_LEN) * 38;
-          const momDmg = bossPhaseNow === 1 ? 10 : bossPhaseNow === 2 ? 17 : 24;
+                : 244 + ((p.x - PHASE_LEN * 2) / PHASE_LEN) * 38) + rageBonusSpd;
+          const momDmg = (bossPhaseNow === 1 ? 10 : bossPhaseNow === 2 ? 17 : 24) + Math.min(10, brokenCount);
           mom.x += momSpeed * dt;
-          const maxGap = bossPhaseNow === 3 ? 280 : bossPhaseNow === 2 ? 330 : 410;
+          const maxGap = Math.max(200, (bossPhaseNow === 3 ? 280 : bossPhaseNow === 2 ? 330 : 390) - Math.min(70, brokenCount * 7));
           if (p.x - mom.x > maxGap) mom.x = p.x - maxGap;
-          mom.runCycle += dt * (0.85 + bossPhaseNow * 0.25);
+          mom.runCycle += dt * (0.85 + bossPhaseNow * 0.25 + Math.min(0.45, brokenCount * 0.05));
           mom.pickTimer = Math.max(0, mom.pickTimer - dt);
 
           // Cat + Godzilla scream telegraph BEFORE Mom throws (Phase 3 fires DOUBLE barrages!)
@@ -3235,13 +3308,48 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             const overlapY = p.y < ob.y + ob.h && pTop > ob.y;
             if (overlapX && overlapY && p.invuln <= 0) {
               ob.hit = true;
+              ob.broken = true;
+              ob.breakTime = 0;
+              brokenCount += 1;
               p.hp = Math.max(0, p.hp - Math.round(momDmg * 0.65));
-              p.slowTimer = 1.05;
+              p.slowTimer = 1.0;
               p.invuln = 0.85;
               p.hurtFlash = 0.14;
-              screenShake = 6;
-              sound.hurt(!mutedRef.current, cfg.volume);
-              spawnParticles(ob.x + ob.w / 2, ob.y + ob.h / 2, 7, ob.color, 'spark', 95);
+              screenShake = ob.kind === 'hanging_lamp' ? 11 : 7;
+              // Mom gets angrier and reacts specifically to what you broke!
+              rageShoutTimer = 1.65;
+              rageShoutText =
+                ob.kind === 'hanging_lamp'
+                  ? '¡¡MI LÁMPARA!! 😡'
+                  : ob.kind === 'plant_pot' || ob.kind === 'hanging_pot'
+                    ? '¡¡MI MACETA!! 😡'
+                    : ob.kind === 'chair'
+                      ? '¡¡MI SILLA!! 😡'
+                      : ob.kind === 'bed'
+                        ? '¡¡MI CAMA!! 😡'
+                        : ob.kind === 'christmas_ornament'
+                          ? '¡¡MIS ADORNOS!! 😡'
+                          : '¡¡LOS JUGUETES!! 😡';
+              const cxOb = ob.x + ob.w / 2;
+              const cyOb = ob.y + ob.h / 2;
+              if (ob.kind === 'hanging_lamp') {
+                sound.lampExplode(!mutedRef.current, cfg.volume);
+                spawnParticles(cxOb, cyOb, 16, '#fde047', 'spark', 190);
+                spawnParticles(cxOb, cyOb, 12, '#38bdf8', 'spark', 165);
+                spawnParticles(cxOb, cyOb, 8, '#64748b', 'smoke', 95);
+              } else if (ob.kind === 'christmas_ornament') {
+                sound.lampExplode(!mutedRef.current, cfg.volume);
+                spawnParticles(cxOb, cyOb, 12, '#ef4444', 'spark', 160);
+                spawnParticles(cxOb, cyOb, 10, '#fde047', 'spark', 150);
+              } else if (ob.kind === 'plant_pot' || ob.kind === 'hanging_pot') {
+                sound.objectBreak(!mutedRef.current, cfg.volume);
+                spawnParticles(cxOb, cyOb, 12, '#ea580c', 'dust', 135);
+                spawnParticles(cxOb, cyOb, 8, '#16a34a', 'spark', 110);
+              } else {
+                sound.objectBreak(!mutedRef.current, cfg.volume);
+                spawnParticles(cxOb, cyOb, 10, ob.color, 'spark', 120);
+                spawnParticles(cxOb, cyOb, 6, '#e2e8f0', 'dust', 90);
+              }
             }
           }
 
@@ -3321,11 +3429,12 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             setHud({
               hp: p.hp,
               progress: Math.round(prog * 100),
-              zoneName: getZoneAt(p.x).name,
+              zoneName: 'Casa',
               boosted: p.boostTimer > 0,
               slowed: p.slowTimer > 0,
               momDist: Math.max(0, Math.round((p.x - mom.x) / 10)),
               bossPhase: getBossPhase(p.x),
+              brokenCount,
             });
           }
         }
@@ -3415,14 +3524,23 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               <div className="absolute top-0 bottom-0 left-[33.3%] w-0.5 bg-white/70" />
               <div className="absolute top-0 bottom-0 left-[66.6%] w-0.5 bg-white/70" />
             </div>
-            {(hud.boosted || hud.slowed) && (
-              <span
-                className={`text-[9px] font-pixel ${
-                  hud.boosted ? 'text-[#7dd3fc]' : 'text-[#fca5a5]'
-                }`}
-              >
-                {hud.boosted ? '🥤 ¡ACELERÓN!' : '😵 ¡RALENTIZADO!'}
-              </span>
+            {(hud.boosted || hud.slowed || hud.brokenCount > 0) && (
+              <div className="flex items-center gap-2 flex-wrap">
+                {(hud.boosted || hud.slowed) && (
+                  <span
+                    className={`text-[9px] font-pixel ${
+                      hud.boosted ? 'text-[#7dd3fc]' : 'text-[#fca5a5]'
+                    }`}
+                  >
+                    {hud.boosted ? '🥤 ¡ACELERÓN!' : '😵 ¡RALENTIZADO!'}
+                  </span>
+                )}
+                {hud.brokenCount > 0 && (
+                  <span className="text-[9px] font-pixel text-[#fca5a5]">
+                    💢 Furia +{hud.brokenCount}
+                  </span>
+                )}
+              </div>
             )}
           </div>
         ) : (
