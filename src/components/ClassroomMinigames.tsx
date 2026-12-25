@@ -557,14 +557,14 @@ export const ClassroomMinigamesModal: React.FC<ClassroomMinigamesModalProps> = (
 
   return (
     <div
-      className="absolute inset-0 z-40 flex items-center justify-center bg-[#1b2944]/75 p-4"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-[#1b2944]/75 p-3 sm:p-4 overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label={subjectBadge.title}
     >
-      <div className="w-full max-w-[390px] bg-[#fff9fc] border-[3px] border-[#e68cb0] shadow-[6px_6px_0_rgba(24,18,38,0.45)] overflow-hidden">
-        {/* Pastel Header Bar */}
-        <div className="flex items-center justify-between px-3.5 py-2.5 bg-white border-b-2 border-[#f4cde0]">
+      <div className="w-full max-w-[390px] max-h-[90dvh] flex flex-col bg-[#fff9fc] border-[3px] border-[#e68cb0] shadow-[6px_6px_0_rgba(24,18,38,0.45)] overflow-hidden">
+        {/* Pastel Header Bar (sticky while scrolling) */}
+        <div className="flex items-center justify-between px-3.5 py-2.5 bg-white border-b-2 border-[#f4cde0] shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             {subjectBadge.icon}
             <div className="min-w-0">
@@ -581,14 +581,15 @@ export const ClassroomMinigamesModal: React.FC<ClassroomMinigamesModalProps> = (
               retroAudio.playBack(sfxEnabled, volume);
               onMinimize();
             }}
-            className="min-h-[34px] px-2 bg-[#ffe8f2] text-[#a83b6d] border border-[#e68cb0] font-pixel text-[10px] flex items-center gap-1"
+            className="min-h-[38px] px-2.5 bg-[#ffe8f2] text-[#a83b6d] border border-[#e68cb0] font-pixel text-[10px] flex items-center gap-1 shrink-0"
             title="Minimizar prueba (seguirás en el salón hasta aprobar)"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4" />
             <span>Cerrar</span>
           </button>
         </div>
 
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
         {/* MATH MINIGAME */}
         {subject === 'math' && (
           <div className="p-4 space-y-3">
@@ -831,6 +832,7 @@ export const ClassroomMinigamesModal: React.FC<ClassroomMinigamesModalProps> = (
             )}
           </div>
         )}
+        </div>
       </div>
     </div>
   );

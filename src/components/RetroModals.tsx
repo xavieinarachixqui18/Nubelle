@@ -60,14 +60,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      className="absolute inset-0 z-40 flex items-center justify-center bg-[#ff9ec9]/40 backdrop-blur-[2px] p-5"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-[#ff9ec9]/40 backdrop-blur-[2px] p-3 sm:p-5 overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-modal-title"
     >
-      <div className="w-full max-w-[330px] bg-[#fff9fc] border-[3px] border-[#e68cb0] shadow-[6px_6px_0px_rgba(227,131,173,0.45)]">
-        {/* Retro pixel window header */}
-        <div className="flex items-center justify-between bg-[#f6b3ce] px-2.5 py-1.5 border-b-2 border-[#e68cb0]">
+      <div className="w-full max-w-[340px] max-h-[90dvh] flex flex-col bg-[#fff9fc] border-[3px] border-[#e68cb0] shadow-[6px_6px_0px_rgba(227,131,173,0.45)] overflow-hidden">
+        {/* Retro pixel window header (always visible while scrolling) */}
+        <div className="flex items-center justify-between bg-[#f6b3ce] px-2.5 py-1.5 border-b-2 border-[#e68cb0] shrink-0">
           <div className="flex items-center gap-1.5">
             <MiniPixelHeart color="#7ec8ff" size={14} />
             <MiniPixelHeart color="#d4b3ff" size={14} />
@@ -83,14 +83,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Cerrar configuración"
-            className="min-w-[32px] min-h-[32px] flex items-center justify-center bg-[#fdebf2] border border-[#e68cb0] text-[#d96c98] hover:bg-white active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#d96c98]"
+            className="min-w-[38px] min-h-[38px] flex items-center justify-center bg-[#fdebf2] border border-[#e68cb0] text-[#d96c98] hover:bg-white active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#d96c98]"
           >
             <X className="w-4 h-4 stroke-[2.5]" />
           </button>
         </div>
 
-        {/* Settings body */}
-        <div className="p-4 space-y-4 font-body text-[#7b435c]">
+        {/* Scrollable settings body */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-4 font-body text-[#7b435c]">
           {/* Music toggle */}
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -314,13 +314,13 @@ export const ExitConfirmModal: React.FC<ExitModalProps> = ({
 
   return (
     <div
-      className="absolute inset-0 z-40 flex items-center justify-center bg-[#ff9ec9]/40 backdrop-blur-[2px] p-5"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-[#ff9ec9]/40 backdrop-blur-[2px] p-3 sm:p-5 overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-labelledby="exit-modal-title"
     >
-      <div className="w-full max-w-[290px] bg-[#fff9fc] border-[3px] border-[#e68cb0] shadow-[6px_6px_0px_rgba(227,131,173,0.45)]">
-        <div className="flex items-center justify-between bg-[#f6b3ce] px-2.5 py-1.5 border-b-2 border-[#e68cb0]">
+      <div className="w-full max-w-[300px] max-h-[90dvh] flex flex-col bg-[#fff9fc] border-[3px] border-[#e68cb0] shadow-[6px_6px_0px_rgba(227,131,173,0.45)] overflow-hidden">
+        <div className="flex items-center justify-between bg-[#f6b3ce] px-2.5 py-1.5 border-b-2 border-[#e68cb0] shrink-0">
           <div className="flex items-center gap-1.5">
             <MiniPixelHeart color="#7ec8ff" size={14} />
             <MiniPixelHeart color="#d4b3ff" size={14} />
@@ -330,13 +330,13 @@ export const ExitConfirmModal: React.FC<ExitModalProps> = ({
             type="button"
             onClick={onCancel}
             aria-label="Cerrar"
-            className="min-w-[30px] min-h-[30px] flex items-center justify-center bg-[#fdebf2] border border-[#e68cb0] text-[#d96c98] hover:bg-white active:scale-95 transition-transform"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center bg-[#fdebf2] border border-[#e68cb0] text-[#d96c98] hover:bg-white active:scale-95 transition-transform"
           >
             <X className="w-4 h-4 stroke-[2.5]" />
           </button>
         </div>
 
-        <div className="px-5 py-6 text-center space-y-5">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-6 text-center space-y-5">
           <p
             id="exit-modal-title"
             className="font-pixel text-2xl text-[#e27ca6] tracking-wide"
@@ -379,13 +379,13 @@ export const UpdateAvailableModal: React.FC<UpdateAvailableModalProps> = ({
 
   return (
     <div
-      className="absolute inset-0 z-50 flex items-center justify-center bg-[#ff9ec9]/45 p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#ff9ec9]/45 p-3 sm:p-5 overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-labelledby="update-modal-title"
     >
-      <div className="w-full max-w-[320px] bg-[#fff9fc] border-[3px] border-[#e68cb0] shadow-[6px_6px_0px_rgba(227,131,173,0.45)]">
-        <div className="flex items-center justify-between bg-[#f6b3ce] px-2.5 py-1.5 border-b-2 border-[#e68cb0]">
+      <div className="w-full max-w-[320px] max-h-[90dvh] flex flex-col bg-[#fff9fc] border-[3px] border-[#e68cb0] shadow-[6px_6px_0px_rgba(227,131,173,0.45)] overflow-hidden">
+        <div className="flex items-center justify-between bg-[#f6b3ce] px-2.5 py-1.5 border-b-2 border-[#e68cb0] shrink-0">
           <div className="flex items-center gap-1.5">
             <MiniPixelHeart color="#7ec8ff" size={14} />
             <MiniPixelHeart color="#d4b3ff" size={14} />
@@ -401,13 +401,13 @@ export const UpdateAvailableModal: React.FC<UpdateAvailableModalProps> = ({
             type="button"
             onClick={onDismiss}
             aria-label="Cerrar aviso de actualización"
-            className="min-w-[30px] min-h-[30px] flex items-center justify-center bg-[#fdebf2] border border-[#e68cb0] text-[#d96c98] hover:bg-white active:scale-95 transition-transform"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center bg-[#fdebf2] border border-[#e68cb0] text-[#d96c98] hover:bg-white active:scale-95 transition-transform"
           >
             <X className="w-4 h-4 stroke-[2.5]" />
           </button>
         </div>
 
-        <div className="px-5 py-5 text-center space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-5 text-center space-y-4">
           <div className="space-y-1.5">
             <p className="font-pixel text-xl text-[#e27ca6] tracking-wide">
               ¡Nueva versión lista!

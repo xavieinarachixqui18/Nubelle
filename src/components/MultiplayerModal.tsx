@@ -31,6 +31,9 @@ interface MultiplayerModalProps {
   sfxEnabled: boolean;
   hapticsEnabled: boolean;
   volume: number;
+  onlineLobbyOnly?: boolean;
+  soloCharacterOnly?: boolean;
+  onGoToHomeLobby?: () => void;
   onConfirm: (config: GameSessionConfig) => void;
   onClose: () => void;
 }
@@ -232,11 +235,20 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   sfxEnabled,
   hapticsEnabled,
   volume,
+  onlineLobbyOnly = false,
+  soloCharacterOnly = false,
+  onGoToHomeLobby,
   onConfirm,
   onClose,
 }) => {
   const [mode, setMode] = useState<MultiplayerMode>(
-    initialConfig.mode === 'online' ? 'online' : 'solo'
+    onlineLobbyOnly
+      ? 'online'
+      : soloCharacterOnly
+        ? 'solo'
+        : initialConfig.mode === 'online'
+          ? 'online'
+          : 'solo'
   );
   const [gameMode, setGameMode] = useState<MultiplayerGameId>(
     initialConfig.gameMode || 'free'
@@ -261,7 +273,15 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    setMode(initialConfig.mode === 'online' ? 'online' : 'solo');
+    setMode(
+      onlineLobbyOnly
+        ? 'online'
+        : soloCharacterOnly
+          ? 'solo'
+          : initialConfig.mode === 'online'
+            ? 'online'
+            : 'solo'
+    );
     setGameMode(initialConfig.gameMode || 'free');
     setTrackTheme(initialConfig.kartTrackTheme || 'volcano');
     setP1Name(initialConfig.p1Name || 'Nubelle');
@@ -317,12 +337,12 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#23142e]/65 p-3"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-[#23142e]/65 p-2 sm:p-4 overflow-hidden"
       role="dialog"
       aria-modal="true"
-      aria-label="Modo de Juego y Personajes"
+      aria-label={onlineLobbyOnly ? 'Lobby Multijugador en Línea' : soloCharacterOnly ? 'Cambiar Personaje' : 'Modo de Juego y Personajes'}
     >
-      <div className="w-full max-w-[400px] max-h-[90dvh] flex flex-col bg-[#fff7fb] border-[3px] border-[#e68cb0] shadow-[6px_6px_0_rgba(217,108,152,0.45)] overflow-hidden">
+      <div className="w-full max-w-[420px] max-h-[90dvh] flex flex-col bg-[#fff7fb] border-[3px] border-[#e68cb0] shadow-[6px_6px_0_rgba(217,108,152,0.45)] overflow-hidden">
         {/* Top Rainbow Strip */}
         <div className="h-2 w-full flex shrink-0">
           <div className="flex-1 bg-[#ff7fa8]" />
@@ -333,12 +353,16 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
           <div className="flex-1 bg-[#c599ff]" />
         </div>
 
-        {/* Header */}
+        {/* Sticky Header (X always visible on mobile) */}
         <div className="flex items-center justify-between px-3.5 py-2.5 bg-white border-b-2 border-[#f4cde0] shrink-0">
-          <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-[#d94884]" />
-            <h2 className="font-pixel text-sm text-[#c84d82]">
-              Multijugador y Personajes
+          <div className="flex items-center gap-2 min-w-0">
+            <Users className="w-4 h-4 text-[#d94884] shrink-0" />
+            <h2 className="font-pixel text-sm text-[#c84d82] truncate">
+              {onlineLobbyOnly
+                ? 'Lobby Multijugador en Línea'
+                : soloCharacterOnly
+                  ? 'Personaje y Nombre'
+                  : 'Multijugador y Personajes'}
             </h2>
           </div>
           <button
@@ -348,14 +372,15 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
               onClose();
             }}
             aria-label="Cerrar menú multijugador"
-            className="min-h-[36px] min-w-[36px] bg-[#ffe8f2] text-[#c84d82] border border-[#e68cb0] flex items-center justify-center"
+            className="min-h-[40px] min-w-[40px] bg-[#ffe8f2] text-[#c84d82] border border-[#e68cb0] flex items-center justify-center shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4 stroke-[2.5]" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
-          {/* Mode Tabs (1 Jugador & Multijugador only) */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 space-y-3.5">
+          {/* Mode Tabs (hidden when opened straight into unified Home Lobby or in-game Character Picker) */}
+          {!onlineLobbyOnly && !soloCharacterOnly && (
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -389,6 +414,22 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
               <span>Multijugador</span>
             </button>
           </div>
+          )}
+
+          {soloCharacterOnly && onGoToHomeLobby && (
+            <button
+              type="button"
+              onClick={() => {
+                tapFeedback();
+                onClose();
+                onGoToHomeLobby();
+              }}
+              className="w-full min-h-[44px] px-3 bg-[#e6f5ff] hover:bg-[#d2ecff] border-2 border-[#3d8fd1] font-pixel text-[11px] text-[#14446e] flex items-center justify-center gap-2 active:scale-95 transition-transform"
+            >
+              <Globe className="w-4 h-4" />
+              <span>Ir al Lobby en línea (desde Home)</span>
+            </button>
+          )}
 
           {/* Player Name & Character */}
           <div className="p-2.5 bg-white border-2 border-[#f2c4da] space-y-2.5">
@@ -704,7 +745,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
               className="w-full min-h-[44px] bg-[#f6b3ce] hover:bg-[#f29ec1] border-2 border-[#d96c98] shadow-[3px_3px_0_rgba(217,108,152,0.45)] font-pixel text-sm text-white flex items-center justify-center gap-2 active:scale-95 transition-transform"
             >
               <Play className="w-4 h-4 fill-white" />
-              <span>¡Entrar a la Academia!</span>
+              <span>{soloCharacterOnly ? 'Guardar Personaje' : '¡Entrar a la Academia!'}</span>
             </button>
           </div>
         )}

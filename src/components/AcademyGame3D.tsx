@@ -21797,8 +21797,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               retroAudio.playClick(sfxEnabled, volume);
               setMpModalOpen(true);
             }}
-            aria-label="Multijugador y personaje"
-            title="Multijugador Local / En Línea y Personaje"
+            aria-label="Cambiar personaje o ir al Lobby"
+            title="Personaje (Multijugador en línea desde Home)"
             className={`min-h-[42px] min-w-[40px] px-1.5 border-2 shadow-[3px_3px_0_rgba(227,131,173,0.45)] flex items-center justify-center active:scale-95 transition-transform ${
               sessionConfig.mode !== 'solo'
                 ? 'bg-[#dff2ff] border-[#3d8fd1] text-[#1b568a]'
@@ -24926,26 +24926,27 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       {/* Interactive Campus Map Overlay */}
       {mapOpen && (
         <div
-          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/70 p-4"
+          className="fixed inset-0 z-30 flex items-center justify-center bg-[#1b2944]/70 p-2 sm:p-4 overflow-hidden"
           role="dialog"
           aria-modal="true"
           aria-label="Mapa de Academia Arcoíris"
         >
-          <div className="w-full max-w-[360px] bg-[#14233c] border-[3px] border-[#8bb4e8] shadow-[6px_6px_0_rgba(0,0,0,0.4)] p-3 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="font-pixel text-sm text-white">
+          <div className="w-full max-w-[380px] max-h-[90dvh] flex flex-col bg-[#14233c] border-[3px] border-[#8bb4e8] shadow-[6px_6px_0_rgba(0,0,0,0.4)] overflow-hidden">
+            <div className="flex items-center justify-between px-3 py-2.5 border-b border-[#2c4a7a] shrink-0">
+              <span className="font-pixel text-sm text-white truncate">
                 Mapa · Academia Arcoíris
               </span>
               <button
                 type="button"
                 onClick={() => setMapOpen(false)}
-                className="min-h-[36px] min-w-[36px] bg-[#21385e] text-white border border-[#5f8ac4] flex items-center justify-center"
+                className="min-h-[38px] min-w-[38px] bg-[#21385e] text-white border border-[#5f8ac4] flex items-center justify-center shrink-0"
                 aria-label="Cerrar mapa"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-3">
             <p className="font-body text-xs text-[#b5d2f7]">
               Toca cualquier edificio para ir directo a su puerta:
             </p>
@@ -25157,6 +25158,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 <span>Reparar ({brokenCount} rotos)</span>
               </button>
             )}
+            </div>
           </div>
         </div>
       )}
@@ -25164,27 +25166,27 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       {/* OXXO Convenience Store Modal (Food, Pets, Cloud, Backpack & Accessories) */}
       {shopOpen && (
         <div
-          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/75 p-3"
+          className="fixed inset-0 z-30 flex items-center justify-center bg-[#1b2944]/75 p-2 sm:p-3 overflow-hidden"
           role="dialog"
           aria-modal="true"
           aria-label="Tienda OXXO"
         >
-          <div className="w-full max-w-[410px] max-h-[88vh] flex flex-col bg-[#fffaf5] border-[3px] border-[#d92128] shadow-[6px_6px_0_rgba(160,20,25,0.45)] overflow-hidden">
-            <div className="h-2.5 w-full flex">
+          <div className="w-full max-w-[410px] max-h-[90dvh] flex flex-col bg-[#fffaf5] border-[3px] border-[#d92128] shadow-[6px_6px_0_rgba(160,20,25,0.45)] overflow-hidden">
+            <div className="h-2.5 w-full flex shrink-0">
               <div className="flex-1 bg-[#d92128]" />
               <div className="flex-1 bg-[#ffde00]" />
               <div className="flex-1 bg-[#d92128]" />
               <div className="flex-1 bg-[#ffde00]" />
             </div>
 
-            <div className="flex items-center justify-between px-3.5 py-2.5 border-b-2 border-[#f2c9ca] bg-[#d92128]">
-              <div className="flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4 text-[#ffde00]" />
-                <span className="font-pixel text-sm text-[#ffde00] tracking-wide">
+            <div className="flex items-center justify-between px-3.5 py-2.5 border-b-2 border-[#f2c9ca] bg-[#d92128] shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShoppingBag className="w-4 h-4 text-[#ffde00] shrink-0" />
+                <span className="font-pixel text-sm text-[#ffde00] tracking-wide truncate">
                   OXXO · Caja 1
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <span className="px-2 py-0.5 bg-white border-2 border-[#ffde00] font-pixel text-xs text-[#b8161d]">
                   ♡ {economy.coins}
                 </span>
@@ -25194,7 +25196,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     retroAudio.playBack(sfxEnabled, volume);
                     setShopOpen(false);
                   }}
-                  className="min-h-[34px] min-w-[34px] bg-[#ffde00] text-[#8a0d12] border border-white flex items-center justify-center"
+                  className="min-h-[38px] min-w-[38px] bg-[#ffde00] text-[#8a0d12] border border-white flex items-center justify-center shrink-0"
                   aria-label="Cerrar OXXO"
                 >
                   <X className="w-4 h-4" />
@@ -25202,13 +25204,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               </div>
             </div>
 
-            <div className="px-3.5 py-2 bg-[#fff2cc] border-b border-[#ebd07f] flex items-center justify-between gap-2">
+            <div className="px-3.5 py-2 bg-[#fff2cc] border-b border-[#ebd07f] flex items-center justify-between gap-2 shrink-0">
               <p className="font-body text-xs text-[#593300]">
                 <strong className="text-[#c7161d]">Don Beto (OXXO):</strong> ¡Buenas! Pase a Caja 1, <span className="underline font-bold">Caja 2 está CERRADA</span>.
               </p>
             </div>
 
-            <div className="flex gap-1 px-2.5 py-2 bg-[#ffe9e9] border-b border-[#f0c0c2] overflow-x-auto">
+            <div className="flex gap-1 px-2.5 py-2 bg-[#ffe9e9] border-b border-[#f0c0c2] overflow-x-auto shrink-0">
               {(
                 [
                   { id: 'food', label: '🍔 Comida' },
@@ -25236,7 +25238,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               ))}
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3 space-y-2">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-2">
               {shopTab === 'food' &&
                 OXXO_FOOD_CATALOG.map((food) => {
                   const canAfford = economy.coins >= food.price;
@@ -25498,25 +25500,26 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       {/* Talk & Window-Breaking Duel Modal */}
       {talkModalTarget && (
         <div
-          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/70 p-4"
+          className="fixed inset-0 z-30 flex items-center justify-center bg-[#1b2944]/70 p-2 sm:p-4 overflow-hidden"
           role="dialog"
           aria-modal="true"
           aria-label="Hablar con jugador"
         >
-          <div className="w-full max-w-[340px] max-h-[84vh] overflow-y-auto bg-[#fff9fc] border-[3px] border-[#3d8fd1] shadow-[6px_6px_0_rgba(30,90,150,0.4)] p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="font-pixel text-sm text-[#174875]">
+          <div className="w-full max-w-[360px] max-h-[90dvh] flex flex-col bg-[#fff9fc] border-[3px] border-[#3d8fd1] shadow-[6px_6px_0_rgba(30,90,150,0.4)] overflow-hidden">
+            <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#eef6ff] border-b border-[#8bc5f5] shrink-0">
+              <span className="font-pixel text-sm text-[#174875] truncate">
                 💬 {talkModalTarget.name}
               </span>
               <button
                 type="button"
                 onClick={() => setTalkModalTarget(null)}
-                className="min-h-[32px] min-w-[32px] bg-[#eef6ff] border border-[#8bc5f5] text-[#174875] flex items-center justify-center"
+                className="min-h-[38px] min-w-[38px] bg-white border border-[#8bc5f5] text-[#174875] flex items-center justify-center shrink-0"
                 aria-label="Cerrar"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3">
             <p className="font-body text-xs text-[#2e4866] leading-relaxed">
               &ldquo;¡Hola {sessionConfig.p1Name}! ¿Listo para explorar la escuela o hacer un reto divertido?&rdquo;
             </p>
@@ -25682,6 +25685,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   50 plataformas giratorias con formas, checkpoints y nube voladora por 1m30s.
                 </span>
               </button>
+            </div>
             </div>
           </div>
         </div>
@@ -26498,13 +26502,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       {/* Options Modal (Day Cycle, Weather, Resolution & Music) */}
       {optionsOpen && (
         <div
-          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/75 p-4"
+          className="fixed inset-0 z-30 flex items-center justify-center bg-[#1b2944]/75 p-2 sm:p-4 overflow-hidden"
           role="dialog"
           aria-modal="true"
           aria-label="Opciones del juego"
         >
-          <div className="w-full max-w-[350px] bg-[#fff9fc] border-[3px] border-[#e68cb0] shadow-[6px_6px_0_rgba(217,108,152,0.45)] p-4 space-y-3">
-            <div className="flex items-center justify-between">
+          <div className="w-full max-w-[360px] max-h-[90dvh] flex flex-col bg-[#fff9fc] border-[3px] border-[#e68cb0] shadow-[6px_6px_0_rgba(217,108,152,0.45)] overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-2.5 bg-[#ffeef6] border-b border-[#f2c4da] shrink-0">
               <span className="font-pixel text-sm text-[#c84d82] flex items-center gap-1.5">
                 <Settings className="w-4 h-4" /> Opciones
               </span>
@@ -26514,12 +26518,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   retroAudio.playBack(sfxEnabled, volume);
                   setOptionsOpen(false);
                 }}
-                className="min-h-[32px] min-w-[32px] bg-[#ffe8f2] border border-[#e68cb0] text-[#c84d82] flex items-center justify-center"
+                className="min-h-[38px] min-w-[38px] bg-white border border-[#e68cb0] text-[#c84d82] flex items-center justify-center shrink-0"
                 aria-label="Cerrar opciones"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3">
 
             <div className="space-y-1.5">
               <p className="font-pixel text-[11px] text-[#7a2c53]">Ciclo del día</p>
@@ -26620,6 +26626,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               {musicEnabled ? <Music className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
               <span>{musicEnabled ? 'Música: Encendida' : 'Música: Apagada'}</span>
             </button>
+            </div>
           </div>
         </div>
       )}
@@ -26627,13 +26634,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       {/* Backpack Modal (Rainbow Tomato Backpack · Pets & Food) */}
       {backpackOpen && (
         <div
-          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/75 p-4"
+          className="fixed inset-0 z-30 flex items-center justify-center bg-[#1b2944]/75 p-2 sm:p-4 overflow-hidden"
           role="dialog"
           aria-modal="true"
           aria-label="Mochila Arcoíris Tomate"
         >
-          <div className="w-full max-w-[390px] max-h-[86vh] flex flex-col bg-[#fffaf5] border-[3px] border-[#ff5d3a] shadow-[6px_6px_0_rgba(200,60,30,0.4)] overflow-hidden">
-            <div className="h-2.5 w-full flex">
+          <div className="w-full max-w-[390px] max-h-[90dvh] flex flex-col bg-[#fffaf5] border-[3px] border-[#ff5d3a] shadow-[6px_6px_0_rgba(200,60,30,0.4)] overflow-hidden">
+            <div className="h-2.5 w-full flex shrink-0">
               <div className="flex-1 bg-[#ff477e]" />
               <div className="flex-1 bg-[#ff9f1c]" />
               <div className="flex-1 bg-[#ffea00]" />
@@ -26642,7 +26649,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               <div className="flex-1 bg-[#a855f7]" />
             </div>
 
-            <div className="flex items-center justify-between px-3.5 py-2.5 bg-white border-b-2 border-[#f5c7b8]">
+            <div className="flex items-center justify-between px-3.5 py-2.5 bg-white border-b-2 border-[#f5c7b8] shrink-0">
               <span className="font-pixel text-sm text-[#c4341d] flex items-center gap-1.5">
                 <Backpack className="w-4 h-4" /> Mochila Tomate
               </span>
@@ -26652,14 +26659,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   retroAudio.playBack(sfxEnabled, volume);
                   setBackpackOpen(false);
                 }}
-                className="min-h-[32px] min-w-[32px] bg-[#ffeae5] border border-[#ff7c61] text-[#c4341d] flex items-center justify-center"
+                className="min-h-[38px] min-w-[38px] bg-[#ffeae5] border border-[#ff7c61] text-[#c4341d] flex items-center justify-center shrink-0"
                 aria-label="Cerrar mochila"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 space-y-3">
               {/* Health Summary */}
               <div className="grid grid-cols-2 gap-2">
                 <div className="p-2 bg-white border-2 border-[#ff8fa3]">
@@ -26842,13 +26849,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       {/* All-Minigames Solo vs AI Menu Modal */}
       {minigamesOpen && (
         <div
-          className="absolute inset-0 z-30 flex items-center justify-center bg-[#1b2944]/75 p-4"
+          className="fixed inset-0 z-30 flex items-center justify-center bg-[#1b2944]/75 p-2 sm:p-4 overflow-hidden"
           role="dialog"
           aria-modal="true"
           aria-label="Menú de minijuegos"
         >
-          <div className="w-full max-w-[390px] max-h-[86vh] flex flex-col bg-[#fff9fc] border-[3px] border-[#d94884] shadow-[6px_6px_0_rgba(217,72,132,0.45)] overflow-hidden">
-            <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#ffe9f4] border-b-2 border-[#f2c4da]">
+          <div className="w-full max-w-[390px] max-h-[90dvh] flex flex-col bg-[#fff9fc] border-[3px] border-[#d94884] shadow-[6px_6px_0_rgba(217,72,132,0.45)] overflow-hidden">
+            <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#ffe9f4] border-b-2 border-[#f2c4da] shrink-0">
               <span className="font-pixel text-sm text-[#a83065] flex items-center gap-1.5">
                 <Gamepad2 className="w-4 h-4" /> Minijuegos (Solo vs IA)
               </span>
@@ -26858,14 +26865,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   retroAudio.playBack(sfxEnabled, volume);
                   setMinigamesOpen(false);
                 }}
-                className="min-h-[32px] min-w-[32px] bg-white border border-[#e68cb0] text-[#c84d82] flex items-center justify-center"
+                className="min-h-[38px] min-w-[38px] bg-white border border-[#e68cb0] text-[#c84d82] flex items-center justify-center shrink-0"
                 aria-label="Cerrar menú de minijuegos"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3 space-y-2">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-2">
               {/* Choose 0 / 1 / 2 Smart Robot Bots (Robotina & Alfa-5 ONLY) for ALL minigames */}
               <div className="p-2 bg-[#f1f5f9] border-2 border-[#64748b] flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -27152,13 +27159,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   setParkLobbyOpen(false);
                   setParkStartPromptOpen(false);
                 }}
-                className="min-h-[34px] min-w-[34px] bg-[#ffe8f2] text-[#c84d82] border border-[#e68cb0] flex items-center justify-center"
+                className="min-h-[38px] min-w-[38px] bg-[#ffe8f2] text-[#c84d82] border border-[#e68cb0] flex items-center justify-center shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 space-y-3">
               {/* 4 Chair Seats */}
               <div className="grid grid-cols-2 gap-2">
                 {OXXO_PARK_SEATS.map((s) => {
@@ -27574,16 +27581,18 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         />
       )}
 
-      {/* Multiplayer Mode & Character Switcher Modal */}
+      {/* In-Game Character Picker (Online multiplayer unified via Home Lobby) */}
       <MultiplayerModal
         isOpen={mpModalOpen}
         initialConfig={sessionConfig}
+        soloCharacterOnly={true}
+        onGoToHomeLobby={onBackHome}
         sfxEnabled={sfxEnabled}
         hapticsEnabled={hapticsEnabled}
         volume={volume}
         onConfirm={(nextCfg) => {
           setMpModalOpen(false);
-          onUpdateSession(nextCfg);
+          onUpdateSession({ ...sessionConfig, p1Name: nextCfg.p1Name, p1Character: nextCfg.p1Character, p1TurnoColor: nextCfg.p1TurnoColor });
         }}
         onClose={() => setMpModalOpen(false)}
       />

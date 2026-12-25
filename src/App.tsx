@@ -580,7 +580,7 @@ export default function App() {
                 }}
                 className="min-h-[44px] px-3.5 bg-[#e6f5ff]/95 hover:bg-white border-2 border-[#6cb0e8] shadow-[3px_3px_0_rgba(108,176,232,0.45)] font-pixel text-xs text-[#1c5182] tracking-wide active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#2e7ec2]"
               >
-                Multijugador 2J/Online
+                Multijugador en línea
               </button>
 
               <button
@@ -634,7 +634,8 @@ export default function App() {
 
             <MultiplayerModal
               isOpen={mpOpen}
-              initialConfig={sessionConfig}
+              initialConfig={{ ...sessionConfig, mode: 'online' }}
+              onlineLobbyOnly={true}
               sfxEnabled={settings.sfx}
               hapticsEnabled={settings.haptics}
               volume={settings.volume}
@@ -644,14 +645,10 @@ export default function App() {
                   activeMpClient.close();
                   setActiveMpClient(null);
                 }
-                setSessionConfig(nextCfg);
+                setSessionConfig({ ...nextCfg, mode: 'online' });
                 setMpOpen(false);
                 void syncScreenOrientation('landscape');
-                if (nextCfg.mode === 'online' || nextCfg.mode === 'local') {
-                  setPhase('MP_LOBBY');
-                } else {
-                  setPhase('MOSAIC_TRANSITION');
-                }
+                setPhase('MP_LOBBY');
               }}
               onClose={() => setMpOpen(false)}
             />
@@ -719,15 +716,7 @@ export default function App() {
             existingOnlineClient={activeMpClient}
             onUpdateSession={(nextCfg) => {
               registerGesture();
-              if (activeMpClient) {
-                activeMpClient.close();
-                setActiveMpClient(null);
-              }
               setSessionConfig(nextCfg);
-              if (nextCfg.mode === 'online' || nextCfg.mode === 'local') {
-                void syncScreenOrientation('landscape');
-                setPhase('MP_LOBBY');
-              }
             }}
             musicEnabled={settings.music}
             onToggleMusic={() =>
