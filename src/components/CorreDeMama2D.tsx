@@ -34,6 +34,7 @@ export interface CorreDeMama2DProps {
   }) => void;
   onSendWin?: () => void;
   onWinReward?: () => void;
+  onOpenNivel2?: () => void;
   onClose: () => void;
 }
 
@@ -814,6 +815,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
   onSendState,
   onSendWin,
   onWinReward,
+  onOpenNivel2,
   onClose,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -5281,6 +5283,16 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               Saltar ⏭
             </button>
           )}
+          {onOpenNivel2 && (
+            <button
+              type="button"
+              onClick={onOpenNivel2}
+              className="px-2.5 py-2 bg-[#1d4ed8]/90 hover:bg-[#2563eb] border border-[#93c5fd] font-pixel text-[10px] text-white rounded-lg"
+              aria-label="Ir a Nivel 2: Corre de Papá 3D"
+            >
+              Nivel 2: Papá 3D ▶
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setLayoutMode((m) => (m === 2 ? 4 : 2))}
@@ -5407,7 +5419,16 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
                 ? 'Le mostraste tu dibujo a mamá y se puso feliz otra vez. ¡Ganaste +120 monedas!'
                 : 'La chancla fue más rápida esta vez. ¡Toma refresco y pizza para llegar al dibujo!'}
             </p>
-            <div className="flex gap-2 justify-center pt-1">
+            <div className="flex flex-wrap gap-2 justify-center pt-1">
+              {phase === 'victory' && onOpenNivel2 && (
+                <button
+                  type="button"
+                  onClick={onOpenNivel2}
+                  className="w-full min-h-[46px] bg-gradient-to-r from-[#1d4ed8] via-[#2563eb] to-[#38bdf8] hover:brightness-110 border-2 border-white rounded-xl font-pixel text-xs text-white"
+                >
+                  Nivel 2: Papá 3D ▶
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => restartRef.current()}

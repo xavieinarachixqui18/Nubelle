@@ -128,6 +128,7 @@ import {
   CorreDeMama2D,
   type CorreMamaRemotePeer,
 } from './CorreDeMama2D';
+import { CorreDePapa3D } from './CorreDePapa3D';
 
 type PowerUpId = 'highJump' | 'superSpeed' | 'tinyMode';
 type ShopItemId = NubelleAccessoryId | 'speedBoost' | PowerUpId;
@@ -2019,6 +2020,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const fightRemoteActionQueueRef = useRef<FightActionPayload[]>([]);
   const fightAutoInvitedRef = useRef(false);
   const [correMamaOpen, setCorreMamaOpen] = useState(false);
+  const [correPapaOpen, setCorrePapaOpen] = useState(false);
   const correMamaPeersRef = useRef<Record<string, CorreMamaRemotePeer>>({});
   const [kartTrackBreakModal, setKartTrackBreakModal] = useState<{
     trackWinnerName: string;
@@ -27521,11 +27523,50 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             retroAudio.playSuccess(sfxEnabled, volume);
             showToast('💕 ¡Ganaste +120 monedas y 1 galleta en Corre de Mamá!');
           }}
+          onOpenNivel2={() => {
+            setCorreMamaOpen(false);
+            setCorrePapaOpen(true);
+          }}
           onClose={() => {
             if (sessionConfig.mode === 'online') {
               onlineClientRef.current?.sendCorreMamaStop();
             }
             setCorreMamaOpen(false);
+          }}
+        />
+      )}
+
+      {/* Corre de Papá 3D Side-View Level 2 Minigame Overlay */}
+      {correPapaOpen && (
+        <CorreDePapa3D
+          playerName={sessionConfig.p1Name}
+          p1Character={sessionConfig.p1Character}
+          p2Character={sessionConfig.p2Character}
+          p2Name={sessionConfig.p2Name}
+          isOnline={sessionConfig.mode === 'online'}
+          sfxEnabled={sfxEnabled}
+          volume={volume}
+          remotePeersRef={correMamaPeersRef}
+          onSendState={(state) => onlineClientRef.current?.sendCorreMamaState(state)}
+          onSendWin={() => onlineClientRef.current?.sendCorreMamaWin()}
+          onWinReward={() => {
+            setEconomy((prev) => ({
+              ...prev,
+              coins: prev.coins + 120,
+              rewardCookies: (prev.rewardCookies || 0) + 1,
+            }));
+            retroAudio.playSuccess(sfxEnabled, volume);
+            showToast('🤗 ¡Ganaste +120 monedas y 1 galleta en Nivel 2: Corre de Papá!');
+          }}
+          onSwitchToNivel1={() => {
+            setCorrePapaOpen(false);
+            setCorreMamaOpen(true);
+          }}
+          onClose={() => {
+            if (sessionConfig.mode === 'online') {
+              onlineClientRef.current?.sendCorreMamaStop();
+            }
+            setCorrePapaOpen(false);
           }}
         />
       )}
