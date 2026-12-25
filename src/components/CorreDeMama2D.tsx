@@ -5288,9 +5288,9 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               type="button"
               onClick={onOpenNivel2}
               className="px-2.5 py-2 bg-[#1d4ed8]/90 hover:bg-[#2563eb] border border-[#93c5fd] font-pixel text-[10px] text-white rounded-lg"
-              aria-label="Ir a Nivel 2: Corre de Papá 3D"
+              aria-label="Ir a Nivel 2: Corre de Papá"
             >
-              Nivel 2: Papá 3D ▶
+              Nivel 2: Papá ▶
             </button>
           )}
           <button
@@ -5426,7 +5426,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
                   onClick={onOpenNivel2}
                   className="w-full min-h-[46px] bg-gradient-to-r from-[#1d4ed8] via-[#2563eb] to-[#38bdf8] hover:brightness-110 border-2 border-white rounded-xl font-pixel text-xs text-white"
                 >
-                  Nivel 2: Papá 3D ▶
+                  Nivel 2: Papá ▶
                 </button>
               )}
               <button

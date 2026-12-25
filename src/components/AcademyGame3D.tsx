@@ -128,7 +128,7 @@ import {
   CorreDeMama2D,
   type CorreMamaRemotePeer,
 } from './CorreDeMama2D';
-import { CorreDePapa3D } from './CorreDePapa3D';
+import { CorreDePapa2D } from './CorreDePapa2D';
 
 type PowerUpId = 'highJump' | 'superSpeed' | 'tinyMode';
 type ShopItemId = NubelleAccessoryId | 'speedBoost' | PowerUpId;
@@ -27536,9 +27536,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         />
       )}
 
-      {/* Corre de Papá 3D Side-View Level 2 Minigame Overlay */}
+      {/* Corre de Papá 2D Low-Light Pre-Lit Level 2 Minigame Overlay */}
       {correPapaOpen && (
-        <CorreDePapa3D
+        <CorreDePapa2D
           playerName={sessionConfig.p1Name}
           p1Character={sessionConfig.p1Character}
           p2Character={sessionConfig.p2Character}
