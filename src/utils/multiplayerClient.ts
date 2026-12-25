@@ -279,6 +279,9 @@ export interface OnlineClientCallbacks {
     hp: number;
     ducking: boolean;
     boosted: boolean;
+    botCount?: 0 | 1 | 2;
+    botCountUpdatedAt?: number;
+    floor?: 1 | 2;
   }) => void;
   onCorreMamaWin?: (payload: { winnerName: string }) => void;
   onCorreMamaEnded?: (payload: { byId: string; byName: string }) => void;
@@ -3794,6 +3797,15 @@ export class OnlineRoomClient {
         hp: Number(msg.hp) || 100,
         ducking: Boolean(msg.ducking),
         boosted: Boolean(msg.boosted),
+        botCount:
+          msg.botCount === 0 || msg.botCount === 1 || msg.botCount === 2
+            ? msg.botCount
+            : undefined,
+        botCountUpdatedAt:
+          typeof msg.botCountUpdatedAt === 'number'
+            ? msg.botCountUpdatedAt
+            : undefined,
+        floor: msg.floor === 2 ? 2 : msg.floor === 1 ? 1 : undefined,
       });
     } else if (kind === 'corre_mama:win') {
       this.callbacks.onCorreMamaWin?.({
@@ -4698,6 +4710,9 @@ export class OnlineRoomClient {
     hp: number;
     ducking: boolean;
     boosted: boolean;
+    botCount?: 0 | 1 | 2;
+    botCountUpdatedAt?: number;
+    floor?: 1 | 2;
   }) {
     this.emitEvent('corre_mama:state', state);
   }

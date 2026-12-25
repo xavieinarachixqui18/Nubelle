@@ -12,6 +12,9 @@ export interface CorreMamaRemotePeer {
   hp: number;
   ducking: boolean;
   boosted: boolean;
+  botCount?: 0 | 1 | 2;
+  botCountUpdatedAt?: number;
+  floor?: 1 | 2;
   updatedAt: number;
 }
 
@@ -31,6 +34,9 @@ export interface CorreDeMama2DProps {
     hp: number;
     ducking: boolean;
     boosted: boolean;
+    botCount?: 0 | 1 | 2;
+    botCountUpdatedAt?: number;
+    floor?: 1 | 2;
   }) => void;
   onSendWin?: () => void;
   onWinReward?: () => void;
@@ -822,6 +828,7 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
   const [phase, setPhase] = useState<'intro' | 'playing' | 'ending' | 'victory' | 'gameover'>('intro');
   const [muted, setMuted] = useState(!sfxEnabled);
   const [layoutMode, setLayoutMode] = useState<2 | 4>(2);
+  const [botCount, setBotCount] = useState<0 | 1 | 2>(0);
   const [hud, setHud] = useState({
     hp: 100,
     progress: 0,
@@ -834,7 +841,9 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
     brokenCount: 0,
     sorryCd: 0,
     playerCount: 2,
-    teamProgress: [] as Array<{ id: string; name: string; progress: number; hp: number; isSelf?: boolean; floor?: 1 | 2 }>,
+    onlineCount: 1,
+    activeBots: 0,
+    teamProgress: [] as Array<{ id: string; name: string; progress: number; hp: number; isSelf?: boolean; isBot?: boolean; floor?: 1 | 2 }>,
   });
 
   // Store ALL changing props & callbacks in refs so the game loop NEVER resets on parent re-render!
@@ -870,9 +879,33 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
   const skipIntroRef = useRef<() => void>(() => {});
   const sorryRef = useRef<() => void>(() => {});
   const layoutModeRef = useRef<2 | 4>(2);
+  const botCountRef = useRef<0 | 1 | 2>(0);
+  const botCountUpdatedAtRef = useRef<number>(0);
+  const lastLocalNetStateRef = useRef<{
+    progress: number;
+    y: number;
+    hp: number;
+    ducking: boolean;
+    boosted: boolean;
+  }>({ progress: 0, y: 0, hp: 100, ducking: false, boosted: false });
   useEffect(() => {
     layoutModeRef.current = layoutMode;
   }, [layoutMode]);
+  const applyLocalBotCount = (next: 0 | 1 | 2) => {
+    const ts = Date.now();
+    botCountRef.current = next;
+    botCountUpdatedAtRef.current = ts;
+    setBotCount(next);
+    if (propsRef.current.isOnline && propsRef.current.onSendState) {
+      propsRef.current.onSendState({
+        character: propsRef.current.p1Character,
+        ...lastLocalNetStateRef.current,
+        botCount: next,
+        botCountUpdatedAt: ts,
+        floor: 1,
+      });
+    }
+  };
 
   useEffect(() => {
     mutedRef.current = muted;
@@ -1008,10 +1041,10 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       vy: 0,
       runCycle: 0.9,
     };
-    // Extra upstairs teammates when running 4-player view offline/filling slots!
+    // Extra upstairs bots (filling slots up to 4 total when online with 2-3 players or offline!)
     const upperBots: Array<{ x: number; y: number; vy: number; offsetX: number; runCycle: number; char: CharacterId; name: string }> = [
-      { x: 165, y: 0, vy: 0, offsetX: -12, runCycle: 0.4, char: 'robotina', name: 'P3' },
-      { x: 102, y: 0, vy: 0, offsetX: -82, runCycle: 1.5, char: 'alfa5', name: 'P4' },
+      { x: 165, y: 0, vy: 0, offsetX: -12, runCycle: 0.4, char: 'robotina', name: 'Bot 1' },
+      { x: 102, y: 0, vy: 0, offsetX: -82, runCycle: 1.5, char: 'alfa5', name: 'Bot 2' },
     ];
     let thrownProps: ThrownProp[] = [];
     let sorryShots: SorryShot[] = [];
@@ -2862,9 +2895,16 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
       const nowMsView = Date.now();
       const activeRemotes = Object.values(remotePeersRef.current)
         .filter((rp) => nowMsView - rp.updatedAt < 5500)
+        .sort((a, b) => a.id.localeCompare(b.id))
         .slice(0, 3);
       const isOnlineMulti = cfg.isOnline && activeRemotes.length >= 1;
-      const activeSlotCount = isOnlineMulti ? Math.min(4, 1 + activeRemotes.length) : layoutModeRef.current;
+      const humanSlotCount = isOnlineMulti ? Math.min(4, 1 + activeRemotes.length) : 2;
+      const activeBotCountView = isOnlineMulti
+        ? Math.min(botCountRef.current, Math.max(0, 4 - humanSlotCount))
+        : layoutModeRef.current === 4
+          ? 2
+          : botCountRef.current;
+      const activeSlotCount = Math.min(4, humanSlotCount + activeBotCountView);
       const isFourPlayerView = activeSlotCount >= 3;
       const isMultiView = activeSlotCount >= 2;
       // Zoom camera out by 40% (scale = 1 / 1.4) in 2P / 4P so players can clearly appreciate the wider spacing & 2nd floor!
@@ -3642,12 +3682,12 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
         ctx.restore();
       }
 
-      // Remote co-op players (up to 3 remotes + self = 4 total!) OR friendly teammates (2P / 4P!)
+      // Remote co-op players (up to 3 remotes + self = 4 real online players!) + optional 1 or 2 bots!
       if (activeRemotes.length > 0) {
         activeRemotes.forEach((rp, rIdx) => {
           const rx = rp.progress * TRACK_LEN - camX;
           if (rx > worldLeft - 120 && rx < worldRight + 120) {
-            // Assign P1 & P2 to 1st floor, P3 & P4 to 2nd floor cutaway!
+            // Assign P1 (self) & Remote #1 to 1st floor, Remote #2 & #3 to 2nd floor cutaway!
             const onUpperFloor = isFourPlayerView && rIdx >= 1;
             const floorBaseY = onUpperFloor ? upperGroundY : groundY;
             const rpPose: FighterPose = rp.y > 4 ? 'jump' : rp.ducking ? 'crouch' : 'walk';
@@ -3691,29 +3731,31 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           momPanic,
           0
         );
-        // When previewing/playing 4P offline, render 2 animated teammates racing on the 2nd floor cutaway!
-        if (isFourPlayerView) {
-          upperBots.forEach((ub, i) => {
-            const ux = ub.x - camX;
-            const uPose: FighterPose = ub.y > 4 ? 'jump' : 'walk';
-            drawPlayableKid(
-              ux,
-              upperGroundY - ub.y,
-              ub.char,
-              uPose,
-              0.48,
-              ub.runCycle * 2.1 + i,
-              1,
-              ub.name,
-              false,
-              false,
-              false,
-              ub.y,
-              momPanic,
-              0
-            );
-          });
-        }
+      }
+
+      // Render 1 or 2 bots on the 2nd floor cutaway whenever added (works BOTH online with 2-3 humans AND offline!)
+      if (activeBotCountView > 0) {
+        const botsToDraw = upperBots.slice(0, activeBotCountView);
+        botsToDraw.forEach((ub, i) => {
+          const ux = ub.x - camX;
+          const uPose: FighterPose = ub.y > 4 ? 'jump' : 'walk';
+          drawPlayableKid(
+            ux,
+            upperGroundY - ub.y,
+            ub.char,
+            uPose,
+            0.48,
+            ub.runCycle * 2.1 + i,
+            1,
+            `🤖 ${ub.name}`,
+            false,
+            false,
+            false,
+            ub.y,
+            momPanic,
+            0
+          );
+        });
       }
 
       // Glowing speed-trail ("Estela de velocidad") ribbon + cyan/gold afterimages behind the player!
@@ -4614,8 +4656,28 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
           const nowMSLoop = Date.now();
           const activeRemLoop = Object.values(remotePeersRef.current)
             .filter((rp) => nowMSLoop - rp.updatedAt < 5500)
+            .sort((a, b) => a.id.localeCompare(b.id))
             .slice(0, 3);
-          const slotCountLoop = cfg.isOnline && activeRemLoop.length >= 1 ? Math.min(4, 1 + activeRemLoop.length) : layoutModeRef.current;
+          // Sync shared botCount (Last-Write-Wins) when 2-3 players are online!
+          for (const rp of activeRemLoop) {
+            if (
+              rp.botCount !== undefined &&
+              typeof rp.botCountUpdatedAt === 'number' &&
+              rp.botCountUpdatedAt > botCountUpdatedAtRef.current
+            ) {
+              botCountUpdatedAtRef.current = rp.botCountUpdatedAt;
+              botCountRef.current = rp.botCount;
+              setBotCount(rp.botCount);
+            }
+          }
+          const isOnlineMultiLoop = cfg.isOnline && activeRemLoop.length >= 1;
+          const humanCountLoop = isOnlineMultiLoop ? Math.min(4, 1 + activeRemLoop.length) : 2;
+          const activeBotsLoop = isOnlineMultiLoop
+            ? Math.min(botCountRef.current, Math.max(0, 4 - humanCountLoop))
+            : layoutModeRef.current === 4
+              ? 2
+              : botCountRef.current;
+          const slotCountLoop = Math.min(4, humanCountLoop + activeBotsLoop);
           const wantMultiSpacing = slotCountLoop >= 2;
           const isFourLoop = slotCountLoop >= 3;
           if (wantMultiSpacing !== currentMultiSpacing) {
@@ -5098,16 +5160,22 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             }
           }
 
+          lastLocalNetStateRef.current = {
+            progress: prog,
+            y: p.y,
+            hp: p.hp,
+            ducking: p.ducking,
+            boosted: p.boostTimer > 0,
+          };
           netSyncAccum += dt;
           if (cfg.isOnline && cfg.onSendState && netSyncAccum >= 0.125) {
             netSyncAccum = 0;
             cfg.onSendState({
               character: cfg.p1Character,
-              progress: prog,
-              y: p.y,
-              hp: p.hp,
-              ducking: p.ducking,
-              boosted: p.boostTimer > 0,
+              ...lastLocalNetStateRef.current,
+              botCount: botCountRef.current,
+              botCountUpdatedAt: botCountUpdatedAtRef.current,
+              floor: 1,
             });
           }
 
@@ -5117,8 +5185,10 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
             const nowT = Date.now();
             const activeRemotes = Object.values(remotePeersRef.current)
               .filter((rp) => nowT - rp.updatedAt < 5500)
+              .sort((a, b) => a.id.localeCompare(b.id))
               .slice(0, 3);
-            const teamProgress: Array<{ id: string; name: string; progress: number; hp: number; isSelf?: boolean; floor?: 1 | 2 }> = [
+            const botsShown = upperBots.slice(0, activeBotsLoop);
+            const teamProgress: Array<{ id: string; name: string; progress: number; hp: number; isSelf?: boolean; isBot?: boolean; floor?: 1 | 2 }> = [
               { id: 'self', name: cfg.playerName, progress: Math.round(prog * 100), hp: p.hp, isSelf: true, floor: 1 },
               ...activeRemotes.map((rp, rIdx) => ({
                 id: rp.id,
@@ -5126,6 +5196,17 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
                 progress: Math.round((rp.progress || 0) * 100),
                 hp: Math.round(rp.hp ?? 100),
                 floor: (isFourLoop && rIdx >= 1 ? 2 : 1) as 1 | 2,
+              })),
+              ...(activeRemotes.length === 0
+                ? [{ id: 'buddy', name: cfg.p2Name, progress: Math.round(Math.min(1, buddy.x / TRACK_LEN) * 100), hp: 100, isBot: true, floor: 1 as const }]
+                : []),
+              ...botsShown.map((ub, bi) => ({
+                id: `bot-${bi + 1}`,
+                name: ub.name,
+                progress: Math.round(Math.min(1, ub.x / TRACK_LEN) * 100),
+                hp: 100,
+                isBot: true,
+                floor: 2 as const,
               })),
             ];
             setHud({
@@ -5140,6 +5221,8 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               brokenCount,
               sorryCd: Math.max(0, Number(sorryCd.toFixed(1))),
               playerCount: slotCountLoop,
+              onlineCount: cfg.isOnline ? 1 + activeRemotes.length : 1,
+              activeBots: activeBotsLoop,
               teamProgress,
             });
           }
@@ -5237,15 +5320,19 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               <div className="absolute top-0 bottom-0 left-[50%] w-0.5 bg-white/70" />
             </div>
             {hud.teamProgress.length > 1 && (
-              <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+              <div className="flex items-center gap-1 flex-wrap pt-0.5">
                 {hud.teamProgress.map((tp) => (
                   <span
                     key={tp.id}
                     className={`text-[8px] font-pixel px-1 py-0.5 rounded ${
-                      tp.isSelf ? 'bg-[#ec4899]/70 text-white' : 'bg-white/15 text-[#fde68a]'
+                      tp.isSelf
+                        ? 'bg-[#ec4899]/75 text-white'
+                        : tp.isBot
+                          ? 'bg-[#0284c7]/65 text-[#e0f2fe]'
+                          : 'bg-white/15 text-[#fde68a]'
                     }`}
                   >
-                    {tp.name.slice(0, 6)} {tp.progress}%
+                    {tp.isBot ? '🤖 ' : ''}{tp.name.slice(0, 6)} {tp.floor ? `P${tp.floor} ` : ''}{tp.progress}%
                   </span>
                 ))}
               </div>
@@ -5293,14 +5380,77 @@ export const CorreDeMama2D: React.FC<CorreDeMama2DProps> = ({
               Nivel 2: Papá ▶
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setLayoutMode((m) => (m === 2 ? 4 : 2))}
-            className="px-2.5 py-2 bg-[#1e1b4b]/85 hover:bg-[#312e81] border border-[#7dd3fc]/60 font-pixel text-[10px] text-[#7dd3fc] rounded-lg"
-            aria-label="Cambiar vista entre 2 y 4 jugadores"
-          >
-            {layoutMode === 4 ? '👥 4P (2 Pisos)' : '👥 2P'}
-          </button>
+          {(() => {
+            const maxExtraBots = Math.max(0, 4 - Math.max(2, hud.onlineCount));
+            if (isOnline && hud.onlineCount >= 4) {
+              return (
+                <span className="px-2.5 py-2 bg-[#166534]/85 border border-[#86efac]/70 font-pixel text-[10px] text-[#dcfce7] rounded-lg">
+                  👥 4/4 En línea
+                </span>
+              );
+            }
+            if (isOnline && hud.onlineCount >= 2 && maxExtraBots > 0) {
+              return (
+                <div className="flex items-center gap-1 bg-[#0f172a]/85 border border-[#7dd3fc]/50 rounded-lg p-1">
+                  <button
+                    type="button"
+                    onClick={() => applyLocalBotCount(0)}
+                    className={`px-2 py-1 rounded font-pixel text-[9px] ${
+                      botCount === 0 ? 'bg-[#0284c7] text-white' : 'text-white/75 hover:bg-white/10'
+                    }`}
+                  >
+                    0 Bots
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyLocalBotCount(1)}
+                    className={`px-2 py-1 rounded font-pixel text-[9px] ${
+                      botCount === 1 ? 'bg-[#0284c7] text-white' : 'text-white/75 hover:bg-white/10'
+                    }`}
+                  >
+                    +1 Bot
+                  </button>
+                  {maxExtraBots >= 2 && (
+                    <button
+                      type="button"
+                      onClick={() => applyLocalBotCount(2)}
+                      className={`px-2 py-1 rounded font-pixel text-[9px] ${
+                        botCount === 2 ? 'bg-[#0284c7] text-white' : 'text-white/75 hover:bg-white/10'
+                      }`}
+                    >
+                      +2 Bots
+                    </button>
+                  )}
+                </div>
+              );
+            }
+            return (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = layoutMode === 2 ? 4 : 2;
+                    setLayoutMode(next);
+                    if (next === 2) applyLocalBotCount(0);
+                  }}
+                  className="px-2.5 py-2 bg-[#1e1b4b]/85 hover:bg-[#312e81] border border-[#7dd3fc]/60 font-pixel text-[10px] text-[#7dd3fc] rounded-lg"
+                  aria-label="Cambiar vista entre 2 y 4 jugadores"
+                >
+                  {hud.playerCount >= 4 ? '👥 4P (2 Pisos)' : hud.playerCount === 3 ? '👥 3P (+1 Bot)' : '👥 2P'}
+                </button>
+                {layoutMode === 2 && (
+                  <button
+                    type="button"
+                    onClick={() => applyLocalBotCount(((botCount + 1) % 3) as 0 | 1 | 2)}
+                    className="px-2 py-2 bg-[#0c4a6e]/85 hover:bg-[#0284c7] border border-[#7dd3fc]/60 font-pixel text-[10px] text-[#e0f2fe] rounded-lg"
+                    aria-label="Agregar 1 o 2 bots"
+                  >
+                    {botCount === 0 ? '+Bots' : `🤖 +${botCount}`}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
           <button
             type="button"
             onClick={() => setMuted((m) => !m)}

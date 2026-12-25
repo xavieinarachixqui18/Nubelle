@@ -6719,6 +6719,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               hp: payload.hp,
               ducking: payload.ducking,
               boosted: payload.boosted,
+              botCount: payload.botCount,
+              botCountUpdatedAt: payload.botCountUpdatedAt,
+              floor: payload.floor,
               updatedAt: Date.now(),
             };
           },
