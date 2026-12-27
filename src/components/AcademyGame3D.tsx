@@ -746,6 +746,7 @@ function animateCharacterRig(
   rig.tailGroup.rotation.y = Math.sin(t * (state.isMoving ? 6 : 2.6)) * 0.16;
   rig.starAccessory.rotation.z = Math.sin(t * 2.1) * 0.06;
   rig.updateColorShift?.(t);
+  rig.updatePhysics?.(delta, t, state.isMoving ? 1 : 0);
 
   if (state.isLying) {
     rig.bodyGroup.rotation.x = THREE.MathUtils.damp(
@@ -4896,8 +4897,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       isLocalSplit || isOnline
         ? createNameTagSprite(
             isLocalSplit ? `J1 · ${sessionConfig.p1Name}` : sessionConfig.p1Name,
-            sessionConfig.p1Character === 'turnoman' ? '#240b12' : '#fff7fb',
-            sessionConfig.p1Character === 'turnoman' ? '#ff162c' : '#d94884'
+            sessionConfig.p1Character === 'turnoman'
+              ? '#240b12'
+              : sessionConfig.p1Character === 'algodon'
+                ? '#fdf7ee'
+                : '#fff7fb',
+            sessionConfig.p1Character === 'turnoman'
+              ? '#ff162c'
+              : sessionConfig.p1Character === 'algodon'
+                ? '#8a6238'
+                : '#d94884'
           )
         : null;
     if (p1Tag) nubelle.root.add(p1Tag.sprite);
@@ -5301,13 +5310,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             ? '#240b12'
             : rp.character === 'perrito'
               ? '#f1ecff'
-              : '#eef8ff';
+              : rp.character === 'algodon'
+                ? '#fdf7ee'
+                : '#eef8ff';
         const tagFg =
           rp.character === 'turnoman'
             ? '#ff162c'
             : rp.character === 'perrito'
               ? '#1f2029'
-              : '#2e7ec2';
+              : rp.character === 'algodon'
+                ? '#8a6238'
+                : '#2e7ec2';
         const tag = createNameTagSprite(rp.name, tagBg, tagFg);
         const sleepZzz = createSleepZzzSprite();
         const emoteBubble = createEmoteBubbleSprite();
@@ -5355,13 +5368,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               ? '#240b12'
               : rp.character === 'perrito'
                 ? '#f1ecff'
-                : '#eef8ff';
+                : rp.character === 'algodon'
+                  ? '#fdf7ee'
+                  : '#eef8ff';
           const tagFg2 =
             rp.character === 'turnoman'
               ? '#ff162c'
               : rp.character === 'perrito'
                 ? '#1f2029'
-                : '#2e7ec2';
+                : rp.character === 'algodon'
+                  ? '#8a6238'
+                  : '#2e7ec2';
           const newTag = createNameTagSprite(rp.name, tagBg2, tagFg2);
           const newSleepZzz = createSleepZzzSprite();
           const newEmoteBubble = createEmoteBubbleSprite();

@@ -108,6 +108,7 @@ export const CHAR_COMBO_SEQUENCES: Record<CharacterId, StrikeMoveKind[]> = {
   turnoman: ['kick', 'short_punch', 'long_punch', 'spin_kick'],
   robotina: ['short_punch', 'long_punch', 'spin_kick', 'kick'],
   alfa5: ['long_punch', 'kick', 'short_punch', 'spin_kick'],
+  algodon: ['short_punch', 'long_punch', 'kick', 'spin_kick'],
 };
 
 export interface FighterMeta {
@@ -178,11 +179,23 @@ export const FIGHTER_META: Record<CharacterId, FighterMeta> = {
     auraColor: '#38e8ff',
     ultraColor: '#ffe047',
   },
+  algodon: {
+    id: 'algodon',
+    name: 'Algodón',
+    energyName: 'Copo Algodón',
+    ultraName: 'TORBELLINO DE ALGODÓN SUPREMO',
+    primaryColor: '#ffffff',
+    secondaryColor: '#dfd0bd',
+    accentColor: '#ff96b8',
+    auraColor: '#ffe08a',
+    ultraColor: '#ffd452',
+  },
 };
 
 export const FIGHTER_ROSTER: CharacterId[] = [
   'nubelle',
   'perrito',
+  'algodon',
   'turnoman',
   'robotina',
   'alfa5',
@@ -649,6 +662,19 @@ export function drawFighterSprite32(
             skin: '#ffc83d',
           };
     }
+    if (character === 'algodon') {
+      return {
+        armFront: '#ffffff',
+        armBack: '#ebe6de',
+        handFront: '#f7f3ed',
+        handBack: '#dfd8ce',
+        legFront: '#ffffff',
+        legBack: '#ebe6de',
+        bootFront: '#f2ece3',
+        bootBack: '#d9d1c5',
+        skin: '#ffffff',
+      };
+    }
     // Alfa-5
     return isBotGray
       ? {
@@ -720,6 +746,13 @@ export function drawFighterSprite32(
     ctx.translate(-22, -62);
     ctx.rotate(-0.6 + Math.sin(animTime * 11) * 0.16);
     drawPxRect(ctx, -10, -34, 15, 36, '#14151c', '#4b5166', 4);
+    ctx.restore();
+  } else if (character === 'algodon') {
+    // Fluffy round white terrier bobtail bouncing at lower back!
+    ctx.save();
+    ctx.translate(-22, -62);
+    ctx.rotate(Math.sin(animTime * 12) * 0.22);
+    drawShadedEllipse(ctx, -7, -6, 13, 12, '#ffffff', '#dfd8ce', '#ffffff', outline);
     ctx.restore();
   } else if (character === 'turnoman') {
     // Sleek Back Turbo Energy Pack & Hero Jet Fins
@@ -1138,6 +1171,89 @@ export function drawFighterSprite32(
     ctx.ellipse(18, -155, 3.8, 4.4, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillRect(5, -148, 12, 2.8);
+  } else if (character === 'algodon') {
+    // Fluffy White Westie/Maltese Terrier ("Algodón") with beige bandana & asymmetric ears!
+    const furEdge = '#4e4742';
+    // Plump fluffy white terrier torso + chest ruff
+    drawShadedEllipse(ctx, 0, -90, 26, 32, '#ffffff', '#e6dfd6', '#ffffff', furEdge);
+    drawShadedEllipse(ctx, 10, -96, 14, 15, '#fffdf9', '#e6dfd6', '#ffffff', furEdge);
+
+    // Dark brown collar + Cream/Beige Triangle Bandana!
+    drawPxRect(ctx, -18, -124, 38, 7, '#3b2e2a', '#1b1310', 3);
+    ctx.fillStyle = '#dfd0bd';
+    ctx.strokeStyle = '#6b5744';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-14, -118);
+    ctx.lineTo(22, -118);
+    ctx.lineTo(9, -91);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Gold bandana collar tag
+    ctx.fillStyle = '#f2c952';
+    ctx.beginPath();
+    ctx.arc(11, -116, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Scruffy round fluffy white head + cheek beard tufts
+    drawShadedEllipse(ctx, 2, -146, 28, 24, '#ffffff', '#e6dfd6', '#ffffff', furEdge);
+    drawShadedEllipse(ctx, -18, -138, 12, 10, '#ffffff', '#e6dfd6', '#ffffff', furEdge);
+    drawShadedEllipse(ctx, 20, -138, 12, 10, '#ffffff', '#e6dfd6', '#ffffff', furEdge);
+    // Cute scruffy chin beard tuft
+    drawShadedEllipse(ctx, 14, -127, 10, 7, '#ffffff', '#e6dfd6', '#ffffff', furEdge);
+
+    // Tall Upright Pointed Ear (viewer-side / back crown) + Soft Floppy Folded Ear!
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = furEdge;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-18, -162);
+    ctx.lineTo(-10, -196);
+    ctx.lineTo(2, -164);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f2c8ce';
+    ctx.beginPath();
+    ctx.moveTo(-14, -164);
+    ctx.lineTo(-9, -187);
+    ctx.lineTo(-2, -165);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cute Floppy Folded Right Ear bouncing with flutter!
+    ctx.save();
+    ctx.translate(18, -162);
+    ctx.rotate(0.45 + Math.sin(animTime * 8) * 0.08);
+    drawShadedEllipse(ctx, 8, 9, 8, 15, '#ffffff', '#dfd8ce', '#ffffff', furEdge);
+    ctx.restore();
+
+    // Crown hair lock tuft swaying cleanly
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = furEdge;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-2, -168);
+    ctx.quadraticCurveTo(3 + Math.sin(animTime * 9) * 3, -182, 8, -168);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glossy Dark Button Eyes + Specular Catchlight
+    ctx.fillStyle = '#120b09';
+    ctx.beginPath();
+    ctx.arc(4, -148, 5, 0, Math.PI * 2);
+    ctx.arc(21, -148, 4.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(2.5, -150, 1.7, 0, Math.PI * 2);
+    ctx.arc(19.5, -150, 1.7, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Large Shiny Black Terrier Nose
+    drawShadedEllipse(ctx, 16, -138, 6.2, 4.5, '#101116', '#050507', '#7b8091', '#09090d');
   } else {
     // Alfa-5 — Tall Iconic Saucer-Disc Sentinel Droid!
     const mainCol = isBotGray ? '#9aa1ac' : '#ffc83d';
@@ -1573,6 +1689,39 @@ export function drawEnergyOrb32(
     for (let sy = -radius * 0.7; sy < radius * 0.7; sy += 6) {
       ctx.fillRect(-radius * 0.72, sy + ((time * 24) % 6), radius * 1.44, 2);
     }
+  } else if (character === 'algodon') {
+    // Fluffy Cotton Cloud-Puppy Energy Sphere!
+    drawShadedEllipse(
+      ctx,
+      0,
+      0,
+      radius * 0.94,
+      radius * 0.9,
+      '#fffdf9',
+      '#dfd0bd',
+      '#ffffff',
+      '#8a6b48'
+    );
+    for (let p = 0; p < 6; p++) {
+      const pa = time * 5 + (p * Math.PI) / 3;
+      drawShadedEllipse(
+        ctx,
+        Math.cos(pa) * radius * 0.52,
+        Math.sin(pa) * radius * 0.48,
+        radius * 0.34,
+        radius * 0.3,
+        '#ffffff',
+        '#e8dfd3',
+        '#ffffff',
+        '#8a6b48'
+      );
+    }
+    ctx.fillStyle = '#120b09';
+    ctx.beginPath();
+    ctx.arc(-radius * 0.2, -radius * 0.1, radius * 0.11, 0, Math.PI * 2);
+    ctx.arc(radius * 0.2, -radius * 0.1, radius * 0.11, 0, Math.PI * 2);
+    ctx.fill();
+    drawShadedEllipse(ctx, 0, radius * 0.12, radius * 0.18, radius * 0.12, '#101116', '#050507', '#7b8091', '#09090d');
   } else {
     // Flying Saucer UFO Energy Sphere ("un platillo volador") for Robotina & Alfa-5!
     const domeCol = character === 'robotina' ? '#ffe066' : '#63f5ff';

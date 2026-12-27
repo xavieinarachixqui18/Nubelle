@@ -859,6 +859,7 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
             Math.sin(elapsed * 1.4 + phase) * 0.03;
         }
         entry.rig.updateColorShift?.(elapsed + idx * 0.4);
+        entry.rig.updatePhysics?.(dt, elapsed + idx * 0.4, entry.participant.ready ? 0.55 : 0.12);
 
         idx += 1;
       });

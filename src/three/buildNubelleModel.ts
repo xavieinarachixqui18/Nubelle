@@ -38,6 +38,7 @@ export interface NubelleRig {
   setRainbowHue?: (intensity: number, phase: number) => void;
   setColorMode?: (modeId: string) => void;
   updateColorShift?: (elapsedSec: number) => void;
+  updatePhysics?: (dt: number, elapsedSec: number, speedHint?: number) => void;
   dispose: () => void;
 }
 

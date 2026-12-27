@@ -1747,7 +1747,7 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-2">
               <p className="font-pixel text-xs text-[#9ae6ff]">Tu Personaje ({p1Name})</p>
-              <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                 {FIGHTER_ROSTER.map((cid) => {
                   const m = FIGHTER_META[cid];
                   return (
@@ -1771,7 +1771,7 @@ export const StreetFighter2D: React.FC<StreetFighter2DProps> = ({
 
             <div className="space-y-2">
               <p className="font-pixel text-xs text-[#ff99b8]">Rival ({p2Name})</p>
-              <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                 {FIGHTER_ROSTER.map((cid) => {
                   const m = FIGHTER_META[cid];
                   return (

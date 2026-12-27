@@ -57,7 +57,7 @@ const CharacterSelector: React.FC<CharacterCardProps> = ({
 }) => (
   <div className="space-y-1.5">
     <span className="block font-pixel text-[11px] text-[#9b446e]">{label}</span>
-    <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
       {/* Option 1: Nubelle */}
       <button
         type="button"
@@ -115,7 +115,42 @@ const CharacterSelector: React.FC<CharacterCardProps> = ({
         </div>
       </button>
 
-      {/* Option 3: Turno Man (Black <-> Red continuous color shift) */}
+      {/* Option 3: Algodón (White Fluffy Terrier 3D with Fur Physics) */}
+      <button
+        type="button"
+        onClick={() => {
+          onSound();
+          onSelect('algodon');
+        }}
+        className={`p-1.5 border-2 flex flex-col items-center gap-1 text-center transition-all active:scale-[0.98] ${
+          selected === 'algodon'
+            ? 'bg-[#fdf6ec] border-[#b08354] shadow-[2px_2px_0_#8a6238]'
+            : 'bg-white border-[#e6b3ca] hover:bg-[#fffaf3]'
+        }`}
+      >
+        <div className="w-9 h-9 shrink-0 rounded bg-[#231d1b] border-2 border-[#b08354] flex flex-col items-center justify-center relative overflow-hidden">
+          <div className="flex items-end gap-1.5 -mb-0.5">
+            <span className="w-1.5 h-2 rounded-t-full bg-[#e8dfd4] rotate-[-35deg] translate-y-0.5" />
+            <span className="w-1.5 h-2.5 rounded-t-full bg-white border-r border-[#f2c8ce]" />
+          </div>
+          <div className="w-5 h-4 rounded-full bg-white border border-[#d6cdc2] flex flex-col items-center justify-center">
+            <div className="flex gap-1.5">
+              <span className="w-1 h-1 rounded-full bg-[#120b09]" />
+              <span className="w-1 h-1 rounded-full bg-[#120b09]" />
+            </div>
+            <span className="w-1.5 h-1 rounded-full bg-[#09090d] mt-0.5" />
+          </div>
+          <div className="w-3.5 h-1.5 bg-[#dfd0bd] border-t border-[#3b2e2a] rounded-b-sm" />
+        </div>
+        <div className="min-w-0 w-full">
+          <p className="font-pixel text-[10px] text-[#6b4826] truncate">Algodón</p>
+          <p className="font-body text-[9px] text-[#8f6c47] leading-tight truncate">
+            Pelo 3D
+          </p>
+        </div>
+      </button>
+
+      {/* Option 4: Turno Man (Black <-> Red continuous color shift) */}
       <button
         type="button"
         onClick={() => {
@@ -143,7 +178,7 @@ const CharacterSelector: React.FC<CharacterCardProps> = ({
         </div>
       </button>
 
-      {/* Option 4: Robotina (Gold when real player!) */}
+      {/* Option 5: Robotina (Gold when real player!) */}
       <button
         type="button"
         onClick={() => {
@@ -171,7 +206,7 @@ const CharacterSelector: React.FC<CharacterCardProps> = ({
         </div>
       </button>
 
-      {/* Option 5: Alfa-5 (Gold when real player!) */}
+      {/* Option 6: Alfa-5 (Gold when real player!) */}
       <button
         type="button"
         onClick={() => {

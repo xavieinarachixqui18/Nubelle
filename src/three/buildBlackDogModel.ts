@@ -9,14 +9,16 @@ import {
 import { buildTurnoManModel } from './buildTurnoManModel';
 import { buildAlfa5Model, buildRobotinaModel } from './buildRobotModels';
 import { buildRainbowTomatoBackpack } from './buildPetsAndBackpack';
+import { buildAlgodonModel } from './buildAlgodonModel';
 
-export type CharacterId = 'nubelle' | 'perrito' | 'turnoman' | 'robotina' | 'alfa5';
+export type CharacterId = 'nubelle' | 'perrito' | 'turnoman' | 'robotina' | 'alfa5' | 'algodon';
 
 export function normalizeCharacterId(val: unknown): CharacterId {
   if (val === 'perrito') return 'perrito';
   if (val === 'turnoman') return 'turnoman';
   if (val === 'robotina') return 'robotina';
   if (val === 'alfa5') return 'alfa5';
+  if (val === 'algodon') return 'algodon';
   return 'nubelle';
 }
 
@@ -25,6 +27,7 @@ export function getCharacterDefaultName(id: CharacterId): string {
   if (id === 'turnoman') return 'Turno Man';
   if (id === 'robotina') return 'Robotina';
   if (id === 'alfa5') return 'Alfa-5';
+  if (id === 'algodon') return 'Algodón';
   return 'Nubelle';
 }
 
@@ -539,6 +542,9 @@ export function createCharacterRig(
   }
   if (characterId === 'alfa5') {
     return buildAlfa5Model(maxAnisotropy, isBot);
+  }
+  if (characterId === 'algodon') {
+    return buildAlgodonModel(maxAnisotropy);
   }
   return buildNubelleModel(maxAnisotropy);
 }
