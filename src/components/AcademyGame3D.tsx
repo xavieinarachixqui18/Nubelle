@@ -1,7 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
+import {
+  createAdaptiveRenderer,
+  createFrameLimiter,
+  detectSoftwareGpu,
+  FpsCapOption,
+  isLikelyMobileDevice,
+  RenderBackendPref,
+} from '../three/createAdaptiveRenderer';
 import {
   ArrowLeft,
   Backpack,
@@ -517,22 +524,13 @@ interface AcademyGame3DProps {
   volume: number;
   resolution?: ResolutionTarget;
   onChangeResolution?: (res: ResolutionTarget) => void;
+  fpsCap?: FpsCapOption;
+  renderBackend?: RenderBackendPref;
 }
 
 const _raycaster = new THREE.Raycaster();
 const _pointerNdc = new THREE.Vector2();
 const _tmpVec = new THREE.Vector3();
-
-function detectSoftwareWebGL(): boolean {
-  if (typeof document === 'undefined') return false;
-  const gl = document.createElement('canvas').getContext('webgl2');
-  if (!gl) return true;
-  const ext = gl.getExtension('WEBGL_debug_renderer_info');
-  const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-  const gpu = String(gl.getParameter(param));
-  gl.getExtension('WEBGL_lose_context')?.loseContext();
-  return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-}
 
 interface NameTagRuntime {
   sprite: THREE.Sprite;
@@ -1252,14 +1250,22 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   volume,
   resolution = 720,
   onChangeResolution,
+  fpsCap = 45,
+  renderBackend = 'auto',
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const resolutionRef = useRef<ResolutionTarget>(resolution);
   const applyResolutionRef = useRef<(() => void) | null>(null);
+  const fpsCapRef = useRef<FpsCapOption>(fpsCap);
+  const frameLimiterRef = useRef(createFrameLimiter(fpsCap));
   useEffect(() => {
     resolutionRef.current = resolution;
     applyResolutionRef.current?.();
   }, [resolution]);
+  useEffect(() => {
+    fpsCapRef.current = fpsCap;
+    frameLimiterRef.current.setTargetFps(fpsCap);
+  }, [fpsCap]);
 
   const [selectedRaceTheme, setSelectedRaceTheme] = useState<KartTrackChoice>(
     sessionConfig.kartTrackTheme || 'random'
@@ -3435,10 +3441,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     });
     setTagWinner(null);
 
-    const isSoftwareGl = detectSoftwareWebGL();
-    const isMobile =
-      typeof navigator !== 'undefined' &&
-      (navigator.maxTouchPoints > 0 || window.innerWidth <= 900);
+    const isSoftwareGl = detectSoftwareGpu();
+    const isMobile = isLikelyMobileDevice();
     const scene = new THREE.Scene();
     const daySkyColor = new THREE.Color(0xdff2ff);
     const afternoonSkyColor = new THREE.Color(0xffb885);
@@ -3495,36 +3499,28 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       ? new THREE.PerspectiveCamera(48, w / 2 / h, 0.15, 2600)
       : null;
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl && !isMobile,
-      powerPreference: isMobile ? 'default' : 'high-performance',
-    });
     const calcPixelRatioTarget = (vw: number, vh: number) => {
       const shortSide = Math.max(1, Math.min(vw, vh));
       const targetScale = Math.min(720, Math.max(480, resolutionRef.current)) / shortSide;
-      const dprCap = isMobile ? 1.75 : 2.0;
+      const dprCap = isMobile ? 1.35 : 2.0;
       return isSoftwareGl
         ? Math.min(1, targetScale)
         : Math.min(dprCap, window.devicePixelRatio || 1, targetScale);
     };
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
-    renderer.setPixelRatio(calcPixelRatioTarget(w, h));
-    renderer.setSize(w, h);
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.needsUpdate = true;
+    const renderer = createAdaptiveRenderer({
+      preferredBackend: renderBackend,
+      isSoftwareGl,
+      isMobile,
+      width: w,
+      height: h,
+      pixelRatio: calcPixelRatioTarget(w, h),
+      toneMappingExposure: 1.06,
+      enableShadows: !isSoftwareGl,
+    });
     mountEl.appendChild(renderer.domElement);
 
     // Studio Environment Reflections
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envTarget = pmrem.fromScene(roomEnv, 0.04);
-    scene.environment = envTarget.texture;
-    roomEnv.dispose();
-    pmrem.dispose();
+    renderer.setupRoomEnvironment(scene, 0.04);
 
     // Warm Sun + Cool Sky Hemisphere + Soft Pastel Fill
     const hemi = new THREE.HemisphereLight(0xeef8ff, 0xffdced, 0.95);
@@ -3543,6 +3539,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     sun.shadow.camera.far = 220;
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.02;
+    sun.shadow.autoUpdate = false;
+    sun.shadow.needsUpdate = true;
     scene.add(sun);
     scene.add(sun.target);
     let lastShadowHalfExtent = d;
@@ -3555,7 +3553,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     scene.add(retroDynamicLight);
     scene.add(retroRimLight);
 
-    const maxAniso = Math.min(isMobile ? 2 : 4, renderer.capabilities.getMaxAnisotropy());
+    const maxAniso = renderer.getMaxAnisotropy();
     const world: SchoolWorld = buildSchoolWorld(maxAniso);
     scene.add(world.group);
 
@@ -4917,16 +4915,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const p1CloudMount = createCloudMountMesh();
     nubelle.root.add(p1CloudMount);
 
-    // Single shared real-time Reflector (shown only when a player looks into a house mirror on GPU)
+    // Single shared real-time Reflector (WebGL 2 only — skipped on WebGPU/Vulkan for compatibility)
     const mirrorReflectorGeo = new THREE.PlaneGeometry(3.2, 2.1);
-    const mirrorReflector = !isSoftwareGl
-      ? new Reflector(mirrorReflectorGeo, {
-          clipBias: 0.003,
-          textureWidth: 512,
-          textureHeight: 512,
-          color: 0xdff6ff,
-        })
-      : null;
+    const mirrorReflector =
+      !isSoftwareGl && renderer.backend === 'webgl' && renderer.isReady()
+        ? new Reflector(mirrorReflectorGeo, {
+            clipBias: 0.003,
+            textureWidth: 512,
+            textureHeight: 512,
+            color: 0xdff6ff,
+          })
+        : null;
     if (mirrorReflector) {
       mirrorReflector.visible = false;
       scene.add(mirrorReflector);
@@ -5450,7 +5449,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     }
 
     if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
+      renderer.compileScene(scene, camera);
     }
 
     // Player physics & camera state (P1 + P2)
@@ -8413,8 +8412,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }
     };
 
-    // Pointer Orbit + Tap-to-Interact Raycasting (supports Left/Right split-screen halves)
-    const canvas = renderer.domElement;
+    // Pointer Orbit + Tap-to-Interact Raycasting (bound to mountEl so WebGPU->WebGL fallback stays interactive)
+    const canvas = mountEl;
     const onPointerDown = (e: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
       const isRightHalf =
@@ -9896,7 +9895,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     let frameId = 0;
     let disposed = false;
     let isPageHidden = typeof document !== 'undefined' && document.hidden;
-    let mobileSkipFrame = false;
+    frameLimiterRef.current.setTargetFps(fpsCapRef.current);
+    frameLimiterRef.current.reset();
     const onVisibilityChange = () => {
       isPageHidden = document.hidden;
       if (!isPageHidden) {
@@ -10214,23 +10214,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     };
 
     const afterDraw = (cb: () => void) => {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      const poll = () => {
-        if (disposed) {
-          if (sync) gl.deleteSync(sync);
-          return;
-        }
-        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (state === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
-        } else {
-          if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
-        }
-      };
-      frameId = window.setTimeout(poll, 5);
+      renderer.afterDraw(cb, (fn, ms) => (frameId = window.setTimeout(fn, ms)), () => disposed);
     };
 
     let prevRaceOnlyMode = false;
@@ -10400,12 +10384,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         else frameId = window.setTimeout(tick, 180);
         return;
       }
-      if (isMobile && !isSoftwareGl) {
-        mobileSkipFrame = !mobileSkipFrame;
-        if (mobileSkipFrame) {
-          frameId = requestAnimationFrame(tick);
-          return;
-        }
+      if (!isSoftwareGl && !frameLimiterRef.current.shouldRender(performance.now())) {
+        frameId = requestAnimationFrame(tick);
+        return;
       }
       const delta = Math.min(clock.getDelta(), 0.068);
       const t = clock.getElapsedTime();
@@ -14153,7 +14134,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           camera2.far = targetFar;
           camera2.updateProjectionMatrix();
         }
-        renderer.shadowMap.needsUpdate = true;
+        renderer.setShadowUpdateHint(sun);
       }
       const raceTheme = kartRaceRef.current.trackTheme;
       const inSunsetSoccer = tomatoSoccerRef.current.active;
@@ -14306,7 +14287,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         sun.shadow.camera.top = wantShadowExtent;
         sun.shadow.camera.bottom = -wantShadowExtent;
         sun.shadow.camera.updateProjectionMatrix();
-        renderer.shadowMap.needsUpdate = true;
+        renderer.setShadowUpdateHint(sun);
       }
       if (qPx !== lastShadowAnchorX || qPz !== lastShadowAnchorZ) {
         lastShadowAnchorX = qPx;
@@ -20766,9 +20747,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
-      // Position single shared Reflector only while inspecting a house mirror
+      // Position single shared Reflector only while inspecting a house mirror (WebGL 2 only)
       const activeMirror = player.mirrorTarget || (isLocalSplit ? player2.mirrorTarget : null);
-      if (mirrorReflector) {
+      if (mirrorReflector && renderer.backend === 'webgl') {
         if (activeMirror?.mirrorSurfacePos && activeMirror?.mirrorNormal) {
           mirrorReflector.visible = true;
           mirrorReflector.position.copy(activeMirror.mirrorSurfacePos);
@@ -20784,10 +20765,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         }
       }
 
-      // Render Single or Split-Screen Dual Viewports (throttle shadows to every 6th frame to save battery)
-      shadowFrameIdx = (shadowFrameIdx + 1) % 6;
+      // Render Single or Split-Screen Dual Viewports (throttle shadows to save battery & heat on mobile)
+      const shadowInterval = isMobile ? 12 : 6;
+      shadowFrameIdx = (shadowFrameIdx + 1) % shadowInterval;
       if (shadowFrameIdx === 0) {
-        renderer.shadowMap.needsUpdate = true;
+        renderer.setShadowUpdateHint(sun);
       }
       const renderW = mountEl.clientWidth || w;
       const renderH = mountEl.clientHeight || h;
@@ -20917,13 +20899,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       });
       world.dispose();
       nubelle.dispose();
-      envTarget.dispose();
       renderer.dispose();
-      if (renderer.domElement.parentNode === mountEl) {
-        mountEl.removeChild(renderer.domElement);
-      }
     };
-  }, [sessionConfig]);
+  }, [sessionConfig, renderBackend]);
 
   // Touch Virtual Joystick Handlers (P1)
   const handleJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {

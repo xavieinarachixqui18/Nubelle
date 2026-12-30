@@ -29,6 +29,7 @@ import {
   DesiredOrientation,
   syncScreenOrientation,
 } from './utils/screenOrientation';
+import { isLikelyMobileDevice } from './three/createAdaptiveRenderer';
 
 type ScreenPhase = 'HOME' | 'MOSAIC_TRANSITION' | 'MP_LOBBY' | 'ACADEMY_3D' | 'NUBELLE_3D' | 'SLEEP';
 
@@ -40,7 +41,9 @@ const DEFAULT_SETTINGS: GameSettings = {
   haptics: true,
   volume: 0.7,
   language: 'video',
-  resolution: 720,
+  resolution: isLikelyMobileDevice() ? 540 : 720,
+  fpsCap: isLikelyMobileDevice() ? 30 : 60,
+  renderBackend: 'auto',
 };
 
 const RAINBOW_ARCH_HEARTS = [
@@ -76,8 +79,24 @@ export default function App() {
           parsed.resolution === 600 ||
           parsed.resolution === 720
             ? parsed.resolution
-            : 720;
-        return { ...DEFAULT_SETTINGS, ...parsed, resolution: validRes };
+            : DEFAULT_SETTINGS.resolution;
+        const validFps =
+          parsed.fpsCap === 30 || parsed.fpsCap === 45 || parsed.fpsCap === 60
+            ? parsed.fpsCap
+            : DEFAULT_SETTINGS.fpsCap;
+        const validBackend =
+          parsed.renderBackend === 'auto' ||
+          parsed.renderBackend === 'webgpu' ||
+          parsed.renderBackend === 'webgl'
+            ? parsed.renderBackend
+            : DEFAULT_SETTINGS.renderBackend;
+        return {
+          ...DEFAULT_SETTINGS,
+          ...parsed,
+          resolution: validRes,
+          fpsCap: validFps,
+          renderBackend: validBackend,
+        };
       }
     } catch {
       // Ignore storage failures
@@ -700,6 +719,8 @@ export default function App() {
             hapticsEnabled={settings.haptics}
             volume={settings.volume}
             resolution={settings.resolution ?? 720}
+            fpsCap={settings.fpsCap ?? 45}
+            renderBackend={settings.renderBackend ?? 'auto'}
           />
         )}
 
@@ -726,6 +747,8 @@ export default function App() {
             hapticsEnabled={settings.haptics}
             volume={settings.volume}
             resolution={settings.resolution ?? 720}
+            fpsCap={settings.fpsCap ?? 45}
+            renderBackend={settings.renderBackend ?? 'auto'}
             onChangeResolution={(res) =>
               handleUpdateSettings({ resolution: res })
             }
@@ -741,6 +764,7 @@ export default function App() {
             volume={settings.volume}
             language={settings.language}
             resolution={settings.resolution ?? 720}
+            renderBackend={settings.renderBackend ?? 'auto'}
           />
         )}
 

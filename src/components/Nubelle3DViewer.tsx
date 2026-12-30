@@ -1,11 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ArrowLeft, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
 import { buildNubelleModel, createStarGeometry, NubelleRig } from '../three/buildNubelleModel';
 import { retroAudio, triggerAndroidHaptic } from '../utils/retroAudio';
 import type { ResolutionTarget } from './RetroModals';
+import {
+  createAdaptiveRenderer,
+  detectSoftwareGpu,
+  isLikelyMobileDevice,
+  RenderBackendPref,
+} from '../three/createAdaptiveRenderer';
 
 type PoseMode = 'idle' | 'wave' | 'jump' | 'spin';
 type CameraPreset = 'front' | 'profile' | 'head';
@@ -17,6 +22,7 @@ interface Nubelle3DViewerProps {
   volume: number;
   language: 'video' | 'es';
   resolution?: ResolutionTarget;
+  renderBackend?: RenderBackendPref;
 }
 
 const CAMERA_PRESETS: Record<
@@ -42,17 +48,6 @@ const _dummy = new THREE.Object3D();
 const _targetCamPos = new THREE.Vector3();
 const _targetLookAt = new THREE.Vector3();
 
-function detectSoftwareWebGL(): boolean {
-  if (typeof document === 'undefined') return false;
-  const gl = document.createElement('canvas').getContext('webgl2');
-  if (!gl) return true;
-  const ext = gl.getExtension('WEBGL_debug_renderer_info');
-  const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-  const gpu = String(gl.getParameter(param));
-  gl.getExtension('WEBGL_lose_context')?.loseContext();
-  return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-}
-
 export const Nubelle3DViewer: React.FC<Nubelle3DViewerProps> = ({
   onBack,
   sfxEnabled,
@@ -60,6 +55,7 @@ export const Nubelle3DViewer: React.FC<Nubelle3DViewerProps> = ({
   volume,
   language,
   resolution = 720,
+  renderBackend = 'auto',
 }) => {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const [pose, setPose] = useState<PoseMode>('idle');
@@ -99,7 +95,8 @@ export const Nubelle3DViewer: React.FC<Nubelle3DViewerProps> = ({
     const mountEl = canvasMountRef.current;
     if (!mountEl) return;
 
-    const isSoftwareGl = detectSoftwareWebGL();
+    const isSoftwareGl = detectSoftwareGpu();
+    const isMobile = isLikelyMobileDevice();
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xffe9f5);
@@ -111,26 +108,28 @@ export const Nubelle3DViewer: React.FC<Nubelle3DViewerProps> = ({
     const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 45);
     camera.position.set(...CAMERA_PRESETS.front.pos);
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
-    });
     const calcPixelRatioTarget = (vw: number, vh: number) => {
       const shortSide = Math.max(1, Math.min(vw, vh));
       const targetScale = Math.min(720, Math.max(480, resolutionRef.current)) / shortSide;
+      const dprCap = isMobile ? 1.35 : 2.0;
       return isSoftwareGl
         ? Math.min(1, targetScale)
-        : Math.min(window.devicePixelRatio || 1, targetScale);
+        : Math.min(dprCap, window.devicePixelRatio || 1, targetScale);
     };
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(calcPixelRatioTarget(width, height));
-    renderer.setSize(width, height);
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-    mountEl.appendChild(renderer.domElement);
+    const renderer = createAdaptiveRenderer({
+      preferredBackend: renderBackend,
+      isSoftwareGl,
+      isMobile,
+      width,
+      height,
+      pixelRatio: calcPixelRatioTarget(width, height),
+      toneMappingExposure: 1.08,
+      enableShadows: !isSoftwareGl,
+      onDeviceLost: () => setContextLost(true),
+    });
+    const initialCanvas = renderer.domElement;
+    mountEl.appendChild(initialCanvas);
 
     const handleContextLost = (e: Event) => {
       e.preventDefault();
@@ -139,19 +138,11 @@ export const Nubelle3DViewer: React.FC<Nubelle3DViewerProps> = ({
     const handleContextRestored = () => {
       setContextLost(false);
     };
-    renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
-    renderer.domElement.addEventListener(
-      'webglcontextrestored',
-      handleContextRestored
-    );
+    initialCanvas.addEventListener('webglcontextlost', handleContextLost);
+    initialCanvas.addEventListener('webglcontextrestored', handleContextRestored);
 
     // Mandatory studio environment map
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
-    scene.environment = envTarget.texture;
-    roomEnv.dispose();
-    pmremGenerator.dispose();
+    renderer.setupRoomEnvironment(scene, 0.04);
 
     // 3-point warm/cool studio lighting
     const hemiLight = new THREE.HemisphereLight(0xdff0ff, 0xffd5e8, 0.95);
@@ -225,7 +216,7 @@ export const Nubelle3DViewer: React.FC<Nubelle3DViewerProps> = ({
     scene.add(contactPlane);
 
     // Build Nubelle 3D model
-    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    const maxAniso = renderer.getMaxAnisotropy();
     const nubelle: NubelleRig = buildNubelleModel(maxAniso);
     scene.add(nubelle.root);
 
@@ -274,7 +265,7 @@ export const Nubelle3DViewer: React.FC<Nubelle3DViewerProps> = ({
     controls.addEventListener('start', cancelCameraTransition);
 
     if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
+      renderer.compileScene(scene, camera);
     }
 
     const handleResize = () => {
@@ -312,23 +303,7 @@ export const Nubelle3DViewer: React.FC<Nubelle3DViewerProps> = ({
     let disposed = false;
 
     const afterDraw = (cb: () => void) => {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      const poll = () => {
-        if (disposed) {
-          if (sync) gl.deleteSync(sync);
-          return;
-        }
-        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (state === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
-        } else {
-          if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
-        }
-      };
-      frameId = window.setTimeout(poll, 5);
+      renderer.afterDraw(cb, (fn, ms) => (frameId = window.setTimeout(fn, ms)), () => disposed);
     };
 
     const tick = () => {
@@ -496,8 +471,8 @@ export const Nubelle3DViewer: React.FC<Nubelle3DViewerProps> = ({
       resizeObserver?.disconnect();
       controls.removeEventListener('start', cancelCameraTransition);
       controls.dispose();
-      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
-      renderer.domElement.removeEventListener(
+      initialCanvas.removeEventListener('webglcontextlost', handleContextLost);
+      initialCanvas.removeEventListener(
         'webglcontextrestored',
         handleContextRestored
       );
@@ -511,13 +486,9 @@ export const Nubelle3DViewer: React.FC<Nubelle3DViewerProps> = ({
       contactPlane.geometry.dispose();
       (contactPlane.material as THREE.Material).dispose();
       contactTex.dispose();
-      envTarget.dispose();
       renderer.dispose();
-      if (renderer.domElement.parentNode === mountEl) {
-        mountEl.removeChild(renderer.domElement);
-      }
     };
-  }, []);
+  }, [renderBackend]);
 
   const selectCameraPreset = (preset: CameraPreset) => {
     retroAudio.playClick(sfxEnabled, volume);

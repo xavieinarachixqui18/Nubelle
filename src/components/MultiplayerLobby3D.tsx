@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   ArrowLeft,
   Check,
@@ -25,6 +24,14 @@ import {
 } from '../utils/multiplayerClient';
 import { retroAudio, triggerAndroidHaptic } from '../utils/retroAudio';
 import type { ResolutionTarget } from './RetroModals';
+import {
+  createAdaptiveRenderer,
+  createFrameLimiter,
+  detectSoftwareGpu,
+  FpsCapOption,
+  isLikelyMobileDevice,
+  RenderBackendPref,
+} from '../three/createAdaptiveRenderer';
 
 interface MultiplayerLobby3DProps {
   sessionConfig: GameSessionConfig;
@@ -34,6 +41,8 @@ interface MultiplayerLobby3DProps {
   hapticsEnabled: boolean;
   volume: number;
   resolution?: ResolutionTarget;
+  fpsCap?: FpsCapOption;
+  renderBackend?: RenderBackendPref;
 }
 
 interface LobbyParticipant {
@@ -154,16 +163,24 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
   hapticsEnabled,
   volume,
   resolution = 720,
+  fpsCap = 45,
+  renderBackend = 'auto',
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const clientRef = useRef<OnlineRoomClient | null>(null);
   const launchedRef = useRef(false);
   const resolutionRef = useRef<ResolutionTarget>(resolution);
   const applyResolutionRef = useRef<(() => void) | null>(null);
+  const fpsCapRef = useRef<FpsCapOption>(fpsCap);
+  const frameLimiterRef = useRef(createFrameLimiter(fpsCap));
   useEffect(() => {
     resolutionRef.current = resolution;
     applyResolutionRef.current?.();
   }, [resolution]);
+  useEffect(() => {
+    fpsCapRef.current = fpsCap;
+    frameLimiterRef.current.setTargetFps(fpsCap);
+  }, [fpsCap]);
 
   const [selfId, setSelfId] = useState<string>('local-p1');
   const [roomCode, setRoomCode] = useState<string>(
@@ -510,50 +527,36 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
     const container = mountRef.current;
     if (!container) return;
 
-    const isSoftwareGl = (() => {
-      const gl = document.createElement('canvas').getContext('webgl2');
-      if (!gl) return true;
-      const ext = gl.getExtension('WEBGL_debug_renderer_info');
-      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-      const gpu = String(gl.getParameter(param));
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
-      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-    })();
+    const isSoftwareGl = detectSoftwareGpu();
+    const isMobile = isLikelyMobileDevice();
 
-    const isMobile =
-      typeof navigator !== 'undefined' &&
-      (navigator.maxTouchPoints > 0 || window.innerWidth <= 900);
-
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl && !isMobile,
-      powerPreference: isMobile ? 'default' : 'high-performance',
-    });
     const width = container.clientWidth || 360;
     const height = container.clientHeight || 480;
     const calcPixelRatioTarget = (vw: number, vh: number) => {
       const shortSide = Math.max(1, Math.min(vw, vh));
       const targetScale = Math.min(720, Math.max(480, resolutionRef.current)) / shortSide;
+      const dprCap = isMobile ? 1.35 : 2.0;
       return isSoftwareGl
         ? Math.min(1, targetScale)
-        : Math.min(window.devicePixelRatio || 1, targetScale);
+        : Math.min(dprCap, window.devicePixelRatio || 1, targetScale);
     };
 
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(calcPixelRatioTarget(width, height));
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.setSize(width, height);
+    const renderer = createAdaptiveRenderer({
+      preferredBackend: renderBackend,
+      isSoftwareGl,
+      isMobile,
+      width,
+      height,
+      pixelRatio: calcPixelRatioTarget(width, height),
+      toneMappingExposure: 1.08,
+      enableShadows: !isSoftwareGl,
+    });
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xffffff);
 
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
-    pmremGenerator.dispose();
+    renderer.setupRoomEnvironment(scene, 0.04);
 
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 40);
     camera.position.set(0, 1.85, 7.2);
@@ -592,7 +595,7 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
     scene.add(shadowCatcher);
 
     // Shared soft radial contact shadow disc for every character
-    const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    const maxAniso = renderer.getMaxAnisotropy();
     const contactTex = createSoftContactShadowTexture();
     contactTex.anisotropy = Math.max(1, maxAniso);
     const contactGeo = new THREE.CircleGeometry(0.68, 28);
@@ -714,7 +717,7 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
 
     syncParticipants();
     if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
+      renderer.compileScene(scene, camera);
     }
 
     const handleResize = () => {
@@ -749,35 +752,20 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
     const clock = new THREE.Clock();
     let frameId = 0;
     let disposed = false;
-    let mobileSkip = false;
     let isPageHidden =
       typeof document !== 'undefined' ? document.visibilityState === 'hidden' : false;
+    frameLimiterRef.current.setTargetFps(fpsCapRef.current);
+    frameLimiterRef.current.reset();
 
     const afterDraw = (cb: () => void) => {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      const poll = () => {
-        if (disposed) return;
-        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (state === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
-        } else {
-          if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
-        }
-      };
-      frameId = window.setTimeout(poll, 5);
+      renderer.afterDraw(cb, (fn, ms) => (frameId = window.setTimeout(fn, ms)), () => disposed);
     };
 
     const tick = () => {
       if (disposed || isPageHidden) return;
-      if (isMobile && !isSoftwareGl) {
-        mobileSkip = !mobileSkip;
-        if (mobileSkip) {
-          frameId = window.requestAnimationFrame(tick);
-          return;
-        }
+      if (!isSoftwareGl && !frameLimiterRef.current.shouldRender(performance.now())) {
+        frameId = window.requestAnimationFrame(tick);
+        return;
       }
       const dt = Math.min(clock.getDelta(), 0.068);
       const elapsed = clock.elapsedTime;
@@ -912,13 +900,9 @@ export const MultiplayerLobby3D: React.FC<MultiplayerLobby3DProps> = ({
       contactGeo.dispose();
       contactMat.dispose();
       contactTex.dispose();
-      envTex.dispose();
       renderer.dispose();
-      if (renderer.domElement.parentNode === container) {
-        container.removeChild(renderer.domElement);
-      }
     };
-  }, []);
+  }, [renderBackend]);
 
   const handleToggleReady = () => {
     retroAudio.playClick(sfxEnabled, volume);

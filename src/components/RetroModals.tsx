@@ -2,6 +2,12 @@ import React, { useState } from 'react';
 import { Volume2, VolumeX, Smartphone, Sparkles, Globe, X, Download, RefreshCw, Monitor } from 'lucide-react';
 import { MiniPixelHeart } from './PixelArtwork';
 import { APP_VERSION, PERMANENT_APK_URL, UpdateCheckResult } from '../config/appVersion';
+import {
+  FPS_CAP_OPTIONS,
+  FpsCapOption,
+  RENDER_BACKEND_OPTIONS,
+  RenderBackendPref,
+} from '../three/createAdaptiveRenderer';
 
 export type ResolutionTarget = 480 | 540 | 600 | 720;
 
@@ -19,6 +25,8 @@ export interface GameSettings {
   volume: number;
   language: 'video' | 'es';
   resolution: ResolutionTarget;
+  fpsCap: FpsCapOption;
+  renderBackend: RenderBackendPref;
 }
 
 interface SettingsModalProps {
@@ -255,6 +263,76 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             <p className="font-body text-[11px] text-[#a66d85]">
               480p recomendado para celulares lentos · 720p máx. calidad
+            </p>
+          </div>
+
+          {/* FPS Cap (prevents 90/120Hz Snapdragon overheating) */}
+          <div className="space-y-1.5 pt-0.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-pixel text-base tracking-wide text-[#c85e8c]">
+                Límite FPS
+              </span>
+              <span className="font-pixel text-xs text-[#e26b9b]">
+                {settings.fpsCap ?? 45} FPS
+              </span>
+            </div>
+            <div className="grid grid-cols-3 border-2 border-[#e68cb0] bg-[#fdf2f7]">
+              {FPS_CAP_OPTIONS.map((opt) => {
+                const active = (settings.fpsCap ?? 45) === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onUpdate({ fpsCap: opt.value })}
+                    aria-pressed={active}
+                    className={`min-h-[38px] font-pixel text-xs transition-colors ${
+                      active
+                        ? 'bg-[#f6b3ce] text-white'
+                        : 'text-[#b8849a] hover:text-[#c85e8c]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="font-body text-[11px] text-[#a66d85]">
+              30 FPS mantiene tu celular frío y ahorra batería en pantallas 120 Hz
+            </p>
+          </div>
+
+          {/* 3D Render Backend (WebGPU/Vulkan with WebGL 2 fallback) */}
+          <div className="space-y-1.5 pt-0.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-pixel text-base tracking-wide text-[#c85e8c]">
+                Motor 3D
+              </span>
+              <span className="font-pixel text-xs text-[#e26b9b]">
+                {RENDER_BACKEND_OPTIONS.find((o) => o.value === (settings.renderBackend ?? 'auto'))?.label ?? 'Auto'}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 border-2 border-[#e68cb0] bg-[#fdf2f7]">
+              {RENDER_BACKEND_OPTIONS.map((opt) => {
+                const active = (settings.renderBackend ?? 'auto') === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onUpdate({ renderBackend: opt.value })}
+                    aria-pressed={active}
+                    className={`min-h-[38px] font-pixel text-xs transition-colors ${
+                      active
+                        ? 'bg-[#f6b3ce] text-white'
+                        : 'text-[#b8849a] hover:text-[#c85e8c]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="font-body text-[11px] text-[#a66d85]">
+              Auto usa WebGPU (Vulkan) en Android moderno y cae a WebGL 2 si hace falta
             </p>
           </div>
 
