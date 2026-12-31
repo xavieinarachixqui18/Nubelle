@@ -143,6 +143,7 @@ import {
   type CorreMamaRemotePeer,
 } from './CorreDeMama2D';
 import { CorreDePapa2D } from './CorreDePapa2D';
+import { MusicalChairsGame } from './MusicalChairsGame';
 
 type PowerUpId = 'highJump' | 'superSpeed' | 'tinyMode';
 type ShopItemId = NubelleAccessoryId | 'speedBoost' | PowerUpId;
@@ -2041,6 +2042,7 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const fightRemoteActionQueueRef = useRef<FightActionPayload[]>([]);
   const fightAutoInvitedRef = useRef(false);
   const [correMamaOpen, setCorreMamaOpen] = useState(false);
+  const [musicalChairsOpen, setMusicalChairsOpen] = useState(false);
   const [correPapaOpen, setCorrePapaOpen] = useState(false);
   const correMamaPeersRef = useRef<Record<string, CorreMamaRemotePeer>>({});
   const [kartTrackBreakModal, setKartTrackBreakModal] = useState<{
@@ -4939,12 +4941,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           )
         : null;
     if (p1Tag) {
-      if (sessionConfig.p1Character === 'inara') p1Tag.sprite.position.y = 3.55;
+      if (sessionConfig.p1Character === 'inara') p1Tag.sprite.position.y = 4.17;
       nubelle.root.add(p1Tag.sprite);
     }
     const p1SleepZzz = createSleepZzzSprite();
     const p1EmoteBubble = createEmoteBubbleSprite();
-    if (sessionConfig.p1Character === 'inara') p1EmoteBubble.sprite.position.y = 4.13;
+    if (sessionConfig.p1Character === 'inara') p1EmoteBubble.sprite.position.y = 4.75;
     nubelle.root.add(p1SleepZzz.sprite, p1EmoteBubble.sprite);
 
     const p1CloudMount = createCloudMountMesh();
@@ -4990,11 +4992,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         isLocalSplit && sessionConfig.p2Character === 'turnoman' ? '#240b12' : '#2a303a',
         isLocalSplit && sessionConfig.p2Character === 'turnoman' ? '#ff162c' : '#e2e8f0'
       );
-      if (isLocalSplit && sessionConfig.p2Character === 'inara') p2Tag.sprite.position.y = 3.55;
+      if (isLocalSplit && sessionConfig.p2Character === 'inara') p2Tag.sprite.position.y = 4.17;
       p2Rig.root.add(p2Tag.sprite);
       p2SleepZzz = createSleepZzzSprite();
       p2EmoteBubble = createEmoteBubbleSprite();
-      if (isLocalSplit && sessionConfig.p2Character === 'inara') p2EmoteBubble.sprite.position.y = 4.13;
+      if (isLocalSplit && sessionConfig.p2Character === 'inara') p2EmoteBubble.sprite.position.y = 4.75;
       p2CloudMount = createCloudMountMesh();
       p2Rig.root.add(p2SleepZzz.sprite, p2EmoteBubble.sprite, p2CloudMount);
       scene.add(p2Rig.root);
@@ -5369,8 +5371,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           emoteBubble.setEmote(initEmote);
         }
         if (rp.character === 'inara') {
-          tag.sprite.position.y = 3.55;
-          emoteBubble.sprite.position.y = 4.13;
+          tag.sprite.position.y = 4.17;
+          emoteBubble.sprite.position.y = 4.75;
         }
         rig.root.add(tag.sprite, sleepZzz.sprite, emoteBubble.sprite);
         scene.add(rig.root);
@@ -5431,8 +5433,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const newSleepZzz = createSleepZzzSprite();
           const newEmoteBubble = createEmoteBubbleSprite();
           if (rp.character === 'inara') {
-            newTag.sprite.position.y = 3.55;
-            newEmoteBubble.sprite.position.y = 4.13;
+            newTag.sprite.position.y = 4.17;
+            newEmoteBubble.sprite.position.y = 4.75;
           }
           newRig.root.add(newTag.sprite, newSleepZzz.sprite, newEmoteBubble.sprite);
           scene.add(newRig.root);
@@ -27184,6 +27186,17 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               >
                 🩴🌙 Corre de Mamá (2D Coop Nocturno)
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playStart(sfxEnabled, volume);
+                  setMinigamesOpen(false);
+                  setMusicalChairsOpen(true);
+                }}
+                className="w-full min-h-[42px] px-3 bg-[#fff3d6] hover:bg-[#ffe7ad] border-2 border-[#d48b1c] font-pixel text-xs text-[#613903]"
+              >
+                🪑🎶 Juego de las Sillas (3D vs Bots)
+              </button>
               <div className="p-2 bg-[#1c1324] border-2 border-[#e0243c] space-y-1.5">
                 <div className="grid grid-cols-3 gap-1">
                   <button
@@ -27684,6 +27697,49 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             }
             setCorreMamaOpen(false);
           }}
+        />
+      )}
+
+      {/* Juego de las Sillas 3D Minigame Overlay */}
+      {musicalChairsOpen && (
+        <MusicalChairsGame
+          playerName={sessionConfig.p1Name}
+          p1Character={sessionConfig.p1Character}
+          p1Equipped={{
+            starWand: Boolean(economy.equipped.starWand),
+            heartGlasses: Boolean(economy.equipped.heartGlasses),
+            cloudBackpack: Boolean(economy.equipped.cloudBackpack),
+            rainbowWings: Boolean(economy.equipped.rainbowWings),
+            starCrown: Boolean(economy.equipped.starCrown),
+            starHeadband: Boolean(economy.equipped.starHeadband),
+            antennaHeadband: Boolean(economy.equipped.antennaHeadband),
+            heartHeadband: Boolean(economy.equipped.heartHeadband),
+            chapulinAntennas: Boolean(economy.equipped.chapulinAntennas),
+            chavoHat: Boolean(economy.equipped.chavoHat),
+            tomatoRainbowBackpack: Boolean(economy.equipped.tomatoRainbowBackpack),
+            santaHat: Boolean(economy.equipped.santaHat),
+            santaBeard: Boolean(economy.equipped.santaBeard),
+            grinchSkin: Boolean(economy.equipped.grinchSkin),
+            rainbowHeadphones: Boolean(economy.equipped.rainbowHeadphones),
+          }}
+          botCount={parkBotCount > 0 ? parkBotCount : 3}
+          sfxEnabled={sfxEnabled}
+          volume={volume}
+          fpsCap={fpsCap}
+          renderBackend={renderBackend}
+          onWinReward={(won) => {
+            setEconomy((prev) => ({
+              ...prev,
+              coins: prev.coins + (won ? 150 : 40),
+              rewardCookies: (prev.rewardCookies || 0) + (won ? 1 : 0),
+            }));
+            if (won) {
+              showToast('🏆 ¡Ganaste Juego de las Sillas! +150 monedas y 1 galleta');
+            } else {
+              showToast('🪑 Buen intento en las Sillas (+40 monedas)');
+            }
+          }}
+          onClose={() => setMusicalChairsOpen(false)}
         />
       )}
 

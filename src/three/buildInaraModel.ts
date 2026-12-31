@@ -8,8 +8,8 @@ import {
 } from './buildNubelleModel';
 
 export const INARA_MODEL_URL = '/assets/models/inara.glb';
-// +25% taller than previous 2.48 => 3.10 units (world height x0.84 ≈ 2.60u)
-const INARA_TARGET_HEIGHT = 3.1;
+// +20% larger than 3.10 => 3.72 units (world height x0.84 ≈ 3.12u)
+const INARA_TARGET_HEIGHT = 3.72;
 // Normalized shoe sole thickness lifted beneath mesh feet so soles sit flush at y = 0.000
 const SHOE_SOLE_LIFT = 0.048;
 
@@ -255,8 +255,8 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
   const starAccessory = new THREE.Group();
   const cloudAccessory = new THREE.Group();
 
-  // Keep headGroup high enough for nameplates & status icons on +25% taller Inara
-  headGroup.position.set(0, 2.75, 0);
+  // Keep headGroup high enough for nameplates & status icons on +20% larger Inara
+  headGroup.position.set(0, 3.3, 0);
   bodyGroup.add(headGroup, leftArmGroup, rightArmGroup, floatingHandGroup, tailGroup, cloudAccessory);
   root.add(bodyGroup, leftLegGroup, rightLegGroup, starAccessory);
 
@@ -300,9 +300,9 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
   const placeholderMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xc98249, roughness: 0.8 })
   );
-  const placeholderGeo = trackGeo(new THREE.CapsuleGeometry(0.48, 1.85, 6, 12));
+  const placeholderGeo = trackGeo(new THREE.CapsuleGeometry(0.58, 2.22, 6, 12));
   const placeholder = new THREE.Mesh(placeholderGeo, placeholderMat);
-  placeholder.position.y = 1.45;
+  placeholder.position.y = 1.74;
   placeholder.castShadow = true;
   bodyGroup.add(placeholder);
 
@@ -485,14 +485,14 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
       rightShoe.position.set(0, -SHOE_SOLE_LIFT, 0);
       rightFoot.add(rightShoe);
 
-      // Reparent head accessories onto Inara's REAL head bone snugly scaled to her 0.95u head width
+      // Reparent head accessories onto Inara's REAL head bone scaled +20% to match her larger head (width ≈ 1.14u)
       headGroup.remove(accessoryHeadMount);
-      accessoryHeadMount.scale.setScalar(0.85 / baseModelScale);
+      accessoryHeadMount.scale.setScalar(1.02 / baseModelScale);
       accessoryHeadMount.position.set(-0.002, 0.065, -0.002); // Exact head center (mesh y ≈ 0.745)
       head.add(accessoryHeadMount);
 
-      // Attach starWand cleanly to rightArm hand area
-      starWand.scale.setScalar(0.9 / baseModelScale);
+      // Attach starWand scaled +20% cleanly to rightArm hand area
+      starWand.scale.setScalar(1.08 / baseModelScale);
       starWand.position.set(0.08, -0.06, 0.05);
       starWand.rotation.x = 0.5;
       rightArm.add(starWand);
@@ -722,7 +722,7 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
       leftArmBone.rotation.set(lArmPitch, 0, lArmRoll);
       rightArmBone.rotation.set(rArmPitch, 0, rArmRoll);
     } else {
-      placeholder.position.y = 1.45 + animY * baseModelScale;
+      placeholder.position.y = 1.74 + animY * baseModelScale;
       placeholder.scale.set(scaleX, scaleY, scaleZ);
       placeholder.rotation.set(hipsPitch, hipsYaw, hipsRoll);
     }
