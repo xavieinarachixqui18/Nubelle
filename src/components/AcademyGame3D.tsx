@@ -10,8 +10,13 @@ import {
   RenderBackendPref,
 } from '../three/createAdaptiveRenderer';
 import {
+  LoadedMeshyAsset,
+  loadMeshyModel,
+} from '../three/loadExternalAsset3D';
+import {
   ArrowLeft,
   Backpack,
+  Box,
   Check,
   Cloud,
   Gamepad2,
@@ -30,6 +35,8 @@ import {
   ShoppingBag,
   Smile,
   Sparkles,
+  Trash2,
+  Upload,
   User,
   Users,
   Volume2,
@@ -1258,6 +1265,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const applyResolutionRef = useRef<(() => void) | null>(null);
   const fpsCapRef = useRef<FpsCapOption>(fpsCap);
   const frameLimiterRef = useRef(createFrameLimiter(fpsCap));
+  const glbInputRef = useRef<HTMLInputElement | null>(null);
+  const glbApiRef = useRef<{
+    loadFile: (file: File) => void;
+    clearAll: () => void;
+  } | null>(null);
+  const [glbCount, setGlbCount] = useState(0);
+  const [glbLoading, setGlbLoading] = useState(false);
   useEffect(() => {
     resolutionRef.current = resolution;
     applyResolutionRef.current?.();
@@ -3557,6 +3571,19 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
     const world: SchoolWorld = buildSchoolWorld(maxAniso);
     scene.add(world.group);
 
+    // User-imported Meshy.ai / custom .glb preview props (zero boot cost)
+    const customGlbAssets: Array<{ asset: LoadedMeshyAsset; url: string }> = [];
+    const clearCustomGlbs = () => {
+      for (let i = 0; i < customGlbAssets.length; i++) {
+        const entry = customGlbAssets[i];
+        scene.remove(entry.asset.root);
+        entry.asset.dispose();
+        URL.revokeObjectURL(entry.url);
+      }
+      customGlbAssets.length = 0;
+      setGlbCount(0);
+    };
+
     // Pre-allocated pooled shatter shard particles (zero per-frame allocations)
     type ShardKind =
       | BreakableMaterialKind
@@ -5552,6 +5579,45 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       emoteTimer: 0,
       emoteSeq: 0,
       slideAnim: null,
+    };
+
+    glbApiRef.current = {
+      loadFile: (file: File) => {
+        const objectUrl = URL.createObjectURL(file);
+        setGlbLoading(true);
+        void loadMeshyModel(objectUrl, renderer, {
+          targetHeight: 2.2,
+          groundToFloor: true,
+          castShadow: !isSoftwareGl,
+          receiveShadow: true,
+        })
+          .then((asset) => {
+            if (!glbApiRef.current) {
+              asset.dispose();
+              URL.revokeObjectURL(objectUrl);
+              return;
+            }
+            const px = player.x + Math.sin(player.yaw) * 3.5;
+            const pz = player.z + Math.cos(player.yaw) * 3.5;
+            asset.root.position.set(px, 0, pz);
+            asset.root.rotation.y = player.yaw + Math.PI;
+            if (asset.mixer && asset.animations.length > 0) {
+              asset.mixer.clipAction(asset.animations[0]).play();
+            }
+            scene.add(asset.root);
+            customGlbAssets.push({ asset, url: objectUrl });
+            setGlbCount(customGlbAssets.length);
+            showToast(`✅ Modelo "${file.name}" cargado`);
+          })
+          .catch(() => {
+            URL.revokeObjectURL(objectUrl);
+            showToast('❌ No se pudo abrir el archivo .glb');
+          })
+          .finally(() => {
+            setGlbLoading(false);
+          });
+      },
+      clearAll: clearCustomGlbs,
     };
 
     const camState = {
@@ -10390,6 +10456,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
       }
       const delta = Math.min(clock.getDelta(), 0.068);
       const t = clock.getElapsedTime();
+      if (customGlbAssets.length > 0) {
+        for (let i = 0; i < customGlbAssets.length; i++) {
+          customGlbAssets[i].asset.mixer?.update(delta);
+        }
+      }
 
       // Stand up cleanly when classroom minigame passes
       if (standUpP1QueuedRef.current) {
@@ -20898,6 +20969,8 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         sb.rig.dispose();
       });
       world.dispose();
+      clearCustomGlbs();
+      glbApiRef.current = null;
       nubelle.dispose();
       renderer.dispose();
     };
@@ -26605,6 +26678,53 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 </div>
               </div>
             )}
+
+            <div className="space-y-1.5">
+              <p className="font-pixel text-[11px] text-[#7a2c53] flex items-center gap-1">
+                <Box className="w-3.5 h-3.5" /> Modelos 3D (.glb)
+              </p>
+              <input
+                ref={glbInputRef}
+                type="file"
+                accept=".glb,.gltf"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) {
+                    glbApiRef.current?.loadFile(file);
+                  }
+                  e.target.value = '';
+                }}
+              />
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  disabled={glbLoading}
+                  onClick={() => {
+                    retroAudio.playClick(sfxEnabled, volume);
+                    glbInputRef.current?.click();
+                  }}
+                  className="flex-1 min-h-[38px] border-2 border-[#7a2c53] bg-[#ffe4f0] hover:bg-[#ffd0e5] text-[#7a2c53] font-pixel text-[10px] flex items-center justify-center gap-1.5 disabled:opacity-60"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{glbLoading ? 'Cargando...' : 'Subir .glb'}</span>
+                </button>
+                {glbCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.playClick(sfxEnabled, volume);
+                      glbApiRef.current?.clearAll();
+                      showToast('Modelos .glb quitados');
+                    }}
+                    className="min-h-[38px] px-2.5 border-2 border-[#c2546c] bg-white text-[#c2546c] font-pixel text-[10px] flex items-center justify-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{glbCount}</span>
+                  </button>
+                )}
+              </div>
+            </div>
 
             <button
               type="button"

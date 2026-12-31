@@ -41,10 +41,8 @@ import {
 import {
   buildCampusLuminarias,
   CampusDayCycle,
-  createGrassGroundTexture,
-  createRealisticAsphaltTexture,
-  createWoodPlankFloorTexture,
 } from './buildCampusMaterialsAndLamps';
+import { loadSchoolRealTextures } from './schoolRealTextures';
 import {
   AABB,
   CAMPUS_BOUNDS,
@@ -425,74 +423,6 @@ export function drawChalkboardSlide(
   ctx.fillText(slide.line2, 256, 192);
 }
 
-function createRedBrickTexture(maxAniso: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-
-  // Raw unplastered mortar background
-  ctx.fillStyle = '#b6ada2';
-  ctx.fillRect(0, 0, 256, 256);
-
-  const brickColors = ['#9c392b', '#b14737', '#8b3024', '#bc513e', '#a43e2e', '#943528'];
-  const rows = 8;
-  const cols = 4;
-  const brickH = 256 / rows;
-  const brickW = 256 / cols;
-  const mortar = 4;
-
-  // Deterministic pseudo-random helper so texture renders crisply without flicker
-  let seed = 42;
-  const rand = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-
-  for (let r = 0; r < rows; r++) {
-    const offset = r % 2 === 1 ? brickW * 0.5 : 0;
-    for (let c = -1; c <= cols; c++) {
-      const bx = c * brickW + offset + mortar * 0.5;
-      const by = r * brickH + mortar * 0.5;
-      const bw = brickW - mortar;
-      const bh = brickH - mortar;
-      const baseColor = brickColors[(r * 5 + c + 12) % brickColors.length];
-
-      ctx.fillStyle = baseColor;
-      ctx.fillRect(bx, by, bw, bh);
-
-      // Top light bevel & bottom shadow bevel for rough raw brick depth
-      ctx.fillStyle = 'rgba(255, 220, 195, 0.14)';
-      ctx.fillRect(bx, by, bw, 3);
-      ctx.fillStyle = 'rgba(40, 10, 6, 0.24)';
-      ctx.fillRect(bx, by + bh - 3, bw, 3);
-
-      // Rough clay/sand speckles across each brick
-      for (let s = 0; s < 14; s++) {
-        const sx = bx + 2 + rand() * (bw - 4);
-        const sy = by + 2 + rand() * (bh - 4);
-        ctx.fillStyle = rand() > 0.5 ? 'rgba(45, 14, 10, 0.22)' : 'rgba(235, 165, 130, 0.16)';
-        ctx.fillRect(sx, sy, 2, 2);
-      }
-    }
-  }
-
-  // Subtle gritty mortar speckles
-  for (let m = 0; m < 180; m++) {
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(80, 72, 65, 0.18)' : 'rgba(235, 228, 218, 0.18)';
-    ctx.fillRect(rand() * 256, rand() * 256, 2, 2);
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(3.2, 2.2);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.max(1, maxAniso);
-  tex.needsUpdate = true;
-  return tex;
-}
-
 export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
   const group = new THREE.Group();
   const colliders: AABB[] = [];
@@ -596,38 +526,54 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     fadeOccluders.push({ ...box, entries, doorColliderIndex });
   };
 
-  const grassTex = trackTex(createGrassGroundTexture(maxAnisotropy, 56, 56));
-  const woodFloorTex = trackTex(createWoodPlankFloorTexture(maxAnisotropy, 3, 3));
-  const asphaltHorizTex = trackTex(
-    createRealisticAsphaltTexture(maxAnisotropy, true, 16)
-  );
-  const asphaltVertTex = trackTex(
-    createRealisticAsphaltTexture(maxAnisotropy, false, 16)
-  );
+  const realTex = loadSchoolRealTextures(maxAnisotropy, trackTex);
   const grassMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.92, metalness: 0 })
+    new THREE.MeshStandardMaterial({ map: realTex.grass, roughness: 0.94, metalness: 0 })
   );
   const asphaltMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: asphaltHorizTex, roughness: 0.92, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ map: realTex.asphaltHoriz, roughness: 0.92, metalness: 0.03 })
   );
   const asphaltVertMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: asphaltVertTex, roughness: 0.92, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ map: realTex.asphaltVert, roughness: 0.92, metalness: 0.03 })
   );
   const whiteMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ color: 0xf7f7f5, roughness: 0.58, metalness: 0.04 })
   );
   const cartoonOutlineTrimMat = darkTrimMat;
   const curbMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x8e9cb8, roughness: 0.68, metalness: 0.04 })
+    new THREE.MeshStandardMaterial({
+      map: realTex.plaster,
+      color: 0xb9bec7,
+      roughness: 0.88,
+      metalness: 0.02,
+    })
+  );
+  const roofConcreteMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: realTex.roofPlaster,
+      color: 0xe6e8ec,
+      roughness: 0.86,
+      metalness: 0.02,
+    })
   );
   const woodMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xd9a26c, roughness: 0.65, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({
+      map: realTex.oak,
+      color: 0xffffff,
+      roughness: 0.68,
+      metalness: 0.02,
+    })
   );
   const deskFrameMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x415273, roughness: 0.42, metalness: 0.28 })
+    new THREE.MeshStandardMaterial({ color: 0x3b485e, roughness: 0.44, metalness: 0.34 })
   );
   const benchSeatMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xf7a8ca, roughness: 0.55, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({
+      map: realTex.oak,
+      color: 0xf5d4c2,
+      roughness: 0.62,
+      metalness: 0.02,
+    })
   );
   const glassMat = trackMat(
     new THREE.MeshPhysicalMaterial({
@@ -641,10 +587,15 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     })
   );
   const doorMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xffc9de, roughness: 0.52, metalness: 0.04 })
+    new THREE.MeshStandardMaterial({
+      map: realTex.oakDoor,
+      color: 0xf5e0c6,
+      roughness: 0.58,
+      metalness: 0.03,
+    })
   );
   const knobMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xffe066, roughness: 0.22, metalness: 0.75 })
+    new THREE.MeshStandardMaterial({ color: 0xe5be52, roughness: 0.24, metalness: 0.82 })
   );
   const chromeMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xe2ecff, roughness: 0.18, metalness: 0.85 })
@@ -666,18 +617,30 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     new THREE.MeshStandardMaterial({ color: 0xd8f2ff, roughness: 0.08, metalness: 0.88 })
   );
   const stallMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xd4ccff, roughness: 0.55, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({
+      map: realTex.plaster,
+      color: 0xd8dce8,
+      roughness: 0.52,
+      metalness: 0.08,
+    })
   );
   const roomFloorMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: woodFloorTex, roughness: 0.72, metalness: 0.03 })
+    new THREE.MeshStandardMaterial({
+      map: realTex.terrazzo,
+      roughness: 0.42,
+      metalness: 0.04,
+    })
   );
   const bathFloorMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xe6f2ff, roughness: 0.45, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({
+      map: realTex.bathTile,
+      roughness: 0.26,
+      metalness: 0.06,
+    })
   );
-  const redBrickTex = trackTex(createRedBrickTexture(maxAnisotropy));
   const classroomBrickMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: redBrickTex,
+      map: realTex.brick,
       roughness: 0.9,
       metalness: 0.02,
     })
@@ -2030,16 +1993,18 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
         ? classroomBrickMat
         : trackMat(
             new THREE.MeshStandardMaterial({
+              map: realTex.plaster,
               color: room.wallColor,
-              roughness: 0.72,
-              metalness: 0.02,
+              roughness: 0.88,
+              metalness: 0.01,
             })
           );
     const roofMat = trackMat(
       new THREE.MeshStandardMaterial({
+        map: realTex.roofPlaster,
         color: room.roofColor,
-        roughness: 0.55,
-        metalness: 0.04,
+        roughness: 0.82,
+        metalness: 0.02,
       })
     );
 
@@ -2082,7 +2047,7 @@ export function buildSchoolWorld(maxAnisotropy = 4): SchoolWorld {
     addDarkEdges(roofSlab);
     const roofTop = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(room.width - 0.8, 0.52, room.depth - 0.8)),
-      whiteMat
+      roofConcreteMat
     );
     roofTop.position.set(room.cx, room.height + 0.78, room.cz);
     addDarkEdges(roofTop);
