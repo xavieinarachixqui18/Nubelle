@@ -316,32 +316,32 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
 
   const themedHeadAccessories = buildThemedHeadAccessories({
     headGroup: accessoryHeadMount,
-    headTopY: 0.34,
+    headTopY: 0.36,
     maxAnisotropy,
     trackGeo,
     trackMat,
     trackTex,
   });
 
-  // Fitted heart glasses right across Inara's eyes
+  // Fitted heart glasses right across Inara's real eyes (measured face front z ≈ +0.138)
   const heartGlasses = new THREE.Group();
-  heartGlasses.position.set(0, 0.02, 0.33);
+  heartGlasses.position.set(0, -0.05, 0.49);
   heartGlasses.visible = false;
-  const lensGeo = trackGeo(new THREE.TorusGeometry(0.11, 0.022, 8, 16));
+  const lensGeo = trackGeo(new THREE.TorusGeometry(0.115, 0.022, 8, 16));
   const lLens = new THREE.Mesh(lensGeo, pinkMat);
-  lLens.position.x = -0.14;
+  lLens.position.x = -0.15;
   const rLens = new THREE.Mesh(lensGeo, pinkMat);
-  rLens.position.x = 0.14;
+  rLens.position.x = 0.15;
   const bridge = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.09, 0.022, 0.022)), goldMat);
   heartGlasses.add(lLens, rLens, bridge);
   accessoryHeadMount.add(heartGlasses);
 
-  // Fitted golden star crown right on her hair crown
+  // Fitted golden star crown right on top of her hair crown (mesh y ≈ 0.98)
   const starCrown = new THREE.Group();
-  starCrown.position.set(0, 0.42, 0.06);
+  starCrown.position.set(0, 0.80, 0.08);
   starCrown.visible = false;
   const crownStar = new THREE.Mesh(
-    trackGeo(createStarGeometry(0.17, 0.075, 0.055, 0.015)),
+    trackGeo(createStarGeometry(0.19, 0.085, 0.06, 0.016)),
     goldMat
   );
   starCrown.add(crownStar);
@@ -404,10 +404,14 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
   const tmpRainbowColor = new THREE.Color();
   const tmpRainbowEmissive = new THREE.Color();
 
-  // Exact rest offsets for grounded feet in normalized bone space
-  const FOOT_REST_X = 0.058;
-  const FOOT_REST_Y = -0.252; // hips.y (0.30) + FOOT_REST_Y (-0.252) = 0.048 == SHOE_SOLE_LIFT
-  const FOOT_REST_Z = 0.036;
+  // Exact rest offsets in normalized mesh/bone space measured from inara.glb vertices.
+  // Proof of exact ground contact:
+  //   mesh.y (+SHOE_SOLE_LIFT) + hips.y (+0.30) + FOOT_REST_Y (-0.30) + shoe.y (-SHOE_SOLE_LIFT) = 0.000
+  const LEFT_FOOT_REST_X = -0.079;
+  const LEFT_FOOT_REST_Z = 0.042;
+  const RIGHT_FOOT_REST_X = 0.038;
+  const RIGHT_FOOT_REST_Z = 0.046;
+  const FOOT_REST_Y = -0.30;
 
   void loadInaraTemplate(maxAnisotropy)
     .then((tpl) => {
@@ -426,23 +430,23 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
       head.name = 'inara_head';
       head.position.set(0, 0.16, 0); // Y = 0.68
 
-      // Left & right foot bones grounded so shoe soles sit at EXACT Y = 0.000
+      // Left & right foot bones aligned to exact measured ankles (shoe soles sit at EXACT Y = 0.000)
       const leftFoot = new THREE.Bone();
       leftFoot.name = 'inara_left_foot';
-      leftFoot.position.set(-FOOT_REST_X - 0.015, FOOT_REST_Y, FOOT_REST_Z);
+      leftFoot.position.set(LEFT_FOOT_REST_X, FOOT_REST_Y, LEFT_FOOT_REST_Z);
 
       const rightFoot = new THREE.Bone();
       rightFoot.name = 'inara_right_foot';
-      rightFoot.position.set(FOOT_REST_X - 0.015, FOOT_REST_Y, FOOT_REST_Z);
+      rightFoot.position.set(RIGHT_FOOT_REST_X, FOOT_REST_Y, RIGHT_FOOT_REST_Z);
 
       // Left & right arm/shoulder bones for real swinging hands when walking/running!
       const leftArm = new THREE.Bone();
       leftArm.name = 'inara_left_arm';
-      leftArm.position.set(-0.18, 0.0, -0.01); // Y = 0.52
+      leftArm.position.set(-0.18, 0.0, 0.0); // Y = 0.52
 
       const rightArm = new THREE.Bone();
       rightArm.name = 'inara_right_arm';
-      rightArm.position.set(0.18, 0.0, 0.03); // Y = 0.52
+      rightArm.position.set(0.18, 0.0, 0.04); // Y = 0.52
 
       hips.add(spine);
       spine.add(head, leftArm, rightArm);
@@ -481,10 +485,10 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
       rightShoe.position.set(0, -SHOE_SOLE_LIFT, 0);
       rightFoot.add(rightShoe);
 
-      // Reparent head accessories onto Inara's REAL head bone at exact crown & eye scale (1:1 world size)
+      // Reparent head accessories onto Inara's REAL head bone snugly scaled to her 0.95u head width
       headGroup.remove(accessoryHeadMount);
-      accessoryHeadMount.scale.setScalar(1 / baseModelScale);
-      accessoryHeadMount.position.set(-0.01, 0.145, 0.032); // World Y ≈ 0.825 (exact head center)
+      accessoryHeadMount.scale.setScalar(0.85 / baseModelScale);
+      accessoryHeadMount.position.set(-0.002, 0.065, -0.002); // Exact head center (mesh y ≈ 0.745)
       head.add(accessoryHeadMount);
 
       // Attach starWand cleanly to rightArm hand area
@@ -697,20 +701,23 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
       spineBone.rotation.set(spinePitch, spineYaw, 0);
       headBone.rotation.set(headPitch, headYaw, headRoll);
 
-      // Feet always collide cleanly against y >= FOOT_REST_Y (world floor y >= 0)
-      leftFootBone.position.set(
-        -FOOT_REST_X - 0.015,
-        Math.max(FOOT_REST_Y, FOOT_REST_Y + lFootY),
-        FOOT_REST_Z + lFootZ
-      );
-      leftFootBone.rotation.set(lFootPitch, 0, 0);
+      // Feet always collide cleanly against y >= 0 in animRoot space, even when hips pitch/roll
+      const sinP = Math.sin(hipsPitch);
+      const sinR = Math.sin(hipsRoll);
+      const cosPR = Math.cos(hipsPitch) * Math.cos(hipsRoll);
+      const minLocalLift = (fx: number, fz: number) =>
+        Math.max(0, (FOOT_REST_Y - (FOOT_REST_Y * cosPR + fx * sinR - fz * sinP)));
 
-      rightFootBone.position.set(
-        FOOT_REST_X - 0.015,
-        Math.max(FOOT_REST_Y, FOOT_REST_Y + rFootY),
-        FOOT_REST_Z + rFootZ
-      );
-      rightFootBone.rotation.set(rFootPitch, 0, 0);
+      const lZFinal = LEFT_FOOT_REST_Z + lFootZ;
+      const rZFinal = RIGHT_FOOT_REST_Z + rFootZ;
+      const lTargetY = FOOT_REST_Y + Math.max(lFootY, minLocalLift(LEFT_FOOT_REST_X, lZFinal));
+      const rTargetY = FOOT_REST_Y + Math.max(rFootY, minLocalLift(RIGHT_FOOT_REST_X, rZFinal));
+
+      leftFootBone.position.set(LEFT_FOOT_REST_X, lTargetY, lZFinal);
+      leftFootBone.rotation.set(lFootPitch - hipsPitch, -hipsYaw, -hipsRoll);
+
+      rightFootBone.position.set(RIGHT_FOOT_REST_X, rTargetY, rZFinal);
+      rightFootBone.rotation.set(rFootPitch - hipsPitch, -hipsYaw, -hipsRoll);
 
       leftArmBone.rotation.set(lArmPitch, 0, lArmRoll);
       rightArmBone.rotation.set(rArmPitch, 0, rArmRoll);
