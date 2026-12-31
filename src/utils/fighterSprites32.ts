@@ -109,6 +109,7 @@ export const CHAR_COMBO_SEQUENCES: Record<CharacterId, StrikeMoveKind[]> = {
   robotina: ['short_punch', 'long_punch', 'spin_kick', 'kick'],
   alfa5: ['long_punch', 'kick', 'short_punch', 'spin_kick'],
   algodon: ['short_punch', 'long_punch', 'kick', 'spin_kick'],
+  inara: ['short_punch', 'kick', 'long_punch', 'spin_kick'],
 };
 
 export interface FighterMeta {
@@ -190,9 +191,21 @@ export const FIGHTER_META: Record<CharacterId, FighterMeta> = {
     auraColor: '#ffe08a',
     ultraColor: '#ffd452',
   },
+  inara: {
+    id: 'inara',
+    name: 'Inara',
+    energyName: 'Glaseado Dulce',
+    ultraName: 'TORMENTA DE JENGIBRE ARCOÍRIS',
+    primaryColor: '#c97d3b',
+    secondaryColor: '#fff4e6',
+    accentColor: '#ff6f9c',
+    auraColor: '#ffc875',
+    ultraColor: '#ff6ea8',
+  },
 };
 
 export const FIGHTER_ROSTER: CharacterId[] = [
+  'inara',
   'nubelle',
   'perrito',
   'algodon',
@@ -661,6 +674,19 @@ export function drawFighterSprite32(
             bootBack: '#523400',
             skin: '#ffc83d',
           };
+    }
+    if (character === 'inara') {
+      return {
+        armFront: '#c97d3b',
+        armBack: '#9e5c24',
+        handFront: '#fff2e0',
+        handBack: '#ebd6bd',
+        legFront: '#c97d3b',
+        legBack: '#9e5c24',
+        bootFront: '#fff2e0',
+        bootBack: '#ff6f9c',
+        skin: '#c97d3b',
+      };
     }
     if (character === 'algodon') {
       return {
@@ -1171,6 +1197,25 @@ export function drawFighterSprite32(
     ctx.ellipse(18, -155, 3.8, 4.4, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillRect(5, -148, 12, 2.8);
+  } else if (character === 'inara') {
+    // Cute gingerbread girl ("Inara") with icing trim & pink bow
+    drawShadedEllipse(ctx, 0, -90, 26, 31, '#c97d3b', '#9e5c24', '#e39b59', '#4a260a');
+    // White icing collar + buttons
+    drawPxRect(ctx, -18, -121, 36, 6, '#fff4e6', '#d4b898', 3);
+    drawShadedEllipse(ctx, 3, -98, 4.5, 4.5, '#ff6f9c', '#c93c6a', '#ffbad0', '#4a260a');
+    drawShadedEllipse(ctx, 3, -83, 4.5, 4.5, '#fff4e6', '#d8c2a6', '#ffffff', '#4a260a');
+    // Gingerbread head + icing hair + cute bow
+    drawShadedEllipse(ctx, 0, -148, 29, 27, '#d18543', '#9e5c24', '#e8a464', '#4a260a');
+    drawShadedEllipse(ctx, 0, -169, 24, 10, '#fff4e6', '#e0cab0', '#ffffff', '#4a260a');
+    drawShadedEllipse(ctx, -14, -178, 9, 6, '#ff6f9c', '#c93c6a', '#ffbad0', '#4a260a');
+    drawShadedEllipse(ctx, 4, -178, 9, 6, '#ff6f9c', '#c93c6a', '#ffbad0', '#4a260a');
+    ctx.fillStyle = '#24130a';
+    ctx.beginPath();
+    ctx.ellipse(-6, -150, 3.4, 4.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(12, -150, 3.4, 4.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ff6f9c';
+    ctx.fillRect(-1, -140, 8, 2.8);
   } else if (character === 'algodon') {
     // Fluffy White Westie/Maltese Terrier ("Algodón") with beige bandana & asymmetric ears!
     const furEdge = '#4e4742';
@@ -1689,6 +1734,30 @@ export function drawEnergyOrb32(
     for (let sy = -radius * 0.7; sy < radius * 0.7; sy += 6) {
       ctx.fillRect(-radius * 0.72, sy + ((time * 24) % 6), radius * 1.44, 2);
     }
+  } else if (character === 'inara') {
+    // Sweet frosted gingerbread cookie energy orb!
+    drawShadedEllipse(
+      ctx,
+      0,
+      0,
+      radius * 0.94,
+      radius * 0.9,
+      '#d98b47',
+      '#9b5620',
+      '#ffdfb8',
+      '#5c2c0e'
+    );
+    drawShadedEllipse(
+      ctx,
+      0,
+      0,
+      radius * 0.56,
+      radius * 0.52,
+      '#fff4e6',
+      '#ff9ebc',
+      '#ffffff',
+      '#b84c72'
+    );
   } else if (character === 'algodon') {
     // Fluffy Cotton Cloud-Puppy Energy Sphere!
     drawShadedEllipse(

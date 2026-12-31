@@ -57,7 +57,36 @@ const CharacterSelector: React.FC<CharacterCardProps> = ({
 }) => (
   <div className="space-y-1.5">
     <span className="block font-pixel text-[11px] text-[#9b446e]">{label}</span>
-    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+    <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+      {/* Option 0: Inara (Principal 3D GLB) */}
+      <button
+        type="button"
+        onClick={() => {
+          onSound();
+          onSelect('inara');
+        }}
+        className={`p-1.5 border-2 flex flex-col items-center gap-1 text-center transition-all active:scale-[0.98] ${
+          selected === 'inara'
+            ? 'bg-[#fff2e2] border-[#b0622d] shadow-[2px_2px_0_#7d3f18]'
+            : 'bg-white border-[#e6b3ca] hover:bg-[#fff8ef]'
+        }`}
+      >
+        <div className="w-9 h-9 shrink-0 rounded bg-gradient-to-br from-[#e2a468] via-[#c77d3d] to-[#9b5620] border-2 border-[#5c2c0e] flex flex-col items-center justify-center relative">
+          <div className="w-4 h-1.5 rounded-full bg-[#ff6f9c] -mb-0.5 border border-[#7c2243]" />
+          <div className="flex gap-1.5 mt-0.5">
+            <span className="w-1 h-1 rounded-full bg-[#24130a]" />
+            <span className="w-1 h-1 rounded-full bg-[#24130a]" />
+          </div>
+          <span className="w-2.5 h-1 border-b-2 border-[#fff4e6] rounded-b-full mt-0.5" />
+        </div>
+        <div className="min-w-0 w-full">
+          <p className="font-pixel text-[10px] text-[#7d3f18] truncate">Inara</p>
+          <p className="font-body text-[9px] text-[#9e5d32] leading-tight truncate">
+            Principal 3D
+          </p>
+        </div>
+      </button>
+
       {/* Option 1: Nubelle */}
       <button
         type="button"
@@ -294,9 +323,9 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   const [screamRoleChoice, setScreamRoleChoice] = useState<'choose_self' | 'choose_other' | 'roulette'>(
     initialConfig.screamRoleChoice || 'roulette'
   );
-  const [p1Name, setP1Name] = useState(initialConfig.p1Name || 'Nubelle');
+  const [p1Name, setP1Name] = useState(initialConfig.p1Name || 'Inara');
   const [p1Character, setP1Character] = useState<CharacterId>(
-    initialConfig.p1Character || 'nubelle'
+    initialConfig.p1Character || 'inara'
   );
   const [p1TurnoColor, setP1TurnoColor] = useState<TurnoColorModeId>(
     normalizeTurnoColorMode(initialConfig.p1TurnoColor)
@@ -319,8 +348,8 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
     );
     setGameMode(initialConfig.gameMode || 'free');
     setTrackTheme(initialConfig.kartTrackTheme || 'volcano');
-    setP1Name(initialConfig.p1Name || 'Nubelle');
-    setP1Character(initialConfig.p1Character || 'nubelle');
+    setP1Name(initialConfig.p1Name || 'Inara');
+    setP1Character(initialConfig.p1Character || 'inara');
     setP1TurnoColor(normalizeTurnoColorMode(initialConfig.p1TurnoColor));
     setRoomCode(
       initialConfig.roomCode && initialConfig.roomCode !== 'SOL1'

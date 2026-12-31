@@ -10,25 +10,28 @@ import { buildTurnoManModel } from './buildTurnoManModel';
 import { buildAlfa5Model, buildRobotinaModel } from './buildRobotModels';
 import { buildRainbowTomatoBackpack } from './buildPetsAndBackpack';
 import { buildAlgodonModel } from './buildAlgodonModel';
+import { buildInaraModel } from './buildInaraModel';
 
-export type CharacterId = 'nubelle' | 'perrito' | 'turnoman' | 'robotina' | 'alfa5' | 'algodon';
+export type CharacterId = 'inara' | 'nubelle' | 'perrito' | 'turnoman' | 'robotina' | 'alfa5' | 'algodon';
 
 export function normalizeCharacterId(val: unknown): CharacterId {
+  if (val === 'nubelle') return 'nubelle';
   if (val === 'perrito') return 'perrito';
   if (val === 'turnoman') return 'turnoman';
   if (val === 'robotina') return 'robotina';
   if (val === 'alfa5') return 'alfa5';
   if (val === 'algodon') return 'algodon';
-  return 'nubelle';
+  return 'inara';
 }
 
 export function getCharacterDefaultName(id: CharacterId): string {
+  if (id === 'nubelle') return 'Nubelle';
   if (id === 'perrito') return 'Perrito';
   if (id === 'turnoman') return 'Turno Man';
   if (id === 'robotina') return 'Robotina';
   if (id === 'alfa5') return 'Alfa-5';
   if (id === 'algodon') return 'Algodón';
-  return 'Nubelle';
+  return 'Inara';
 }
 
 export const PERRITO_FACE_IMAGE_URL = '/assets/aistudio/IMG_20250823_234523_84e1b40f.jpg';
@@ -545,6 +548,9 @@ export function createCharacterRig(
   }
   if (characterId === 'algodon') {
     return buildAlgodonModel(maxAnisotropy);
+  }
+  if (characterId === 'inara') {
+    return buildInaraModel(maxAnisotropy);
   }
   return buildNubelleModel(maxAnisotropy);
 }

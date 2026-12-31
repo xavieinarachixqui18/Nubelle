@@ -4926,12 +4926,16 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               ? '#240b12'
               : sessionConfig.p1Character === 'algodon'
                 ? '#fdf7ee'
-                : '#fff7fb',
+                : sessionConfig.p1Character === 'inara'
+                  ? '#fff1e0'
+                  : '#fff7fb',
             sessionConfig.p1Character === 'turnoman'
               ? '#ff162c'
               : sessionConfig.p1Character === 'algodon'
                 ? '#8a6238'
-                : '#d94884'
+                : sessionConfig.p1Character === 'inara'
+                  ? '#8a461c'
+                  : '#d94884'
           )
         : null;
     if (p1Tag) nubelle.root.add(p1Tag.sprite);
@@ -5338,7 +5342,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               ? '#f1ecff'
               : rp.character === 'algodon'
                 ? '#fdf7ee'
-                : '#eef8ff';
+                : rp.character === 'inara'
+                  ? '#fff1e0'
+                  : '#eef8ff';
         const tagFg =
           rp.character === 'turnoman'
             ? '#ff162c'
@@ -5346,7 +5352,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               ? '#1f2029'
               : rp.character === 'algodon'
                 ? '#8a6238'
-                : '#2e7ec2';
+                : rp.character === 'inara'
+                  ? '#8a461c'
+                  : '#2e7ec2';
         const tag = createNameTagSprite(rp.name, tagBg, tagFg);
         const sleepZzz = createSleepZzzSprite();
         const emoteBubble = createEmoteBubbleSprite();
@@ -5396,7 +5404,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 ? '#f1ecff'
                 : rp.character === 'algodon'
                   ? '#fdf7ee'
-                  : '#eef8ff';
+                  : rp.character === 'inara'
+                    ? '#fff1e0'
+                    : '#eef8ff';
           const tagFg2 =
             rp.character === 'turnoman'
               ? '#ff162c'
@@ -5404,7 +5414,9 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 ? '#1f2029'
                 : rp.character === 'algodon'
                   ? '#8a6238'
-                  : '#2e7ec2';
+                  : rp.character === 'inara'
+                    ? '#8a461c'
+                    : '#2e7ec2';
           const newTag = createNameTagSprite(rp.name, tagBg2, tagFg2);
           const newSleepZzz = createSleepZzzSprite();
           const newEmoteBubble = createEmoteBubbleSprite();

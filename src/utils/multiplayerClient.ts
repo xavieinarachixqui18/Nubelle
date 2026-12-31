@@ -42,8 +42,8 @@ export interface GameSessionConfig {
 export const DEFAULT_GAME_SESSION: GameSessionConfig = {
   mode: 'solo',
   gameMode: 'free',
-  p1Name: 'Nubelle',
-  p1Character: 'nubelle',
+  p1Name: 'Inara',
+  p1Character: 'inara',
   p2Name: 'Perrito',
   p2Character: 'perrito',
   roomCode: 'SOL1',
