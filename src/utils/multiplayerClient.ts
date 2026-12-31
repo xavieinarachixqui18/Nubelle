@@ -285,6 +285,57 @@ export interface OnlineClientCallbacks {
   }) => void;
   onCorreMamaWin?: (payload: { winnerName: string }) => void;
   onCorreMamaEnded?: (payload: { byId: string; byName: string }) => void;
+  onChairsInvite?: (payload: { fromId: string; fromName: string }) => void;
+  onChairsStart?: (payload: {
+    matchId: string;
+    hostId: string;
+    hostName: string;
+    botCount: number;
+    orbitDir: 1 | -1;
+    musicDurationSec: number;
+  }) => void;
+  onChairsState?: (payload: {
+    fromId: string;
+    fromName: string;
+    matchId: string;
+    character?: CharacterId;
+    equipped?: Record<string, boolean>;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    seatedChairIdx: number;
+    isHostSnapshot?: boolean;
+    phase?: 'countdown' | 'music' | 'scramble' | 'round_result' | 'finished';
+    round?: number;
+    chairsLeft?: number;
+    orbitDir?: 1 | -1;
+    orbitRadius?: number;
+    phaseTimer?: number;
+    bannerText?: string;
+    winnerName?: string;
+    winnerId?: string;
+    eliminatedIds?: string[];
+    chairClaims?: Record<string, string>;
+    botStates?: Array<{
+      id: string;
+      name: string;
+      character: CharacterId;
+      x: number;
+      y: number;
+      z: number;
+      yaw: number;
+      seatedChairIdx: number;
+      eliminated: boolean;
+    }>;
+  }) => void;
+  onChairsClaim?: (payload: {
+    matchId: string;
+    playerId: string;
+    chairIdx: number;
+    ts: number;
+  }) => void;
+  onChairsEnded?: (payload: { byId: string; byName: string; matchId: string }) => void;
   onLavaInvite?: (payload: { fromId: string; fromName: string }) => void;
   onLavaStart?: (payload: {
     challengerId: string;
@@ -3816,6 +3867,86 @@ export class OnlineRoomClient {
         byId: String(msg.byId || senderUid),
         byName: String(msg.byName || senderName),
       });
+    } else if (kind === 'chairs:invite' && fromOther) {
+      this.callbacks.onChairsInvite?.({
+        fromId: senderUid,
+        fromName: senderName,
+      });
+    } else if (kind === 'chairs:start') {
+      this.callbacks.onChairsStart?.({
+        matchId: String(msg.matchId || ''),
+        hostId: String(msg.hostId || senderUid),
+        hostName: String(msg.hostName || senderName),
+        botCount: typeof msg.botCount === 'number' ? msg.botCount : 2,
+        orbitDir: msg.orbitDir === -1 ? -1 : 1,
+        musicDurationSec: typeof msg.musicDurationSec === 'number' ? msg.musicDurationSec : 7,
+      });
+    } else if (kind === 'chairs:state' && fromOther) {
+      this.callbacks.onChairsState?.({
+        fromId: senderUid,
+        fromName: senderName,
+        matchId: String(msg.matchId || ''),
+        character: msg.character ? normalizeCharacterId(msg.character) : undefined,
+        equipped:
+          msg.equipped && typeof msg.equipped === 'object'
+            ? (msg.equipped as Record<string, boolean>)
+            : undefined,
+        x: Number(msg.x) || 0,
+        y: Number(msg.y) || 0,
+        z: Number(msg.z) || 0,
+        yaw: Number(msg.yaw) || 0,
+        seatedChairIdx: typeof msg.seatedChairIdx === 'number' ? msg.seatedChairIdx : -1,
+        isHostSnapshot: Boolean(msg.isHostSnapshot),
+        phase:
+          msg.phase === 'countdown' ||
+          msg.phase === 'music' ||
+          msg.phase === 'scramble' ||
+          msg.phase === 'round_result' ||
+          msg.phase === 'finished'
+            ? msg.phase
+            : undefined,
+        round: typeof msg.round === 'number' ? msg.round : undefined,
+        chairsLeft: typeof msg.chairsLeft === 'number' ? msg.chairsLeft : undefined,
+        orbitDir: msg.orbitDir === -1 ? -1 : msg.orbitDir === 1 ? 1 : undefined,
+        orbitRadius: typeof msg.orbitRadius === 'number' ? msg.orbitRadius : undefined,
+        phaseTimer: typeof msg.phaseTimer === 'number' ? msg.phaseTimer : undefined,
+        bannerText: typeof msg.bannerText === 'string' ? msg.bannerText : undefined,
+        winnerName: typeof msg.winnerName === 'string' ? msg.winnerName : undefined,
+        winnerId: typeof msg.winnerId === 'string' ? msg.winnerId : undefined,
+        eliminatedIds: Array.isArray(msg.eliminatedIds)
+          ? msg.eliminatedIds.map((id) => String(id))
+          : undefined,
+        chairClaims:
+          msg.chairClaims && typeof msg.chairClaims === 'object'
+            ? (msg.chairClaims as Record<string, string>)
+            : undefined,
+        botStates: Array.isArray(msg.botStates)
+          ? (msg.botStates as Array<{
+              id: string;
+              name: string;
+              character: CharacterId;
+              x: number;
+              y: number;
+              z: number;
+              yaw: number;
+              seatedChairIdx: number;
+              eliminated: boolean;
+            }>)
+          : undefined,
+      });
+    } else if (kind === 'chairs:claim' && fromOther) {
+      this.callbacks.onChairsClaim?.({
+        matchId: String(msg.matchId || ''),
+        playerId: String(msg.playerId || senderUid),
+        chairIdx: Number(msg.chairIdx) || 0,
+        ts: Number(msg.ts) || Date.now(),
+      });
+    } else if (kind === 'chairs:ended') {
+      this.callbacks.onChairsEnded?.({
+        byId: String(msg.byId || senderUid),
+        byName: String(msg.byName || senderName),
+        matchId: String(msg.matchId || ''),
+      });
     } else if (kind === 'rabbit:invite' && fromOther) {
       this.callbacks.onRabbitInvite?.({ fromId: senderUid, fromName: senderName });
     } else if (kind === 'rabbit:start') {
@@ -4725,6 +4856,44 @@ export class OnlineRoomClient {
 
   public sendCorreMamaStop() {
     this.emitEvent('corre_mama:ended', {
+      byId: this.selfId,
+      byName: this.lastSelfState?.name || 'Jugador',
+    });
+  }
+
+  public sendChairsInvite(targetId?: string) {
+    this.emitEvent('chairs:invite', {}, targetId);
+  }
+
+  public sendChairsStart(payload: {
+    matchId: string;
+    botCount: number;
+    orbitDir: 1 | -1;
+    musicDurationSec: number;
+  }) {
+    this.emitEvent('chairs:start', {
+      ...payload,
+      hostId: this.selfId,
+      hostName: this.lastSelfState?.name || 'Jugador',
+    });
+  }
+
+  public sendChairsState(state: Record<string, unknown>) {
+    this.emitEvent('chairs:state', state);
+  }
+
+  public sendChairsClaim(matchId: string, chairIdx: number) {
+    this.emitEvent('chairs:claim', {
+      matchId,
+      playerId: this.selfId,
+      chairIdx,
+      ts: Date.now(),
+    });
+  }
+
+  public sendChairsStop(matchId: string) {
+    this.emitEvent('chairs:ended', {
+      matchId,
       byId: this.selfId,
       byName: this.lastSelfState?.name || 'Jugador',
     });

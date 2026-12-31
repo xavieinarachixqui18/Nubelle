@@ -143,7 +143,12 @@ import {
   type CorreMamaRemotePeer,
 } from './CorreDeMama2D';
 import { CorreDePapa2D } from './CorreDePapa2D';
-import { MusicalChairsGame } from './MusicalChairsGame';
+import {
+  MusicalChairsGame,
+  type ChairsClaimEvent,
+  type ChairsHostSnapshot,
+  type ChairsRemotePeer,
+} from './MusicalChairsGame';
 
 type PowerUpId = 'highJump' | 'superSpeed' | 'tinyMode';
 type ShopItemId = NubelleAccessoryId | 'speedBoost' | PowerUpId;
@@ -2043,6 +2048,14 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
   const fightAutoInvitedRef = useRef(false);
   const [correMamaOpen, setCorreMamaOpen] = useState(false);
   const [musicalChairsOpen, setMusicalChairsOpen] = useState(false);
+  const [musicalChairsSession, setMusicalChairsSession] = useState<{
+    matchId: string;
+    isHost: boolean;
+    botCount: number;
+  }>({ matchId: 'local', isHost: true, botCount: 3 });
+  const chairsPeersRef = useRef<Record<string, ChairsRemotePeer>>({});
+  const chairsHostSnapshotRef = useRef<ChairsHostSnapshot | null>(null);
+  const chairsClaimQueueRef = useRef<ChairsClaimEvent[]>([]);
   const [correPapaOpen, setCorrePapaOpen] = useState(false);
   const correMamaPeersRef = useRef<Record<string, CorreMamaRemotePeer>>({});
   const [kartTrackBreakModal, setKartTrackBreakModal] = useState<{
@@ -6847,6 +6860,66 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 delete correMamaPeersRef.current[k];
               }
             });
+          },
+          onChairsInvite: (payload) => {
+            showToast(`🪑 ¡${payload.fromName} te invitó al Juego de las Sillas!`);
+            setMusicalChairsOpen(true);
+          },
+          onChairsStart: (payload) => {
+            chairsPeersRef.current = {};
+            chairsHostSnapshotRef.current = null;
+            chairsClaimQueueRef.current = [];
+            const self = onlineClient?.selfId || '';
+            const amHost = Boolean(self && payload.hostId === self);
+            setMusicalChairsSession({
+              matchId: payload.matchId || `chairs-${Date.now()}`,
+              isHost: amHost,
+              botCount: payload.botCount,
+            });
+            setMusicalChairsOpen(true);
+            if (!amHost) {
+              showToast(`🪑 ¡${payload.hostName} inició Juego de las Sillas!`);
+            }
+          },
+          onChairsState: (payload) => {
+            chairsPeersRef.current[payload.fromId] = {
+              id: payload.fromId,
+              name: payload.fromName,
+              character: payload.character || 'nubelle',
+              equipped: payload.equipped,
+              x: payload.x,
+              y: payload.y,
+              z: payload.z,
+              yaw: payload.yaw,
+              seatedChairIdx: payload.seatedChairIdx,
+              updatedAt: Date.now(),
+            };
+            if (payload.isHostSnapshot && payload.phase) {
+              chairsHostSnapshotRef.current = {
+                matchId: payload.matchId,
+                phase: payload.phase,
+                round: payload.round ?? 1,
+                chairsLeft: payload.chairsLeft ?? 3,
+                orbitDir: payload.orbitDir ?? 1,
+                orbitRadius: payload.orbitRadius ?? 10.6,
+                phaseTimer: payload.phaseTimer ?? 0,
+                bannerText: payload.bannerText ?? '',
+                winnerName: payload.winnerName ?? '',
+                winnerId: payload.winnerId ?? '',
+                eliminatedIds: payload.eliminatedIds ?? [],
+                chairClaims: payload.chairClaims ?? {},
+                botStates: payload.botStates,
+                updatedAt: Date.now(),
+              };
+            }
+          },
+          onChairsClaim: (payload) => {
+            chairsClaimQueueRef.current.push(payload);
+          },
+          onChairsEnded: (payload) => {
+            if (payload.byId && chairsPeersRef.current[payload.byId]) {
+              delete chairsPeersRef.current[payload.byId];
+            }
           },
           onEquilibrionStart: (payload) => {
             const selfId = onlineClient?.selfId || '';
@@ -27191,11 +27264,32 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                 onClick={() => {
                   retroAudio.playStart(sfxEnabled, volume);
                   setMinigamesOpen(false);
+                  chairsPeersRef.current = {};
+                  chairsHostSnapshotRef.current = null;
+                  chairsClaimQueueRef.current = [];
+                  const mId = `chairs-${Date.now()}`;
+                  const chosenBots =
+                    sessionConfig.mode === 'online' ? parkBotCount : parkBotCount > 0 ? parkBotCount : 3;
+                  setMusicalChairsSession({
+                    matchId: mId,
+                    isHost: true,
+                    botCount: chosenBots,
+                  });
                   setMusicalChairsOpen(true);
+                  if (sessionConfig.mode === 'online') {
+                    onlineClientRef.current?.sendChairsStart({
+                      matchId: mId,
+                      botCount: chosenBots,
+                      orbitDir: Math.random() < 0.5 ? 1 : -1,
+                      musicDurationSec: 6.5 + Math.random() * 4,
+                    });
+                  }
                 }}
                 className="w-full min-h-[42px] px-3 bg-[#fff3d6] hover:bg-[#ffe7ad] border-2 border-[#d48b1c] font-pixel text-xs text-[#613903]"
               >
-                🪑🎶 Juego de las Sillas (3D vs Bots)
+                {sessionConfig.mode === 'online'
+                  ? '🪑🎶 Juego de las Sillas (En línea / Bots)'
+                  : '🪑🎶 Juego de las Sillas (3D vs Bots)'}
               </button>
               <div className="p-2 bg-[#1c1324] border-2 border-[#e0243c] space-y-1.5">
                 <div className="grid grid-cols-3 gap-1">
@@ -27452,6 +27546,33 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                     </button>
                   ))}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.playStart(sfxEnabled, volume);
+                    chairsPeersRef.current = {};
+                    chairsHostSnapshotRef.current = null;
+                    chairsClaimQueueRef.current = [];
+                    const mId = `chairs-${Date.now()}`;
+                    setMusicalChairsSession({
+                      matchId: mId,
+                      isHost: true,
+                      botCount: parkBotCount,
+                    });
+                    setParkLobbyOpen(false);
+                    setParkStartPromptOpen(false);
+                    setMusicalChairsOpen(true);
+                    onlineClientRef.current?.sendChairsStart({
+                      matchId: mId,
+                      botCount: parkBotCount,
+                      orbitDir: Math.random() < 0.5 ? 1 : -1,
+                      musicDurationSec: 6.5 + Math.random() * 4,
+                    });
+                  }}
+                  className="w-full min-h-[38px] px-2.5 bg-[#fff0c2] hover:bg-[#ffe38f] border-2 border-[#c48312] font-pixel text-[10px] text-[#5e3a04]"
+                >
+                  🪑🎶 ¡Iniciar Juego de las Sillas en línea!
+                </button>
               </div>
 
               {/* Auto Prompt when fewer than 4 real players */}
@@ -27722,11 +27843,34 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
             grinchSkin: Boolean(economy.equipped.grinchSkin),
             rainbowHeadphones: Boolean(economy.equipped.rainbowHeadphones),
           }}
-          botCount={parkBotCount > 0 ? parkBotCount : 3}
+          botCount={musicalChairsSession.botCount}
           sfxEnabled={sfxEnabled}
           volume={volume}
           fpsCap={fpsCap}
           renderBackend={renderBackend}
+          isOnline={sessionConfig.mode === 'online'}
+          selfId={onlineClientRef.current?.selfId || 'player'}
+          isHost={sessionConfig.mode !== 'online' || musicalChairsSession.isHost}
+          matchId={musicalChairsSession.matchId}
+          remotePeersRef={chairsPeersRef}
+          hostSnapshotRef={chairsHostSnapshotRef}
+          claimQueueRef={chairsClaimQueueRef}
+          onSendState={(state) => onlineClientRef.current?.sendChairsState(state)}
+          onSendClaim={(mId, chairIdx) => onlineClientRef.current?.sendChairsClaim(mId, chairIdx)}
+          onSendInvite={() => {
+            onlineClientRef.current?.sendChairsInvite();
+            showToast('📣 Invitación de Sillas enviada a la sala');
+          }}
+          onSendRestart={(payload) => {
+            chairsHostSnapshotRef.current = null;
+            chairsClaimQueueRef.current = [];
+            setMusicalChairsSession({
+              matchId: payload.matchId,
+              isHost: true,
+              botCount: payload.botCount,
+            });
+            onlineClientRef.current?.sendChairsStart(payload);
+          }}
           onWinReward={(won) => {
             setEconomy((prev) => ({
               ...prev,
@@ -27739,7 +27883,12 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
               showToast('🪑 Buen intento en las Sillas (+40 monedas)');
             }
           }}
-          onClose={() => setMusicalChairsOpen(false)}
+          onClose={() => {
+            if (sessionConfig.mode === 'online') {
+              onlineClientRef.current?.sendChairsStop(musicalChairsSession.matchId);
+            }
+            setMusicalChairsOpen(false);
+          }}
         />
       )}
 
