@@ -677,15 +677,15 @@ export function drawFighterSprite32(
     }
     if (character === 'inara') {
       return {
-        armFront: '#c97d3b',
-        armBack: '#9e5c24',
-        handFront: '#fff2e0',
-        handBack: '#ebd6bd',
-        legFront: '#c97d3b',
-        legBack: '#9e5c24',
-        bootFront: '#fff2e0',
-        bootBack: '#ff6f9c',
-        skin: '#c97d3b',
+        armFront: '#9c5f2b',
+        armBack: '#7a471d',
+        handFront: '#e8b691',
+        handBack: '#d49e77',
+        legFront: '#e8b691',
+        legBack: '#d49e77',
+        bootFront: '#7d3a1f',
+        bootBack: '#e63950',
+        skin: '#e8b691',
       };
     }
     if (character === 'algodon') {
@@ -1198,24 +1198,92 @@ export function drawFighterSprite32(
     ctx.fill();
     ctx.fillRect(5, -148, 12, 2.8);
   } else if (character === 'inara') {
-    // Cute gingerbread girl ("Inara") with icing trim & pink bow
-    drawShadedEllipse(ctx, 0, -90, 26, 31, '#c97d3b', '#9e5c24', '#e39b59', '#4a260a');
-    // White icing collar + buttons
-    drawPxRect(ctx, -18, -121, 36, 6, '#fff4e6', '#d4b898', 3);
-    drawShadedEllipse(ctx, 3, -98, 4.5, 4.5, '#ff6f9c', '#c93c6a', '#ffbad0', '#4a260a');
-    drawShadedEllipse(ctx, 3, -83, 4.5, 4.5, '#fff4e6', '#d8c2a6', '#ffffff', '#4a260a');
-    // Gingerbread head + icing hair + cute bow
-    drawShadedEllipse(ctx, 0, -148, 29, 27, '#d18543', '#9e5c24', '#e8a464', '#4a260a');
-    drawShadedEllipse(ctx, 0, -169, 24, 10, '#fff4e6', '#e0cab0', '#ffffff', '#4a260a');
-    drawShadedEllipse(ctx, -14, -178, 9, 6, '#ff6f9c', '#c93c6a', '#ffbad0', '#4a260a');
-    drawShadedEllipse(ctx, 4, -178, 9, 6, '#ff6f9c', '#c93c6a', '#ffbad0', '#4a260a');
-    ctx.fillStyle = '#24130a';
+    // Real girl Inara: dark wavy hair, warm smiling face, gingerbread-brown dress with
+    // white lace trim, tiny gingerbread patch, peppermint red/white striped tulle skirt & bow!
+    const darkHair = '#231614';
+    const hairShine = '#4d3630';
+    const dressBrown = '#9c5f2b';
+    const dressDark = '#703e16';
+    const skin = '#e8b691';
+    const skinShade = '#cf966e';
+    const pepperRed = '#e63950';
+    const lace = '#fff8f2';
+
+    // Long dark wavy back hair flowing behind shoulders
+    drawShadedEllipse(ctx, -18, -126, 16, 30, darkHair, '#140c0b', hairShine, '#140c0b');
+    drawShadedEllipse(ctx, 18, -126, 14, 28, darkHair, '#140c0b', hairShine, '#140c0b');
+
+    // Fluffy red-and-white peppermint striped tulle petticoat under her dress
+    drawShadedEllipse(ctx, 0, -68, 36, 18, lace, '#f0d8d8', '#ffffff', '#7a1f2c');
+    ctx.save();
     ctx.beginPath();
-    ctx.ellipse(-6, -150, 3.4, 4.2, 0, 0, Math.PI * 2);
-    ctx.ellipse(12, -150, 3.4, 4.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, -68, 35, 17, 0, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = pepperRed;
+    for (let sx = -40; sx <= 40; sx += 11) {
+      ctx.beginPath();
+      ctx.moveTo(sx, -88);
+      ctx.lineTo(sx + 5, -88);
+      ctx.lineTo(sx - 4, -48);
+      ctx.lineTo(sx - 9, -48);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Gingerbread-brown dress bodice & flared skirt with white ruffle lace trim
+    drawShadedEllipse(ctx, 0, -92, 26, 29, dressBrown, dressDark, '#bd7a3e', '#42220b');
+    drawPxRect(ctx, -25, -79, 50, 5, lace, '#d8c5b4', 2);
+    // White lace collar around neckline
+    drawPxRect(ctx, -16, -121, 32, 6, lace, '#d8c5b4', 3);
+    // Tiny gingerbread-man embroidery patch on chest
+    drawShadedEllipse(ctx, 5, -101, 4.2, 4.2, '#b86f33', '#7a4419', '#dfa066', '#42220b');
+    drawShadedEllipse(ctx, 5, -94, 5, 5.2, '#b86f33', '#7a4419', '#dfa066', '#42220b');
+    // 3 tiny white/pink icing flower buttons on bodice
+    for (let bi = 0; bi < 3; bi++) {
+      drawShadedEllipse(ctx, -7, -108 + bi * 8, 2.8, 2.8, lace, '#ff85a8', '#ffffff', '#7a1f2c');
+    }
+
+    // Sweet warm smiling girl face (real skin tone, rosy cheeks, dark eyes, happy smile)
+    drawShadedEllipse(ctx, 2, -149, 25, 24, skin, skinShade, '#f7cfb0', '#5c3824');
+    // Cute dark hair cap, side bangs & subtle highlight
+    ctx.fillStyle = darkHair;
+    ctx.beginPath();
+    ctx.ellipse(0, -164, 27, 15, 0, Math.PI, Math.PI * 2);
+    ctx.ellipse(-18, -152, 9, 20, 0.15, 0, Math.PI * 2);
+    ctx.ellipse(20, -152, 8, 18, -0.15, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#ff6f9c';
-    ctx.fillRect(-1, -140, 8, 2.8);
+    // Hair highlight shine
+    ctx.fillStyle = hairShine;
+    ctx.fillRect(-14, -172, 18, 3);
+    // Red-and-white peppermint hair bow on top!
+    drawShadedEllipse(ctx, -11, -177, 10, 6.5, pepperRed, '#9e192a', lace, '#5e0f1a');
+    drawShadedEllipse(ctx, 9, -177, 10, 6.5, pepperRed, '#9e192a', lace, '#5e0f1a');
+    drawShadedEllipse(ctx, -1, -177, 4.5, 4.5, lace, '#f0d2d6', '#ffffff', '#5e0f1a');
+
+    // Rosy cheeks
+    ctx.fillStyle = 'rgba(235, 110, 125, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(-7, -144, 5, 3, 0, 0, Math.PI * 2);
+    ctx.ellipse(17, -144, 5, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Expressive dark eyes with tiny white catchlights
+    ctx.fillStyle = '#1b1110';
+    ctx.beginPath();
+    ctx.ellipse(-4, -150, 3.6, 4.4, 0, 0, Math.PI * 2);
+    ctx.ellipse(13, -150, 3.6, 4.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-5, -153, 2, 2);
+    ctx.fillRect(12, -153, 2, 2);
+
+    // Warm cheerful smile
+    ctx.strokeStyle = '#6e2c26';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(4.5, -143, 6.5, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
   } else if (character === 'algodon') {
     // Fluffy White Westie/Maltese Terrier ("Algodón") with beige bandana & asymmetric ears!
     const furEdge = '#4e4742';

@@ -71,13 +71,18 @@ const CharacterSelector: React.FC<CharacterCardProps> = ({
             : 'bg-white border-[#e6b3ca] hover:bg-[#fff8ef]'
         }`}
       >
-        <div className="w-9 h-9 shrink-0 rounded bg-gradient-to-br from-[#e2a468] via-[#c77d3d] to-[#9b5620] border-2 border-[#5c2c0e] flex flex-col items-center justify-center relative">
-          <div className="w-4 h-1.5 rounded-full bg-[#ff6f9c] -mb-0.5 border border-[#7c2243]" />
-          <div className="flex gap-1.5 mt-0.5">
-            <span className="w-1 h-1 rounded-full bg-[#24130a]" />
-            <span className="w-1 h-1 rounded-full bg-[#24130a]" />
+        <div className="w-9 h-9 shrink-0 rounded bg-gradient-to-br from-[#fff5f0] via-[#ffe6e6] to-[#ffd2d9] border-2 border-[#7d3f18] flex flex-col items-center justify-center relative overflow-hidden">
+          <div className="w-4 h-1.5 rounded-full bg-[#e63950] border border-[#7c1927] -mb-0.5 z-10" />
+          <div className="w-5 h-4 rounded-t-full bg-[#241614] flex flex-col items-center justify-end pb-0.5">
+            <div className="w-3.5 h-2.5 rounded-full bg-[#e8b691] flex flex-col items-center justify-center">
+              <div className="flex gap-1">
+                <span className="w-0.5 h-0.5 rounded-full bg-[#1b1110]" />
+                <span className="w-0.5 h-0.5 rounded-full bg-[#1b1110]" />
+              </div>
+              <span className="w-1.5 h-0.5 border-b border-[#6e2c26] rounded-b-full" />
+            </div>
           </div>
-          <span className="w-2.5 h-1 border-b-2 border-[#fff4e6] rounded-b-full mt-0.5" />
+          <div className="w-6 h-2 bg-[#9c5f2b] border-t border-[#fff8f2] rounded-t-sm" />
         </div>
         <div className="min-w-0 w-full">
           <p className="font-pixel text-[10px] text-[#7d3f18] truncate">Inara</p>

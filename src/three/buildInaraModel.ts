@@ -2,12 +2,16 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import {
   buildThemedHeadAccessories,
+  createStarGeometry,
   NubelleAccessoryId,
   NubelleRig,
 } from './buildNubelleModel';
 
 export const INARA_MODEL_URL = '/assets/models/inara.glb';
-const INARA_TARGET_HEIGHT = 2.48; // Matches Nubelle/Perrito scale (x0.84 in world => ~2.08u)
+// +25% taller than previous 2.48 => 3.10 units (world height x0.84 ≈ 2.60u)
+const INARA_TARGET_HEIGHT = 3.1;
+// Normalized shoe sole thickness lifted beneath mesh feet so soles sit flush at y = 0.000
+const SHOE_SOLE_LIFT = 0.048;
 
 interface CachedInaraTemplate {
   geometry: THREE.BufferGeometry;
@@ -29,11 +33,13 @@ function createSoftSkinWeights(geo: THREE.BufferGeometry): THREE.BufferGeometry 
   const skinWeights = new Float32Array(count * 4);
 
   // Bone indices:
-  // 0 = hips (root waist/lower torso)
+  // 0 = hips (waist/skirt center)
   // 1 = spine (upper torso / chest)
-  // 2 = head (head / hair / bow)
-  // 3 = leftFoot (lower-left skirt & foot)
-  // 4 = rightFoot (lower-right skirt & foot)
+  // 2 = head (head / dark hair / bow)
+  // 3 = leftFoot (lower-left ankle & shoe)
+  // 4 = rightFoot (lower-right ankle & shoe)
+  // 5 = leftArm (left sleeve / hand swinging outward)
+  // 6 = rightArm (right sleeve / hand swinging outward)
   const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
   const smoothstep = (e0: number, e1: number, x: number) => {
     const t = clamp01((x - e0) / (e1 - e0));
@@ -42,36 +48,37 @@ function createSoftSkinWeights(geo: THREE.BufferGeometry): THREE.BufferGeometry 
 
   for (let i = 0; i < count; i++) {
     const x = pos.getX(i);
-    const y = pos.getY(i); // Normalized inara.glb runs 0.0 (feet) .. 1.0 (top of head)
+    const y = pos.getY(i); // Normalized inara.glb runs 0.0 (ankles) .. 1.0 (hair crown)
 
-    // Soft continuous weights across the whole figure (zero triangle tearing!)
-    const footFactor = 1.0 - smoothstep(0.06, 0.34, y);
-    const leftSide = smoothstep(-0.08, 0.08, -x);
+    // Smooth lower foot / leg weights (no triangle tearing)
+    const footFactor = 1.0 - smoothstep(0.05, 0.24, y);
+    const leftSide = smoothstep(-0.07, 0.07, -x);
     const rightSide = 1.0 - leftSide;
 
-    const headFactor = smoothstep(0.56, 0.74, y);
-    const spineFactor = smoothstep(0.32, 0.56, y) * (1.0 - headFactor);
+    // Smooth arm / hand weights along left & right outer sides of upper body
+    const armBandY =
+      smoothstep(0.28, 0.40, y) * (1.0 - smoothstep(0.56, 0.68, y));
+    const wLArm = armBandY * smoothstep(0.14, 0.23, -x);
+    const wRArm = armBandY * smoothstep(0.14, 0.23, x);
+
+    const headFactor = smoothstep(0.58, 0.72, y);
+    const spineFactor =
+      smoothstep(0.32, 0.54, y) * (1.0 - headFactor) * (1.0 - Math.max(wLArm, wRArm));
 
     let wL = footFactor * leftSide;
     let wR = footFactor * rightSide;
     let wHead = headFactor;
     let wSpine = spineFactor;
-    let wHips = Math.max(0, 1.0 - (wL + wR + wHead + wSpine));
+    let wHips = Math.max(0, 1.0 - (wL + wR + wHead + wSpine + wLArm + wRArm));
 
-    const sum = wHips + wSpine + wHead + wL + wR || 1;
-    wHips /= sum;
-    wSpine /= sum;
-    wHead /= sum;
-    wL /= sum;
-    wR /= sum;
-
-    // Pick top 4 weights (guarantees strictly normalized 4-bone influence)
     const pairs: Array<[number, number]> = [
       [0, wHips],
       [1, wSpine],
       [2, wHead],
       [3, wL],
       [4, wR],
+      [5, wLArm],
+      [6, wRArm],
     ].sort((a, b) => b[1] - a[1]) as Array<[number, number]>;
 
     const topSum = pairs[0][1] + pairs[1][1] + pairs[2][1] + pairs[3][1] || 1;
@@ -118,7 +125,11 @@ function loadInaraTemplate(maxAnisotropy: number): Promise<CachedInaraTemplate> 
         const center = new THREE.Vector3();
         bb.getSize(size);
         bb.getCenter(center);
-        const scale = size.y > 0.001 ? INARA_TARGET_HEIGHT / size.y : 2.48;
+
+        // Include added shoe sole height in total target height
+        const effectiveHeight = size.y + SHOE_SOLE_LIFT;
+        const scale =
+          effectiveHeight > 0.001 ? INARA_TARGET_HEIGHT / effectiveHeight : INARA_TARGET_HEIGHT;
 
         const skinnedGeo = createSoftSkinWeights(rawGeo);
         rawGeo.dispose();
@@ -128,16 +139,20 @@ function loadInaraTemplate(maxAnisotropy: number): Promise<CachedInaraTemplate> 
         ) as THREE.MeshStandardMaterial;
 
         const mat = srcMat.clone();
-        mat.roughness = 0.78;
+        mat.roughness = 0.72;
         mat.metalness = 0.0;
-        const aniso = Math.max(1, Math.min(4, maxAnisotropy));
+        const aniso = Math.max(2, Math.min(8, maxAnisotropy));
         if (mat.map) {
           mat.map.colorSpace = THREE.SRGBColorSpace;
           mat.map.anisotropy = aniso;
+          mat.map.magFilter = THREE.LinearFilter;
+          mat.map.minFilter = THREE.LinearMipmapLinearFilter;
+          mat.map.generateMipmaps = true;
           mat.map.needsUpdate = true;
         }
         if (mat.normalMap) {
           mat.normalMap.anisotropy = aniso;
+          mat.normalScale.set(0.65, 0.65);
         }
         mat.needsUpdate = true;
 
@@ -162,9 +177,70 @@ function loadInaraTemplate(maxAnisotropy: number): Promise<CachedInaraTemplate> 
 }
 
 /**
- * Builds the playable "Inara" character rig using the user's optimized GitHub `.glb`
- * model with a smooth 5-bone procedural skeleton delivering expressive idle, walk,
- * run, and jump animations (with landing squash-and-stretch) on WebGPU/Vulkan & WebGL 2.
+ * Creates a sculpted cute Mary-Jane shoe + white ankle sock matching Inara's dress.
+ * Local bottom of the sole sits EXACTLY at y = 0.000 so her feet collide flush with the ground.
+ */
+function buildInaraShoeFoot(
+  sideSign: -1 | 1,
+  trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
+  trackMat: <T extends THREE.Material>(m: T) => T
+): THREE.Group {
+  const g = new THREE.Group();
+
+  const skinMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe3b38c, roughness: 0.68 }));
+  const sockMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfff8f2, roughness: 0.75 }));
+  const shoeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x7d3a1f, roughness: 0.42, metalness: 0.06 }));
+  const strapMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe63950, roughness: 0.45 }));
+  const soleMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfff1e2, roughness: 0.8 }));
+
+  // Flat grounded rubber sole (bottom at exact y = 0.000)
+  const sole = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.068, 0.018, 0.118)), soleMat);
+  sole.position.set(0, 0.009, 0.018);
+  sole.castShadow = true;
+  sole.receiveShadow = true;
+  g.add(sole);
+
+  // Rounded shoe upper (chestnut brown leather matching gingerbread dress)
+  const upper = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.032, 0.048, 6, 12)), shoeMat);
+  upper.rotation.x = Math.PI / 2;
+  upper.scale.set(1.02, 1.0, 0.82);
+  upper.position.set(0, 0.032, 0.022);
+  upper.castShadow = true;
+  g.add(upper);
+
+  // Festive red-and-white Mary-Jane strap + tiny bow knot
+  const strap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.068, 0.012, 0.02)), strapMat);
+  strap.position.set(0, 0.049, 0.018);
+  g.add(strap);
+
+  const buckle = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.01, 8, 8)), sockMat);
+  buckle.position.set(sideSign * 0.016, 0.056, 0.022);
+  g.add(buckle);
+
+  // Ruffled white ankle sock cuff connecting smoothly into the model's lower ankles
+  const sock = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.034, 0.031, 0.06, 12)), sockMat);
+  sock.position.set(0, 0.068, -0.004);
+  sock.castShadow = true;
+  g.add(sock);
+
+  const cuff = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.035, 0.009, 8, 14)), sockMat);
+  cuff.rotation.x = Math.PI / 2;
+  cuff.position.set(0, 0.094, -0.004);
+  g.add(cuff);
+
+  // Tiny ankle segment rising smoothly inside the lower hem so there's never a gap
+  const ankle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.028, 0.06, 10)), skinMat);
+  ankle.position.set(0, 0.118, -0.004);
+  g.add(ankle);
+
+  return g;
+}
+
+/**
+ * Builds the playable "Inara" character rig using the HD optimized GitHub `.glb`
+ * model (+25% scale), grounded sculpted Mary-Jane feet/shoes colliding flush at y=0,
+ * a smooth 7-bone procedural skeleton (real swinging arms/hands, walk/run stride,
+ * jump stretch & landing squash), and accurately fitted head accessories.
  */
 export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
   const root = new THREE.Group();
@@ -179,8 +255,8 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
   const starAccessory = new THREE.Group();
   const cloudAccessory = new THREE.Group();
 
-  // Invisible anchor groups kept compatible with NubelleRig & accessories
-  headGroup.position.set(0, 1.98, 0);
+  // Keep headGroup high enough for nameplates & status icons on +25% taller Inara
+  headGroup.position.set(0, 2.75, 0);
   bodyGroup.add(headGroup, leftArmGroup, rightArmGroup, floatingHandGroup, tailGroup, cloudAccessory);
   root.add(bodyGroup, leftLegGroup, rightLegGroup, starAccessory);
 
@@ -194,9 +270,18 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
     color: 0xffffff,
     roughness: 0.85,
   });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xffd24c,
+    roughness: 0.28,
+    metalness: 0.65,
+  });
+  const pinkMat = new THREE.MeshStandardMaterial({
+    color: 0xff709e,
+    roughness: 0.4,
+  });
 
   const localGeos: THREE.BufferGeometry[] = [];
-  const localMats: THREE.Material[] = [starEmissiveMat, cloudMat];
+  const localMats: THREE.Material[] = [starEmissiveMat, cloudMat, goldMat, pinkMat];
   const localTexs: THREE.Texture[] = [];
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     localGeos.push(g);
@@ -211,40 +296,79 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
     return t;
   };
 
-  // Lightweight temporary placeholder silhouette while the cached .glb finishes decoding
+  // Lightweight temporary placeholder silhouette while the HD .glb finishes decoding
   const placeholderMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xc98249,
-      roughness: 0.8,
-    })
+    new THREE.MeshStandardMaterial({ color: 0xc98249, roughness: 0.8 })
   );
-  const placeholderGeo = trackGeo(new THREE.CapsuleGeometry(0.42, 1.25, 6, 12));
+  const placeholderGeo = trackGeo(new THREE.CapsuleGeometry(0.48, 1.85, 6, 12));
   const placeholder = new THREE.Mesh(placeholderGeo, placeholderMat);
-  placeholder.position.y = 1.05;
+  placeholder.position.y = 1.45;
   placeholder.castShadow = true;
   bodyGroup.add(placeholder);
 
-  // Accessory slots on head (full Record<NubelleAccessoryId, THREE.Group>)
-  const themedHeadAccessories = buildThemedHeadAccessories({
-    headGroup,
-    headTopY: 0.36,
-    maxAnisotropy,
-    trackGeo,
-    trackMat,
-    trackTex,
-  });
+  // Accessories container mounted inside headBone once loaded so hats/glasses stay locked on her real head!
+  const accessoryHeadMount = new THREE.Group();
   const makeHiddenSlot = () => {
     const g = new THREE.Group();
     g.visible = false;
     return g;
   };
+
+  const themedHeadAccessories = buildThemedHeadAccessories({
+    headGroup: accessoryHeadMount,
+    headTopY: 0.34,
+    maxAnisotropy,
+    trackGeo,
+    trackMat,
+    trackTex,
+  });
+
+  // Fitted heart glasses right across Inara's eyes
+  const heartGlasses = new THREE.Group();
+  heartGlasses.position.set(0, 0.02, 0.33);
+  heartGlasses.visible = false;
+  const lensGeo = trackGeo(new THREE.TorusGeometry(0.11, 0.022, 8, 16));
+  const lLens = new THREE.Mesh(lensGeo, pinkMat);
+  lLens.position.x = -0.14;
+  const rLens = new THREE.Mesh(lensGeo, pinkMat);
+  rLens.position.x = 0.14;
+  const bridge = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.09, 0.022, 0.022)), goldMat);
+  heartGlasses.add(lLens, rLens, bridge);
+  accessoryHeadMount.add(heartGlasses);
+
+  // Fitted golden star crown right on her hair crown
+  const starCrown = new THREE.Group();
+  starCrown.position.set(0, 0.42, 0.06);
+  starCrown.visible = false;
+  const crownStar = new THREE.Mesh(
+    trackGeo(createStarGeometry(0.17, 0.075, 0.055, 0.015)),
+    goldMat
+  );
+  starCrown.add(crownStar);
+  accessoryHeadMount.add(starCrown);
+
+  // Cute star wand held in right hand when equipped
+  const starWand = new THREE.Group();
+  starWand.visible = false;
+  const wandStick = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.72, 8)),
+    goldMat
+  );
+  wandStick.position.y = 0.32;
+  const wandTip = new THREE.Mesh(
+    trackGeo(createStarGeometry(0.16, 0.075, 0.06, 0.014)),
+    starEmissiveMat
+  );
+  wandTip.position.y = 0.72;
+  starWand.add(wandStick, wandTip);
+
   const accessories: Record<NubelleAccessoryId, THREE.Group> = {
-    starWand: makeHiddenSlot(),
-    heartGlasses: makeHiddenSlot(),
+    starWand,
+    heartGlasses,
     cloudBackpack: makeHiddenSlot(),
     tomatoRainbowBackpack: makeHiddenSlot(),
     rainbowWings: makeHiddenSlot(),
-    starCrown: makeHiddenSlot(),
+    starCrown,
     ...themedHeadAccessories,
   };
   const setAccessories = (equipped: Partial<Record<NubelleAccessoryId, boolean>>) => {
@@ -256,7 +380,10 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
   };
   setAccessories({});
 
-  // Procedural skeleton pivot group (active once inara.glb loads)
+  // Fallback temporary attachment before .glb finishes loading
+  headGroup.add(accessoryHeadMount);
+
+  // Procedural skeleton pivot group (grounded cleanly at y = 0.000)
   const animRoot = new THREE.Group();
   bodyGroup.add(animRoot);
 
@@ -266,6 +393,8 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
   let headBone: THREE.Bone | null = null;
   let leftFootBone: THREE.Bone | null = null;
   let rightFootBone: THREE.Bone | null = null;
+  let leftArmBone: THREE.Bone | null = null;
+  let rightArmBone: THREE.Bone | null = null;
   let inaraMat: THREE.MeshStandardMaterial | null = null;
   let skinnedMesh: THREE.SkinnedMesh | null = null;
   let skeleton: THREE.Skeleton | null = null;
@@ -275,37 +404,51 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
   const tmpRainbowColor = new THREE.Color();
   const tmpRainbowEmissive = new THREE.Color();
 
+  // Exact rest offsets for grounded feet in normalized bone space
+  const FOOT_REST_X = 0.058;
+  const FOOT_REST_Y = -0.252; // hips.y (0.30) + FOOT_REST_Y (-0.252) = 0.048 == SHOE_SOLE_LIFT
+  const FOOT_REST_Z = 0.036;
+
   void loadInaraTemplate(maxAnisotropy)
     .then((tpl) => {
       if (disposed) return;
 
-      // Create 5-bone humanoid/chibi rig matching normalized 0..1 geometry space
+      // 7-bone humanoid rig matching normalized geometry space (y = 0.000 is exact ground plane!)
       const hips = new THREE.Bone();
       hips.name = 'inara_hips';
       hips.position.set(0, 0.30, 0);
 
       const spine = new THREE.Bone();
       spine.name = 'inara_spine';
-      spine.position.set(0, 0.22, 0); // World Y = 0.52
+      spine.position.set(0, 0.22, 0); // Y = 0.52
 
       const head = new THREE.Bone();
       head.name = 'inara_head';
-      head.position.set(0, 0.16, 0); // World Y = 0.68
+      head.position.set(0, 0.16, 0); // Y = 0.68
 
+      // Left & right foot bones grounded so shoe soles sit at EXACT Y = 0.000
       const leftFoot = new THREE.Bone();
       leftFoot.name = 'inara_left_foot';
-      leftFoot.position.set(-0.08, -0.18, 0); // World Y = 0.12
+      leftFoot.position.set(-FOOT_REST_X - 0.015, FOOT_REST_Y, FOOT_REST_Z);
 
       const rightFoot = new THREE.Bone();
       rightFoot.name = 'inara_right_foot';
-      rightFoot.position.set(0.08, -0.18, 0); // World Y = 0.12
+      rightFoot.position.set(FOOT_REST_X - 0.015, FOOT_REST_Y, FOOT_REST_Z);
+
+      // Left & right arm/shoulder bones for real swinging hands when walking/running!
+      const leftArm = new THREE.Bone();
+      leftArm.name = 'inara_left_arm';
+      leftArm.position.set(-0.18, 0.0, -0.01); // Y = 0.52
+
+      const rightArm = new THREE.Bone();
+      rightArm.name = 'inara_right_arm';
+      rightArm.position.set(0.18, 0.0, 0.03); // Y = 0.52
 
       hips.add(spine);
-      spine.add(head);
-      hips.add(leftFoot);
-      hips.add(rightFoot);
+      spine.add(head, leftArm, rightArm);
+      hips.add(leftFoot, rightFoot);
 
-      const skel = new THREE.Skeleton([hips, spine, head, leftFoot, rightFoot]);
+      const skel = new THREE.Skeleton([hips, spine, head, leftFoot, rightFoot, leftArm, rightArm]);
       const mat = tpl.material.clone();
       baseColor.copy(mat.color);
       baseEmissive.copy(mat.emissive);
@@ -319,14 +462,36 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
 
-      // Align mesh center to X=0, Z=0, feet flush at Y=0 inside normalized bone space
-      mesh.position.set(-tpl.centerX, -tpl.minY, -tpl.centerZ);
+      // Lift mesh upward by SHOE_SOLE_LIFT so sculpted shoes sit beneath the ankles flush on y = 0
+      mesh.position.set(-tpl.centerX, -tpl.minY + SHOE_SOLE_LIFT, -tpl.centerZ);
       mesh.add(hips);
       animRoot.add(mesh);
+
       baseModelScale = tpl.scale;
       animRoot.scale.setScalar(baseModelScale);
       animRoot.updateMatrixWorld(true);
       mesh.bind(skel);
+
+      // Attach sculpted cute Mary-Jane shoes directly to foot bones (bottom sole y = 0.000!)
+      const leftShoe = buildInaraShoeFoot(-1, trackGeo, trackMat);
+      leftShoe.position.set(0, -SHOE_SOLE_LIFT, 0);
+      leftFoot.add(leftShoe);
+
+      const rightShoe = buildInaraShoeFoot(1, trackGeo, trackMat);
+      rightShoe.position.set(0, -SHOE_SOLE_LIFT, 0);
+      rightFoot.add(rightShoe);
+
+      // Reparent head accessories onto Inara's REAL head bone at exact crown & eye scale (1:1 world size)
+      headGroup.remove(accessoryHeadMount);
+      accessoryHeadMount.scale.setScalar(1 / baseModelScale);
+      accessoryHeadMount.position.set(-0.01, 0.145, 0.032); // World Y ≈ 0.825 (exact head center)
+      head.add(accessoryHeadMount);
+
+      // Attach starWand cleanly to rightArm hand area
+      starWand.scale.setScalar(0.9 / baseModelScale);
+      starWand.position.set(0.08, -0.06, 0.05);
+      starWand.rotation.x = 0.5;
+      rightArm.add(starWand);
 
       placeholder.visible = false;
 
@@ -335,12 +500,14 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
       headBone = head;
       leftFootBone = leftFoot;
       rightFootBone = rightFoot;
+      leftArmBone = leftArm;
+      rightArmBone = rightArm;
       inaraMat = mat;
       skinnedMesh = mesh;
       skeleton = skel;
     })
     .catch(() => {
-      // Keep warm gingerbread fallback silhouette visible if .glb fails to load
+      // Keep placeholder silhouette visible if .glb fails to load
     });
 
   // Real-time locomotion tracking for crisp Idle / Walk / Run / Jump transitions
@@ -360,7 +527,6 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
   const updatePhysics = (dtRaw: number, elapsedSec: number, speedHint = 0) => {
     const dt = Math.min(Math.max(dtRaw, 0.001), 0.06);
 
-    // Measure actual displacement so animations adapt accurately to walk vs run vs jump
     let horizSpeed = 0;
     let vertVel = 0;
     const rx = root.position.x;
@@ -372,7 +538,6 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
       const dy = ry - prevY;
       const dz = rz - prevZ;
       const dist = Math.hypot(dx, dz);
-      // Ignore teleports/respawns
       if (dist < 4.5 && Math.abs(dy) < 5.0) {
         horizSpeed = dist / dt;
         vertVel = dy / dt;
@@ -389,8 +554,7 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
 
     const isAirborne = ry > 0.11 || Math.abs(vertVel) > 1.35;
     if (wasAirborne && !isAirborne) {
-      // Trigger lively landing cushion squash!
-      landSquash = -0.18;
+      landSquash = -0.14;
       landSquashVel = 0;
     }
     wasAirborne = isAirborne;
@@ -400,11 +564,9 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
     landSquashVel += springF * dt;
     landSquash += landSquashVel * dt;
 
-    // Blend factors: 0 = idle, 1 = full walk, runBlend = 0..1 above walk speed
     const walkBlend = Math.min(1, smoothSpeed / 2.2);
     const runBlend = Math.max(0, Math.min(1, (smoothSpeed - 3.6) / 3.8));
 
-    // Advance stride phase faster when running
     const strideFreq = THREE.MathUtils.lerp(7.5, 13.8, runBlend);
     if (walkBlend > 0.05 && !isAirborne) {
       walkPhase += dt * strideFreq * (0.45 + 0.55 * walkBlend);
@@ -414,9 +576,8 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
     const c = Math.cos(walkPhase);
     const absS = Math.abs(s);
 
-    // Target body squash/stretch & pose angles
     let targetScaleY = 1 + landSquash;
-    let targetScaleXZ = 1 - landSquash * 0.62;
+    let targetScaleXZ = 1 - landSquash * 0.55;
     let animY = 0;
     let hipsPitch = 0;
     let hipsRoll = 0;
@@ -432,69 +593,82 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
     let rFootY = 0;
     let rFootZ = 0;
     let rFootPitch = 0;
+    let lArmPitch = 0;
+    let lArmRoll = 0;
+    let rArmPitch = 0;
+    let rArmRoll = 0;
 
     if (isAirborne) {
-      // Joyful Jump animation (stretch on takeoff, tuck mid-air, lean forward landing)
       const upRatio = Math.max(-1, Math.min(1, vertVel / 8.5));
-      targetScaleY = (upRatio > 0 ? 1.13 : 0.96) + landSquash;
-      targetScaleXZ = (upRatio > 0 ? 0.92 : 1.03) - landSquash * 0.6;
-      hipsPitch = upRatio > 0 ? -0.14 * upRatio : 0.22 * -upRatio;
-      hipsRoll = Math.sin(elapsedSec * 9.0) * 0.06;
-      spinePitch = -0.06 * upRatio;
-      headPitch = upRatio > 0 ? -0.18 : 0.14;
-      // Tuck & flutter feet gently in mid-air
-      lFootY = 0.065 + Math.sin(elapsedSec * 14) * 0.02;
-      rFootY = 0.045 - Math.sin(elapsedSec * 14) * 0.02;
-      lFootZ = 0.055;
-      rFootZ = -0.045;
-      lFootPitch = -0.35;
-      rFootPitch = 0.28;
+      targetScaleY = (upRatio > 0 ? 1.1 : 0.96) + landSquash;
+      targetScaleXZ = (upRatio > 0 ? 0.94 : 1.03) - landSquash * 0.55;
+      hipsPitch = upRatio > 0 ? -0.1 : 0.18 * -upRatio;
+      hipsRoll = Math.sin(elapsedSec * 9.0) * 0.05;
+      spinePitch = -0.05 * upRatio;
+      headPitch = upRatio > 0 ? -0.14 : 0.12;
+      // Tuck feet cheerfully in mid-air
+      lFootY = 0.055 + Math.sin(elapsedSec * 14) * 0.015;
+      rFootY = 0.038 - Math.sin(elapsedSec * 14) * 0.015;
+      lFootZ = 0.045;
+      rFootZ = -0.04;
+      lFootPitch = -0.32;
+      rFootPitch = 0.24;
+      // Cheerful arms raised up during jump!
+      lArmPitch = -0.85 * Math.max(0.35, upRatio + 0.35);
+      rArmPitch = -0.85 * Math.max(0.35, upRatio + 0.35);
+      lArmRoll = -0.36;
+      rArmRoll = 0.36;
     } else if (walkBlend > 0.05) {
-      // Walk & Run locomotion cycle
-      const bounceAmp = THREE.MathUtils.lerp(0.032, 0.078, runBlend) * walkBlend;
+      const bounceAmp = THREE.MathUtils.lerp(0.024, 0.064, runBlend) * walkBlend;
       animY = absS * bounceAmp;
 
-      // Subtle step squash on ground contact
-      const stepSquash = (1 - absS) * (0.04 + 0.06 * runBlend) * walkBlend;
+      const stepSquash = (1 - absS) * (0.025 + 0.04 * runBlend) * walkBlend;
       targetScaleY -= stepSquash;
-      targetScaleXZ += stepSquash * 0.55;
+      targetScaleXZ += stepSquash * 0.5;
 
-      // Forward lean (gentle walk lean vs sporty sprint lean)
-      hipsPitch = THREE.MathUtils.lerp(0.09, 0.22, runBlend) * walkBlend;
-      // Cheerful side-to-side waddle roll & hip twist
-      hipsRoll = s * THREE.MathUtils.lerp(0.085, 0.145, runBlend) * walkBlend;
-      hipsYaw = c * THREE.MathUtils.lerp(0.07, 0.15, runBlend) * walkBlend;
+      hipsPitch = THREE.MathUtils.lerp(0.07, 0.18, runBlend) * walkBlend;
+      hipsRoll = s * THREE.MathUtils.lerp(0.065, 0.115, runBlend) * walkBlend;
+      hipsYaw = c * THREE.MathUtils.lerp(0.06, 0.13, runBlend) * walkBlend;
 
-      // Spine counter-twist + energetic forward pump
-      spinePitch = THREE.MathUtils.lerp(0.04, 0.11, runBlend) * walkBlend + absS * 0.03;
+      spinePitch = THREE.MathUtils.lerp(0.035, 0.09, runBlend) * walkBlend + absS * 0.025;
       spineYaw = -hipsYaw * 1.15;
 
-      // Head bobs joyfully & stays looking ahead
-      headPitch = -hipsPitch * 0.45 + Math.sin(walkPhase * 2) * 0.045 * walkBlend;
+      headPitch = -hipsPitch * 0.45 + Math.sin(walkPhase * 2) * 0.04 * walkBlend;
       headRoll = -hipsRoll * 0.55;
-      headYaw = -c * 0.05 * walkBlend;
+      headYaw = -c * 0.045 * walkBlend;
 
-      // Alternating stride swing on feet / lower dress (smoothly weighted, zero tearing)
-      const strideZ = THREE.MathUtils.lerp(0.065, 0.125, runBlend) * walkBlend;
-      const strideLift = THREE.MathUtils.lerp(0.045, 0.095, runBlend) * walkBlend;
-      const footSwing = THREE.MathUtils.lerp(0.32, 0.62, runBlend) * walkBlend;
+      // Ground-colliding foot stride (clamped >= 0 so soles never sink below the floor!)
+      const strideZ = THREE.MathUtils.lerp(0.055, 0.11, runBlend) * walkBlend;
+      const strideLift = THREE.MathUtils.lerp(0.04, 0.085, runBlend) * walkBlend;
+      const footSwing = THREE.MathUtils.lerp(0.26, 0.52, runBlend) * walkBlend;
 
       lFootZ = s * strideZ;
       lFootY = Math.max(0, s) * strideLift;
-      lFootPitch = -s * footSwing;
+      lFootPitch = -Math.max(0, s) * footSwing;
 
       rFootZ = -s * strideZ;
       rFootY = Math.max(0, -s) * strideLift;
-      rFootPitch = s * footSwing;
+      rFootPitch = -Math.max(0, -s) * footSwing;
+
+      // Real swinging hands/arms moving opposite her legs while walking & running!
+      const armSwing = THREE.MathUtils.lerp(0.45, 0.88, runBlend) * walkBlend;
+      lArmPitch = -s * armSwing;
+      rArmPitch = s * armSwing;
+      lArmRoll = -0.08 - absS * 0.06 * runBlend;
+      rArmRoll = 0.08 + absS * 0.06 * runBlend;
     } else {
-      // Cozy breathing Idle animation
       const breath = Math.sin(elapsedSec * 2.4);
-      targetScaleY += breath * 0.018;
-      targetScaleXZ -= breath * 0.011;
-      hipsRoll = Math.sin(elapsedSec * 1.35) * 0.025;
-      headRoll = Math.sin(elapsedSec * 1.7 + 0.6) * 0.055;
-      headPitch = Math.sin(elapsedSec * 1.1) * 0.03;
-      headYaw = Math.sin(elapsedSec * 0.9) * 0.08;
+      targetScaleY += breath * 0.015;
+      targetScaleXZ -= breath * 0.009;
+      hipsRoll = Math.sin(elapsedSec * 1.35) * 0.02;
+      headRoll = Math.sin(elapsedSec * 1.7 + 0.6) * 0.045;
+      headPitch = Math.sin(elapsedSec * 1.1) * 0.025;
+      headYaw = Math.sin(elapsedSec * 0.9) * 0.065;
+      // Gentle natural idle arm sway
+      lArmPitch = Math.sin(elapsedSec * 1.8) * 0.05;
+      rArmPitch = -Math.sin(elapsedSec * 1.8) * 0.05;
+      lArmRoll = -0.06 - Math.sin(elapsedSec * 1.6) * 0.03;
+      rArmRoll = 0.06 + Math.sin(elapsedSec * 1.6) * 0.03;
     }
 
     scaleY = THREE.MathUtils.damp(scaleY, targetScaleY, 16, dt);
@@ -502,26 +676,46 @@ export function buildInaraModel(maxAnisotropy = 4): NubelleRig {
     scaleX = sxz;
     scaleZ = sxz;
 
-    animRoot.position.y = animY * baseModelScale;
+    // Never allow feet/body to dip below ground plane y = 0
+    animRoot.position.y = Math.max(0, animY * baseModelScale);
     animRoot.scale.set(
       baseModelScale * scaleX,
       baseModelScale * scaleY,
       baseModelScale * scaleZ
     );
 
-    if (hipsBone && spineBone && headBone && leftFootBone && rightFootBone) {
+    if (
+      hipsBone &&
+      spineBone &&
+      headBone &&
+      leftFootBone &&
+      rightFootBone &&
+      leftArmBone &&
+      rightArmBone
+    ) {
       hipsBone.rotation.set(hipsPitch, hipsYaw, hipsRoll);
       spineBone.rotation.set(spinePitch, spineYaw, 0);
       headBone.rotation.set(headPitch, headYaw, headRoll);
 
-      leftFootBone.position.set(-0.08, -0.18 + lFootY, lFootZ);
+      // Feet always collide cleanly against y >= FOOT_REST_Y (world floor y >= 0)
+      leftFootBone.position.set(
+        -FOOT_REST_X - 0.015,
+        Math.max(FOOT_REST_Y, FOOT_REST_Y + lFootY),
+        FOOT_REST_Z + lFootZ
+      );
       leftFootBone.rotation.set(lFootPitch, 0, 0);
 
-      rightFootBone.position.set(0.08, -0.18 + rFootY, rFootZ);
+      rightFootBone.position.set(
+        FOOT_REST_X - 0.015,
+        Math.max(FOOT_REST_Y, FOOT_REST_Y + rFootY),
+        FOOT_REST_Z + rFootZ
+      );
       rightFootBone.rotation.set(rFootPitch, 0, 0);
+
+      leftArmBone.rotation.set(lArmPitch, 0, lArmRoll);
+      rightArmBone.rotation.set(rArmPitch, 0, rArmRoll);
     } else {
-      // Fallback placeholder motion while decoding
-      placeholder.position.y = 1.05 + animY;
+      placeholder.position.y = 1.45 + animY * baseModelScale;
       placeholder.scale.set(scaleX, scaleY, scaleZ);
       placeholder.rotation.set(hipsPitch, hipsYaw, hipsRoll);
     }

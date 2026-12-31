@@ -4938,9 +4938,13 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
                   : '#d94884'
           )
         : null;
-    if (p1Tag) nubelle.root.add(p1Tag.sprite);
+    if (p1Tag) {
+      if (sessionConfig.p1Character === 'inara') p1Tag.sprite.position.y = 3.55;
+      nubelle.root.add(p1Tag.sprite);
+    }
     const p1SleepZzz = createSleepZzzSprite();
     const p1EmoteBubble = createEmoteBubbleSprite();
+    if (sessionConfig.p1Character === 'inara') p1EmoteBubble.sprite.position.y = 4.13;
     nubelle.root.add(p1SleepZzz.sprite, p1EmoteBubble.sprite);
 
     const p1CloudMount = createCloudMountMesh();
@@ -4986,9 +4990,11 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         isLocalSplit && sessionConfig.p2Character === 'turnoman' ? '#240b12' : '#2a303a',
         isLocalSplit && sessionConfig.p2Character === 'turnoman' ? '#ff162c' : '#e2e8f0'
       );
+      if (isLocalSplit && sessionConfig.p2Character === 'inara') p2Tag.sprite.position.y = 3.55;
       p2Rig.root.add(p2Tag.sprite);
       p2SleepZzz = createSleepZzzSprite();
       p2EmoteBubble = createEmoteBubbleSprite();
+      if (isLocalSplit && sessionConfig.p2Character === 'inara') p2EmoteBubble.sprite.position.y = 4.13;
       p2CloudMount = createCloudMountMesh();
       p2Rig.root.add(p2SleepZzz.sprite, p2EmoteBubble.sprite, p2CloudMount);
       scene.add(p2Rig.root);
@@ -5362,6 +5368,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
         if (initEmote) {
           emoteBubble.setEmote(initEmote);
         }
+        if (rp.character === 'inara') {
+          tag.sprite.position.y = 3.55;
+          emoteBubble.sprite.position.y = 4.13;
+        }
         rig.root.add(tag.sprite, sleepZzz.sprite, emoteBubble.sprite);
         scene.add(rig.root);
         entry = {
@@ -5420,6 +5430,10 @@ export const AcademyGame3D: React.FC<AcademyGame3DProps> = ({
           const newTag = createNameTagSprite(rp.name, tagBg2, tagFg2);
           const newSleepZzz = createSleepZzzSprite();
           const newEmoteBubble = createEmoteBubbleSprite();
+          if (rp.character === 'inara') {
+            newTag.sprite.position.y = 3.55;
+            newEmoteBubble.sprite.position.y = 4.13;
+          }
           newRig.root.add(newTag.sprite, newSleepZzz.sprite, newEmoteBubble.sprite);
           scene.add(newRig.root);
           entry.rig = newRig;
